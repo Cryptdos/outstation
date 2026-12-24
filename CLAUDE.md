@@ -5,7 +5,8 @@ A 2D BMS training game: a cutaway office building (Halcyon House) where every ro
 ## Rules
 
 - No build step and no bundling. Use plain classic `<script>` files on a global `OS` namespace, so the game runs from `file://`, on itch.io and on GitHub Pages.
-- Keep the simulation files (`util`, `sim`, `plant`, `io`, `building`, `faults`, `scenarios`, `bench`, `wiring`) free of DOM code. They must run headless in Node.
+- Keep the simulation files (`util`, `sim`, `plant`, `io`, `meter`, `logic`, `trail`, `building`, `faults`, `scenarios`, `bench`, `wiring`) free of DOM code. They must run headless in Node.
+- The game is played on site: you drill down from the building to a room, to a panel, and work with your hands (screwdriver, jumper lead, multimeter, breakers). What the BMS knows is on the laptop. Prefer drawn, physical interactions to lists of buttons, and keep words short.
 - Fonts are bundled in `fonts/`. Don't add links to font or script CDNs: the game has to work offline and inside sandboxed frames.
 - The building is fictional. Never commit real site drawings, client names, addresses, IPs or drawing numbers. Real as-built drawings were used only as a reference for what plant a 10-storey office has.
 - It must work on a phone (390 px wide) as well as a desktop. Check both with `tools/shoot.js`.
@@ -30,6 +31,11 @@ A 2D BMS training game: a cutaway office building (Halcyon House) where every ro
 - The training room's second tab (`UI.benchTab = 'wire'`) is the wiring bench, `OS.Wiring` in `js/wiring.js` (`B.wiring`): wires join terminals into nets (the M terminals are joined to G0 inside, and the relay joins C1 to NO1 or NC1); `readUI` works out what each input reads for its wiring and set-up, `checkAll` ticks the point-to-point checks, `measure(a, b)` is the meter across two live terminals, `problems()` lists what you would notice at the rig, and `zapped` remembers 24 V landed on an input. Devices are labelled as the real ones: actuator 1 ⊥, 2 ~, 3 Y, 5 U; air flow switch C/NC/NO. The scenario is `firstfix` (Point to point). Test with `tools/test-wiring.js`.
 - The training room (`g-train`) runs `OS.Bench` from `js/bench.js`. It steps in real time from the UI frame loop (`bench.speed` ½×, 1×, 4×), not with the building's clock. Its view draws the rig twice, landscape and portrait, and CSS container queries pick one.
 
+- Physical wiring (`js/io.js`): each point's field core has a position: on its drawn terminal (`io.home[cid]`), loose (`io.pos[cid] = null`) or on another terminal; the core id is the point, `'EQ|TAG'`. `io.pull(cid)`, `io.push(cid, key)`, `io.addJump(pinA, pinB)` / `io.dropJump(id)`, `io.remap(from, spare)`. Pins: `KEY.s`/`KEY.m` (input or AO signal and 0 V), `KEY.c`/`KEY.no` (relay common and contact), `KEY.l|me|h` (fan speeds), `CTL:G`, `CTL:G0`, `CTL:DC`, and `core:CID` for a loose core's bare end. Jumpers do what they would: short an input, link out a relay, and 24 V AC on an input or AO damages it for good (`io.dead`); a short across G and G0 blows the panel fuse (`io.fuse[ctl]`, `io.fixFuse`). `io.powered(ctl)` includes the panel breaker (the hand `iso` of the kit that powers it, `eq.pwrCtl`). The older API (`lift`, `land`, `short`, `cross`, `asDrawn`, `liftPt`, `okPt`) still works on top. `io.tick()` runs once a second.
+- The multimeter (`js/meter.js`, `OS.Meter`): `setMode('vac'|'vdc'|'ohm'|'ma')`, `place('red'|'black', pin)`, `read()` gives the display. Inputs are built as real ones are (10 kΩ pull-up to 5 V, 24 V wetting through 4.7 kΩ, 250 Ω for 4–20 mA). Ohms on a powered circuit reads LIVE; on mA the meter is a near short: across an input it shorts it, between a loose core and its terminal it closes the loop (`io.via`), and across a supply it blows its 440 mA fuse. It records `st['meter:CID:MODE(:lift)']` for scenarios. Test with `tools/test-meter.js`.
+- On site (`js/scene.js`, `OS.Scene`): `openPanel(ctlId, { focus, tool, probe, mode, laptop })` draws the inside of any controller's panel from its terminals (door, breaker F1, transformer, fuse F2, DIN rails, modules, cores with ferrules, trunking) with pan and zoom. Tools: hand (switches, select), screwdriver (pull, carry and land cores), jumper lead, meter (dial and two probes drawn in screen space), laptop. Hit-testing is nearest-pin in scene coordinates, so it works with a finger at any zoom.
+- The laptop (`js/laptop.js`, `OS.Laptop`): a flyout available everywhere. Plugged into a panel (`connect(id, 'service')`) it shows that controller's I/O live with overrides and moving a point to a spare; through a floor controller it reaches the FCUs on its trunks; over the network it is the head end (alarms, live graphics pages rendered from `OS.VIEWS`). Tabs: I/O, Network, Events (`B.trail`, js/trail.js: after anything done by hand, `trail.act(text, {eq, loc})` follows the knock-on effects anywhere), Head end.
+
 ## Testing
 
 ```sh
@@ -39,6 +45,8 @@ node tools/test-bench.js         # signal bench readings, faults and PID tunings
 node tools/test-hands.js         # hands-on cause and effect
 node tools/test-wiring.js        # wiring bench readings and checks
 node tools/test-io.js            # controller terminals and wiring cause and effect
+node tools/test-meter.js         # multimeter readings, cores, jumpers, damage, fuses, re-mapping
+node tools/test-site.js /tmp/site # on site by real clicks: tools, laptop, wiring scenarios solved by hand
 node tools/shoot.js /tmp/shots   # look at the screenshots, desktop and phone
 node tools/play.js /tmp/play     # real clicks through a scenario
 ```

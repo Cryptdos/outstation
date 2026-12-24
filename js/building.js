@@ -337,6 +337,7 @@
         this.alarmAcc += dt;
         if (this.alarmAcc >= 2) { this.alarmAcc = 0; this.alarms(); }
         s.tickets.update(dt);
+        if (this.io) this.io.tick();
         if (this.trail) this.trail.tick();
       }
       s.trends.update(dt);

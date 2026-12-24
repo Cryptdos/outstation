@@ -19,7 +19,8 @@
       this.hands = {};
       B.eq[id] = this;
     }
-    get iso() { return !!this.hand.iso; }
+    // Switched off by hand, or (for kit that powers a controller) its panel fuse has blown.
+    get iso() { return !!this.hand.iso || (!!this.pwrCtl && !!this.B.io && !!this.B.io.fuse[this.pwrCtl]); }
     // Position forced by a manual override on an actuator (0–100), or null when it follows the BMS.
     hpos(k = 'pos') { const v = this.hand[k]; return v === undefined || v === null ? null : v; }
     // What someone has done by hand, in words, for inspections and the head end list.
@@ -1176,6 +1177,7 @@
       this.nb = [];
       const comms = [[null, 'Wired normally'], ['unplug', 'Trunk unplugged here'], ['swap', 'A and B swapped'], ['baud', 'Set to 38,400 baud']];
       if (idx === 4) comms.push(['noterm', 'End-of-line terminator removed']);
+      this.pwrCtl = this.id;
       this.hands = {
         iso: { kind: 'iso', label: 'FCU isolator (fused spur)' },
         posH: { kind: 'pos', label: 'Heating valve actuator' },
@@ -1367,6 +1369,7 @@
         ],
       });
       this.fcp.hands = { iso: { kind: 'iso', label: 'Panel 24 V supply' } };
+      this.fcp.pwrCtl = N;
       this.ltg = new Part(B, 'LTG-' + n, `Level ${n} lighting controller`, 'lighting', L, N, {
         points: () => [
           P('MODE', 'Lighting mode', 'MV', () => f.lightMode, '', OS.wire.net),
@@ -2549,6 +2552,7 @@
       for (const nd of this.nodes) {
         nd.path = this.path(nd.id);
         if (nd.kind === 'os' || nd.kind === 'router' || nd.kind === 'switch') nd.eq.hands = { iso: { kind: 'iso', label: nd.kind === 'os' ? 'Outstation power' : 'Power supply' } };
+        if (nd.kind === 'os') nd.eq.pwrCtl = nd.id;
         if (nd.id === 'HEAD') nd.eq.hands = { net: { kind: 'opt', label: 'Head end PC network cable', opts: [[null, 'Plugged in'], ['unplug', 'Unplugged']] } };
         if (nd.kind === 'fc') {
           const opts = [[null, 'Plugged in'], ['unplug', 'Riser cable unplugged below this floor']];
@@ -2607,7 +2611,7 @@
     // A device that is there but does not answer.
     silent(nd) {
       if (nd.kind === 'fc') return this.fcDead(nd.floor);
-      if (nd.kind === 'fcu') { const f = nd.eq.faults, h = nd.eq.hand; return !!(f.ctrlDead || f.polarity || f.baud || h.iso || h.net === 'swap' || h.net === 'baud'); }
+      if (nd.kind === 'fcu') { const f = nd.eq.faults, h = nd.eq.hand; return !!(f.ctrlDead || f.polarity || f.baud || nd.eq.iso || h.net === 'swap' || h.net === 'baud'); }
       return false;
     }
     riserQ(id) {

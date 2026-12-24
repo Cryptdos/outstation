@@ -44,12 +44,24 @@
       this.list = []; // controllers in display order
       this.byKey = {}; // 'OS-01:UI3' -> terminal
       this.byEq = {}; // eq id -> tag -> terminal (aliases included)
-      this.st = {}; // terminal key -> 'lifted' | 'short'
-      this.x = {}; // terminal key -> the terminal its wire is crossed with
-      this.field = {}; // terminal key -> the value at its device end, for crossed wires
-      this.fieldT = {}; // terminal key -> when that value was last seen
+      // The physical wiring. Each point's field cable ends in a core (its id is the point, 'EQ|TAG').
+      this.home = {}; // core id -> the terminal the drawings show it on
+      this.pos = {}; // core id -> the terminal it is on now, or null when it hangs loose (absent: on its drawn terminal)
+      this.on = {}; // terminal key -> the core on it, for terminals a moved core has left or reached (null: empty)
+      this.jumps = []; // jumper leads: { id, a, b } between two pins
+      this.jx = {}; // what the jumpers do, by terminal: 'short' | 'bridge' | 'bridge:<speed>'
+      this.dead = {}; // terminal key -> true: damaged by 24 V AC landed on it
+      this.fuse = {}; // controller id -> true: its 24 V fuse has blown
+      this.zap = {}; // terminal key -> when the damage happened
+      this.via = null; // the multimeter on mA in series: { cid, key }
+      this.mlink = null; // the multimeter on mA straight across two pins: { a, b }
+      this.remapped = {}; // core id -> { from, to }: points moved to a spare terminal in the controller's set-up
+      this.field = {}; // core id -> the value at its device end (inputs) or the command (outputs)
+      this.fieldT = {}; // core id -> when that value was last seen
       this.busy = false;
       this.any = false; // fast path: nothing touched, every value passes straight through
+      this.seq = 0;
+      this.ver = 0; // bumps on every change, for views that redraw on change
     }
 
     /* ---------- Building the terminal lists ---------- */
@@ -107,11 +119,13 @@
         (this.byEq[eqId] = this.byEq[eqId] || {})[tag] = t;
         t.also.push(eqId + ' ' + tag);
       }
-      // Spare terminals, as any real controller has.
+      // Spare terminals, as any real controller has: plant controllers fill their last I/O module (eight inputs,
+      // four outputs or four relays to a module, with at least one spare of each); an FCU controller has its fixed
+      // six inputs, two analogue outputs and four relays.
       for (const c of Object.values(this.ctl)) {
-        const kind = B.net.node(c.id).kind;
-        const spares = kind === 'os' ? { UI: 2, AO: 1, DO: 1 } : kind === 'fc' ? { UI: 2, DO: 1 } : { UI: 1 };
-        for (const k in spares) for (let i = 0; i < spares[k]; i++) this.add(c, { ctl: c.id, spare: true, sig: null, io: k, desc: 'Spare', also: [] }, k);
+        const kind = B.net.node(c.id).kind, up = (n, m, min) => (n ? Math.ceil((n + min) / m) * m : 0);
+        const want = kind === 'fcu' ? { UI: 6, AO: 2, DO: 4 } : { UI: up(c.n.UI, 8, 2), AO: up(c.n.AO, 4, 1) || (kind === 'os' ? 4 : 0), DO: up(c.n.DO, 4, 1) };
+        for (const k in want) while (c.n[k] < want[k]) this.add(c, { ctl: c.id, spare: true, sig: null, io: k, desc: 'Spare', also: [] }, k);
         const rank = { UI: 0, AO: 1, DO: 2 };
         c.terms.sort((a, b) => rank[a.io] - rank[b.io] || a.num - b.num);
       }
@@ -132,7 +146,7 @@
       t.key = c.id + ':' + t.name;
       c.terms.push(t);
       this.byKey[t.key] = t;
-      if (t.eq) (this.byEq[t.eq] = this.byEq[t.eq] || {})[t.tag] = t;
+      if (t.eq) { (this.byEq[t.eq] = this.byEq[t.eq] || {})[t.tag] = t; this.home[t.eq + '|' + t.tag] = t.key; }
     }
     // The terminal for a point, by 'EQ|TAG', or undefined.
     at(pt) { const [id, tag] = pt.split('|'); return this.byEq[id] && this.byEq[id][tag]; }
@@ -194,76 +208,306 @@
       switch (t.sig) {
         case 'ntc': return 150;
         case 'pot': return -3;
-        case 'ma': return t.rng[1] + 0.25 * (t.rng[1] - t.rng[0]); // the full loop current: over range
+        case 'ma': return t.rng[0] - 0.25 * (t.rng[1] - t.rng[0]); // shorted at the input, the loop current bypasses the 250 Ω: 0 mA
         case 'contact': return this.fromRaw(t, true);
         default: return this.open(t);
       }
     }
+    /* ---------- Pins, cores and power ---------- */
+    // The pins a terminal has: an input or analogue output has its signal screw (s) and its 0 V (m); a relay its
+    // common (c, fed from the panel's 24 V AC) and its normally open contact (no); a fan speed group a shared
+    // common and one contact per speed (l, me, h). The panel itself has G (24 V AC), G0 (0 V) and, on outstations,
+    // DC (+24 V DC for loop-powered transmitters).
+    pinsOf(t) { return t.sig === 'mv' ? ['c', 'l', 'me', 'h'] : t.io === 'DO' ? ['c', 'no'] : ['s', 'm']; }
+    supplies(ctl) { const nd = this.B.net.node(ctl); return nd && nd.kind === 'os' ? ['G', 'G0', 'DC'] : ['G', 'G0']; }
+    // What a pin name means: { t, part } for a terminal's screw, { ctl, sup } for a supply terminal, { cid } for a loose core end.
+    pin(name) {
+      if (!name) return null;
+      if (name.startsWith('core:')) { const cid = name.slice(5); return cid in this.home ? { cid, ctl: this.byKey[this.home[cid]].ctl } : null; }
+      const dot = name.lastIndexOf('.');
+      if (dot > 0) { const t = this.byKey[name.slice(0, dot)]; return t ? { t, part: name.slice(dot + 1), ctl: t.ctl } : null; }
+      const i = name.lastIndexOf(':');
+      return i > 0 ? { ctl: name.slice(0, i), sup: name.slice(i + 1) } : null;
+    }
+    pinName(name) {
+      const p = this.pin(name);
+      if (!p) return name;
+      if (p.cid) { const t = this.byKey[this.home[p.cid]]; return `the loose core from ${t.dev}`; }
+      if (p.sup) return p.sup;
+      const lab = { s: p.t.io === 'AO' ? 'Y' : '', m: '⊥', c: 'C', no: 'NO', l: 'L', me: 'M', h: 'H' }[p.part];
+      return p.t.name + (lab ? ' ' + lab : '');
+    }
+    cidOf(t) { return t && t.eq ? t.eq + '|' + t.tag : null; }
+    where(cid) { return cid in this.pos ? this.pos[cid] : this.home[cid]; }
+    // The core on a terminal now, or null.
+    coreOn(key) {
+      if (key in this.on) return this.on[key];
+      const c = this.cidOf(this.byKey[key]);
+      return c && !(c in this.pos) ? c : null;
+    }
+    // Is the controller alive? Its own power (outstation supply, floor panel 24 V, FCU isolator) and its fuse.
+    powered(ctl) {
+      const B = this.B, nd = B.net.node(ctl);
+      if (!nd || this.fuse[ctl]) return false;
+      if (nd.kind === 'os') return B.net.osPowered(ctl);
+      if (nd.kind === 'fc') return !B.net.fcDead(nd.floor);
+      if (nd.kind === 'fcu') return !nd.eq.iso && !nd.eq.faults.ctrlDead && B.lv.ok('floors');
+      return true;
+    }
+
+    /* ---------- What the wiring does ---------- */
     // The value as wired: for an input, what the controller reads; for an output, what the device gets.
     see(eq, tag, v) {
       const m = this.byEq[eq.id], t = m && m[tag];
       if (!t) return v;
-      this.field[t.key] = v;
-      this.fieldT[t.key] = this.B.sim.t;
-      const s = this.st[t.key];
-      if (s === 'lifted') return this.open(t);
-      if (s === 'short') return this.shorted(t);
-      const xk = this.x[t.key];
-      if (xk) {
-        const o = this.byKey[xk];
-        if (!o.sig || SIG[o.sig].fam !== SIG[t.sig].fam) return this.open(t);
-        // The other device may not have been read this second (a pump the BMS is not calling): read it now.
-        if (!this.busy && this.fieldT[xk] !== this.B.sim.t) {
-          this.busy = true;
-          try {
-            const p = this.pointOf(o), val = p ? p.get() : undefined;
-            if (o.io !== 'UI' && val !== undefined) { this.field[xk] = val; this.fieldT[xk] = this.B.sim.t; }
-          } catch (e) { /* leave it */ } finally { this.busy = false; }
-        }
-        if (!(xk in this.field)) return v;
-        return this.fromRaw(t, this.raw(o, this.field[xk]));
+      const cid = this.cidOf(t);
+      this.field[cid] = v;
+      this.fieldT[cid] = this.B.sim.t;
+      return t.io === 'UI' ? this.readIn(t, cid, v) : this.drive(t, cid, v);
+    }
+    // What an input terminal reads, with whatever core is on it.
+    readIn(t, cid, v) {
+      if (this.dead[t.key]) return this.fromVolts(t, 0); // a damaged input reads 0 V whatever is on it
+      if (this.jx[t.key] === 'short' || this.linked(t.key + '.s')) return this.shorted(t);
+      const c = this.via && this.via.key === t.key ? this.via.cid : this.coreOn(t.key);
+      if (c === cid) return v;
+      if (!c) return this.open(t);
+      return this.carry(t, c);
+    }
+    // What the device on the end of an output's core gets: the output of whichever terminal the core is on.
+    drive(t, cid, v) {
+      const at = this.via && this.via.cid === cid ? this.via.key : this.where(cid);
+      if (!at) return this.open(t);
+      const T = this.byKey[at], j = this.jx[at];
+      if (j && j.startsWith('bridge') && SIG[T.sig || (T.io === 'DO' ? 'relay' : 'ao')].fam === SIG[t.sig].fam) return t.sig === 'mv' ? +(j.split(':')[1] || 3) : true;
+      if (this.dead[at] || j === 'short' || this.linked(at + '.s')) return this.open(t);
+      if (at === t.key) return v;
+      if (!T.sig || SIG[T.sig].fam !== SIG[t.sig].fam) return this.open(t);
+      const c = this.cidOf(T);
+      if (this.fieldT[c] !== this.B.sim.t) this.refresh(c, T);
+      return c in this.field ? this.fromRaw(t, this.raw(T, this.field[c])) : this.open(t);
+    }
+    // An input terminal with another device's core on it: it reads that device, if it can make sense of it.
+    carry(t, c) {
+      const D = this.byKey[this.home[c]];
+      if (!D || !D.sig || SIG[D.sig].fam !== SIG[t.sig].fam) return this.open(t);
+      if (this.fieldT[c] !== this.B.sim.t) this.refresh(c, D);
+      return c in this.field ? this.fromRaw(t, this.raw(D, this.field[c])) : this.open(t);
+    }
+    // The other device may not have been read this second (a pump the BMS is not calling): read it now.
+    refresh(c, T) {
+      if (this.busy) return;
+      this.busy = true;
+      try {
+        const p = this.pointOf(T), val = p ? p.get() : undefined;
+        if (T.io !== 'UI' && val !== undefined) { this.field[c] = val; this.fieldT[c] = this.B.sim.t; }
+      } catch (e) { /* leave it */ } finally { this.busy = false; }
+    }
+    // A voltage on an input's terminals, as that input makes sense of it (for a damaged input: 0 V).
+    fromVolts(t, V) {
+      switch (t.sig) {
+        case 'ntc': case 'pot': return this.fromRaw(t, V >= 4.95 ? Infinity : (10000 * Math.max(V, 0)) / (5 - V));
+        case 'ma': return this.fromRaw(t, V / 0.25);
+        case 'vin': return this.fromRaw(t, V);
+        case 'contact': case 'pulse': return this.fromRaw(t, V < 2);
       }
-      return v;
+      return this.open(t);
+    }
+    // The meter on mA, straight across a terminal's screws, shorts them like a jumper.
+    linked(pinA) { const L = this.mlink; if (!L) return false; const k = pinA.slice(0, -2); return (L.a === pinA && this.zeroPin(L.b, k)) || (L.b === pinA && this.zeroPin(L.a, k)); }
+    zeroPin(name, key) { const p = this.pin(name); return !!p && ((p.t && p.part === 'm') || p.sup === 'G0') && (!key || p.ctl === this.byKey[key].ctl); }
+
+    /* ---------- Changing the wiring by hand ---------- */
+    sync() {
+      this.on = {};
+      for (const c in this.pos) if (c in this.home) this.on[this.home[c]] = null;
+      // Two cores can never share a terminal: one that would land on an occupied terminal hangs loose instead.
+      for (const c in this.pos) {
+        const k = this.pos[c];
+        if (!k) continue;
+        const own = this.cidOf(this.byKey[k]);
+        if ((own && own !== c && !(own in this.pos)) || this.on[k]) { this.pos[c] = null; continue; }
+        this.on[k] = c;
+      }
+      this.jx = {};
+      for (const j of this.jumps) this.jumpEffect(j);
+      this.any = Object.keys(this.pos).length > 0 || this.jumps.length > 0 || Object.keys(this.dead).length > 0 || !!this.via || !!this.mlink;
+      if (!this.any) { this.field = {}; this.fieldT = {}; }
+      this.ver++;
+    }
+    // Pull a core out of its terminal: it hangs loose, bare copper showing.
+    pull(cid) {
+      if (!(cid in this.home) || this.pos[cid] === null) return false;
+      this.pos[cid] = null;
+      this.sync();
+      return true;
+    }
+    // Push a loose core into an empty terminal of the same controller (its own, or another).
+    push(cid, key) {
+      const T = this.byKey[key];
+      if (!T || !(cid in this.home) || this.byKey[this.home[cid]].ctl !== T.ctl) return false;
+      const occ = this.coreOn(key);
+      if (occ && occ !== cid) return false;
+      if (T.sig === 'mv' || this.byKey[this.home[cid]].sig === 'mv') { if (key !== this.home[cid]) return false; }
+      if (key === this.home[cid]) delete this.pos[cid];
+      else this.pos[cid] = key;
+      this.sync();
+      return true;
+    }
+    // Jumper leads between two pins, and what they do. Returns the jumper's id, or null.
+    addJump(a, b) {
+      const A = this.pin(a), Bp = this.pin(b);
+      if (!A || !Bp || a === b || A.cid || Bp.cid || A.ctl !== Bp.ctl) return null;
+      const id = 'j' + ++this.seq;
+      this.jumps.push({ id, a, b });
+      this.sync();
+      this.tick();
+      return id;
+    }
+    dropJump(id) { const n = this.jumps.length; this.jumps = this.jumps.filter((j) => j.id !== id); if (this.jumps.length !== n) this.sync(); }
+    // What a pin is joined to inside the panel: 'zero' (0 V), 'ac' (24 V AC), 'dc' (24 V DC), 'in' (an input),
+    // 'ao' (an analogue output) or 'out' (a relay's output contact).
+    kindOf(name) {
+      const p = this.pin(name);
+      if (!p || p.cid) return null;
+      if (p.sup) return p.sup === 'G0' ? 'zero' : p.sup === 'G' ? 'ac' : 'dc';
+      if (p.part === 'm') return 'zero';
+      if (p.part === 'c') return 'ac';
+      if (p.part === 's') return p.t.io === 'AO' ? 'ao' : 'in';
+      return 'out';
+    }
+    jumpEffect(j) {
+      const A = this.pin(j.a), Bp = this.pin(j.b), ka = this.kindOf(j.a), kb = this.kindOf(j.b);
+      const both = (x, y) => (ka === x && kb === y) || (ka === y && kb === x);
+      const pick = (k) => (ka === k ? A : Bp);
+      if (both('in', 'zero') || both('ao', 'zero')) { this.jx[pick(ka === 'zero' ? kb : ka).t.key] = 'short'; return; }
+      // Across a relay's common and its contact (or 24 V AC straight onto the contact): the device runs.
+      if (both('ac', 'out')) {
+        const o = pick('out'), c = pick('ac');
+        if (c.t && c.t.key !== o.t.key) return;
+        this.jx[o.t.key] = o.t.sig === 'mv' ? 'bridge:' + ({ l: 1, me: 2, h: 3 }[o.part] || 3) : 'bridge';
+      }
+    }
+    // Things that happen once a second: 24 V AC on an input or an analogue output damages it; a dead short across
+    // the 24 V supply blows the panel's fuse.
+    tick() {
+      if (!this.jumps.length) return;
+      for (const j of this.jumps) {
+        const ka = this.kindOf(j.a), kb = this.kindOf(j.b), A = this.pin(j.a), Bp = this.pin(j.b);
+        if (!this.powered(A.ctl)) continue;
+        const hot = (k, p) => k === 'ac' || (k === 'out' && this.relayClosed(p.t, p.part));
+        if ((hot(ka, A) && kb === 'zero') || (hot(kb, Bp) && ka === 'zero') || (ka === 'dc' && kb === 'zero') || (kb === 'dc' && ka === 'zero')) { this.blow(A.ctl); continue; }
+        for (const [k, p, ko] of [[ka, A, kb], [kb, Bp, ka]]) {
+          if ((k === 'in' || k === 'ao') && (ko === 'ac' || (ko === 'out' && this.relayClosed((k === ka ? Bp : A).t, (k === ka ? Bp : A).part))) && !this.dead[p.t.key]) {
+            this.dead[p.t.key] = true;
+            this.zap[p.t.key] = this.B.sim.t;
+            this.sync();
+            if (this.B.sim.emit) this.B.sim.emit('ioDamage', p.t);
+          }
+        }
+      }
+    }
+    blow(ctl) {
+      if (this.fuse[ctl]) return;
+      this.fuse[ctl] = true;
+      this.sync();
+      if (this.B.sim.emit) this.B.sim.emit('ioFuse', ctl);
+    }
+    // A new fuse goes in; it blows again straight away if the short is still there.
+    fixFuse(ctl) { if (!this.fuse[ctl]) return true; delete this.fuse[ctl]; this.sync(); this.tick(); return !this.fuse[ctl]; }
+    // Is a relay output's contact made? (The controller's command, or a jumper across it.)
+    relayClosed(t, part) {
+      if (!t || t.io !== 'DO') return false;
+      const j = this.jx[t.key];
+      if (j && j.startsWith('bridge')) return t.sig !== 'mv' || +j.split(':')[1] === { l: 1, me: 2, h: 3 }[part];
+      if (!this.powered(t.ctl) || !t.sig) return false;
+      const v = this.value(t);
+      if (t.sig === 'mv') { const sp = typeof v === 'string' ? ['Off', 'Low', 'Med', 'High'].indexOf(v) : v | 0; return sp > 0 && sp === { l: 1, me: 2, h: 3 }[part]; }
+      return !!v;
+    }
+    // Re-map a point onto a spare terminal of the same kind, in the controller's set-up (the drawings get marked up
+    // to match). Used when an input is damaged: move its core to the spare and point the software at the spare.
+    remap(a, b) {
+      const A = this.byKey[a], S = this.byKey[b];
+      if (!A || !S || A === S || A.spare || !S.spare || A.io !== S.io || A.ctl !== S.ctl || A.sig === 'mv') return false;
+      const F = ['sig', 'eq', 'tag', 'desc', 'units', 'kind', 'dev', 'also', 'nc', 'rng', 'vs', 'spare'];
+      const tmp = {};
+      for (const f of F) { tmp[f] = A[f]; A[f] = S[f]; S[f] = tmp[f]; }
+      for (const f of F) if (A[f] === undefined) delete A[f];
+      const cid = this.cidOf(S);
+      this.byEq[S.eq][S.tag] = S;
+      for (const al of S.also || []) { const [e, tg] = al.split(' '); if (this.byEq[e]) this.byEq[e][tg] = S; }
+      this.home[cid] = b;
+      if (this.pos[cid] === b) delete this.pos[cid];
+      this.remapped[cid] = { from: (this.remapped[cid] || {}).from || a, to: b };
+      this.sync();
+      return true;
     }
 
-    /* ---------- Changing the wiring ---------- */
-    sync() {
-      this.any = Object.keys(this.st).length > 0 || Object.keys(this.x).length > 0;
-      if (!this.any) { this.field = {}; this.fieldT = {}; }
-    }
-    lift(key) { if (this.byKey[key]) { this.st[key] = 'lifted'; this.sync(); } }
-    short(key) { const t = this.byKey[key]; if (t && t.io === 'UI' && !t.spare) { this.st[key] = 'short'; this.sync(); } }
-    land(key) { delete this.st[key]; this.sync(); }
-    cross(a, b) {
-      if (a === b || !this.byKey[a] || !this.byKey[b]) return;
-      this.uncross(a);
-      this.uncross(b);
-      this.x[a] = b;
-      this.x[b] = a;
+    /* ---------- The older, simpler ways in (scenarios, the head end list, tests) ---------- */
+    lift(key) { const c = this.cidOf(this.byKey[key]); if (c) this.pull(c); }
+    short(key) { const t = this.byKey[key]; if (t && t.io === 'UI' && !t.spare && !this.jx[key]) this.addJump(key + '.s', key + '.m'); }
+    // Put a terminal's own core back on it (a stranger's core on it comes off first), and take any jumper off it.
+    land(key) {
+      const t = this.byKey[key], c = this.cidOf(t);
+      this.jumps = this.jumps.filter((j) => !(j.a.startsWith(key + '.') || j.b.startsWith(key + '.')));
+      if (c) {
+        const occ = this.coreOn(key);
+        if (occ && occ !== c) this.pos[occ] = null;
+        delete this.pos[c];
+      }
       this.sync();
     }
-    uncross(a) { const b = this.x[a]; if (b) { delete this.x[b]; delete this.x[a]; } this.sync(); }
-    // Back as drawn: on its own terminal, nothing shorted, nothing crossed.
-    asDrawn(key) { delete this.st[key]; this.uncross(key); this.sync(); }
-    stateOf(key) { return this.st[key] || (this.x[key] ? 'crossed' : ''); }
+    cross(a, b) {
+      const ca = this.cidOf(this.byKey[a]), cb = this.cidOf(this.byKey[b]);
+      if (a === b || !ca || !cb) return;
+      this.pos[ca] = b;
+      this.pos[cb] = a;
+      this.sync();
+    }
+    uncross(a) { const ca = this.cidOf(this.byKey[a]), b = ca && this.pos[ca], cb = b && this.cidOf(this.byKey[b]); if (cb && this.pos[cb] === a) { delete this.pos[ca]; delete this.pos[cb]; this.sync(); } }
+    // Back as drawn: its own core home, a stranger's core sent home too, no jumper on it. Damage stays.
+    asDrawn(key) {
+      if (key.startsWith('jump:')) return this.dropJump(key.slice(5));
+      if (key.startsWith('fuse:')) return this.fixFuse(key.slice(5));
+      const occ = this.coreOn(key), c = this.cidOf(this.byKey[key]);
+      this.jumps = this.jumps.filter((j) => !(j.a.startsWith(key + '.') || j.b.startsWith(key + '.')));
+      if (c) delete this.pos[c];
+      if (occ && occ !== c) delete this.pos[occ];
+      this.sync();
+    }
+    stateOf(key) {
+      const t = this.byKey[key];
+      if (!t) return '';
+      if (this.dead[key]) return 'dead';
+      const j = this.jx[key];
+      if (j === 'short') return 'short';
+      if (j) return 'bridge';
+      const c = this.cidOf(t);
+      if (c && c in this.pos) return this.pos[c] ? 'moved' : 'lifted';
+      if (key in this.on) return this.on[key] ? 'crossed' : 'lifted';
+      return '';
+    }
     // By point, for scenarios: lift('LTHW|TR'), cross('TT-LTHW|TF', 'LTHW|TR').
     liftPt(pt) { const t = this.at(pt); if (t) this.lift(t.key); return t; }
     shortPt(pt) { const t = this.at(pt); if (t) this.short(t.key); return t; }
     crossPts(a, b) { const ta = this.at(a), tb = this.at(b); if (ta && tb) this.cross(ta.key, tb.key); return ta && tb; }
-    okPt(pt) { const t = this.at(pt); return !t || !this.stateOf(t.key); }
-    // Everything not wired as drawn, in words, for the head end's list.
+    okPt(pt) { const t = this.at(pt); return !t || (!this.stateOf(t.key) && !this.dead[t.key]); }
+    // Everything not as drawn, in words, for the head end's list.
     changes() {
       const out = [];
-      for (const key of new Set([...Object.keys(this.st), ...Object.keys(this.x)])) {
-        const t = this.byKey[key];
-        if (!t) continue;
-        const s = this.stateOf(key);
-        const what = t.spare ? 'spare terminal' : `${t.dev} (${t.tag})`;
-        const text = s === 'lifted' ? `${t.ctl} ${t.name}: wire lifted off the terminal — ${what}.`
-          : s === 'short' ? `${t.ctl} ${t.name}: the pair is shorted together — ${what}.`
-            : `${t.ctl} ${t.name}: wire landed on ${this.x[key].split(':')[1]} instead — ${what}.`;
-        out.push({ key, t, state: s, text });
+      const what = (t) => (t.spare ? 'spare terminal' : `${t.dev} (${t.tag})`);
+      for (const c in this.pos) {
+        const h = this.byKey[this.home[c]], at = this.pos[c];
+        if (!h) continue;
+        out.push({ key: h.key, t: h, state: at ? 'moved' : 'lifted', text: at ? `${h.ctl} ${h.name}: its core is on ${this.byKey[at].name} instead — ${what(h)}.` : `${h.ctl} ${h.name}: core lifted off the terminal — ${what(h)}.` });
       }
+      for (const j of this.jumps) {
+        const p = this.pin(j.a), t = p.t || null;
+        out.push({ key: 'jump:' + j.id, t: t || { ctl: p.ctl, name: p.sup, key: p.ctl + ':' + p.sup }, state: 'jumper', text: `${p.ctl}: a jumper lead from ${this.pinName(j.a)} to ${this.pinName(j.b)}.` });
+      }
+      for (const k in this.dead) { const t = this.byKey[k]; out.push({ key: k, t, state: 'dead', text: `${t.ctl} ${t.name}: damaged — 24 V AC was put on it. It reads 0 V whatever is connected.` }); }
+      for (const ctl in this.fuse) out.push({ key: 'fuse:' + ctl, t: { ctl, name: 'F1', key: ctl + ':F1' }, state: 'fuse', text: `${ctl}: the panel’s 24 V fuse has blown. The controller is dead.` });
       return out;
     }
 
@@ -280,16 +524,9 @@
     }
     // What a device on an output terminal is actually getting.
     devValue(t) {
-      const v = this.value(t);
-      const s = this.st[t.key];
-      if (s) return this.open(t);
-      const xk = this.x[t.key];
-      if (xk) {
-        const o = this.byKey[xk];
-        if (!o.sig || SIG[o.sig].fam !== SIG[t.sig].fam) return this.open(t);
-        return this.fromRaw(t, this.raw(o, this.value(o)));
-      }
-      return v;
+      const v = this.value(t), c = this.cidOf(t);
+      if (!this.any || !c) return v;
+      return this.drive(t, c, v);
     }
     // A reading in words, as a meter would show it, for a value on this terminal.
     rawText(t, v) {

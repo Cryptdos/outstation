@@ -1,6 +1,6 @@
 // The I/O layer: every hardwired point on a terminal, and what a lifted, shorted or crossed wire does to the building.
 const path = require('path');
-for (const f of ['util', 'sim', 'plant', 'io', 'logic', 'trail', 'building', 'faults', 'scenarios', 'wiring']) require(path.join(__dirname, '..', 'js', f + '.js'));
+for (const f of ['util', 'sim', 'plant', 'io', 'meter', 'logic', 'trail', 'building', 'faults', 'scenarios', 'wiring']) require(path.join(__dirname, '..', 'js', f + '.js'));
 const OS = globalThis.OS;
 
 let fails = 0;

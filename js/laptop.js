@@ -1,0 +1,460 @@
+/* Outstation — your laptop. Pull it out at any level. Plugged into a controller's service port it shows that
+   controller's I/O live, lets you override its outputs and move a point onto a spare terminal; over the network it
+   is the head end: alarms, graphics pages and the event log that follows the knock-on effects of whatever you just
+   did, wherever in the building they happen. */
+(function (G) {
+  const OS = G.OS;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const { f0, f1 } = OS;
+
+  const LT = (OS.Laptop = { isOpen: false, app: 'io', conn: null, via: null, pick: null, focusKey: null, open1: null, htab: 'alarms', hpage: null, key: '', acc: 0 });
+  const Bd = () => OS.UI && OS.UI.B;
+  const devInst = (nd) => (nd.kind === 'fcu' ? 10000 + nd.floor * 100 + (nd.trunk.wing === 'S' ? 10 : 0) + nd.idx + 1 : nd.kind === 'fc' ? 2000 + nd.floor : nd.kind === 'os' ? 1000 + +nd.id.slice(3) : 1);
+  const ctlName = (B, id) => { const nd = B.net.node(id); return nd.kind === 'fcu' ? `${id} · FCU controller` : nd.kind === 'fc' ? `${id} · floor controller, level ${nd.floor}` : nd.name; };
+
+  function els() {
+    if ($('#laptop')) return;
+    const a = document.createElement('aside');
+    a.id = 'laptop';
+    a.className = 'laptop';
+    a.hidden = true;
+    a.setAttribute('aria-label', 'Laptop');
+    a.innerHTML = `<div class="lt-screen">
+        <div class="lt-bar"><i class="lt-led"></i><b>BMS tool</b><span id="lt-conn" class="lt-conn"></span><button class="lt-x" id="lt-close" aria-label="Close the laptop"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <div class="lt-tabs" id="lt-tabs" role="tablist"></div>
+        <div class="lt-body" id="lt-body"></div>
+      </div><div class="lt-base"><i></i></div>`;
+    $('#app').appendChild(a);
+    $('#lt-close').onclick = () => LT.close();
+    a.addEventListener('click', onClick);
+    a.addEventListener('input', onInput);
+    a.addEventListener('change', onInput);
+    const dock = $('#dock');
+    if (dock && !$('#d-laptop')) {
+      const b = document.createElement('button');
+      b.className = 'dk';
+      b.id = 'd-laptop';
+      b.innerHTML = '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg><span>Laptop</span>';
+      b.onclick = () => LT.toggle();
+      dock.insertBefore(b, dock.firstChild);
+    }
+  }
+  LT.init = () => els();
+  LT.toggle = () => (LT.isOpen ? LT.close() : LT.open());
+  LT.open = (app) => {
+    els();
+    if (app) LT.app = app;
+    LT.isOpen = true;
+    $('#laptop').hidden = false;
+    document.body.classList.add('lt-open');
+    const d = $('#d-laptop');
+    if (d) d.classList.add('on');
+    LT.key = '';
+    render();
+    relayout();
+  };
+  LT.close = () => {
+    LT.isOpen = false;
+    if ($('#laptop')) $('#laptop').hidden = true;
+    document.body.classList.remove('lt-open');
+    const d = $('#d-laptop');
+    if (d) d.classList.remove('on');
+    relayout();
+  };
+  // The rooms and the scene re-fit to the space left beside the laptop.
+  function relayout() {
+    requestAnimationFrame(() => { G.dispatchEvent(new Event('resize')); });
+    const tr = $('#sc-tray');
+    if (tr) for (const b of tr.children) if (b.dataset.tool === 'laptop') b.classList.toggle('on', LT.isOpen);
+  }
+  LT.connect = (id, via) => {
+    LT.conn = id || null;
+    LT.sub = null;
+    LT.via = id ? via || 'service' : null;
+    if (id) LT.pick = id;
+    LT.key = '';
+    if (LT.isOpen) render();
+  };
+  // Show a terminal: select its row and scroll to it.
+  LT.focus = (key) => {
+    LT.focusKey = key;
+    if (!LT.isOpen) return;
+    if (LT.app !== 'io') { LT.app = 'io'; LT.key = ''; render(); }
+    for (const r of $$('.lio', $('#lt-body'))) r.classList.toggle('sel', r.dataset.k === key);
+    const el = key && $(`.lio[data-k="${CSS.escape(key)}"]`, $('#lt-body'));
+    if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+
+  /* ---------- Which controller, and can we talk to it ---------- */
+  function target() {
+    const B = Bd();
+    if (!B || !B.io) return null;
+    if (LT.conn && B.io.ctl[LT.conn]) {
+      // Plugged into a floor controller: the FCUs on its own trunks are reached through it, head end or not.
+      const p = LT.sub && B.net.node(LT.sub);
+      if (p && p.kind === 'fcu' && p.trunk.fc === LT.conn) return { id: LT.sub, via: 'trunk', from: LT.conn };
+      return { id: LT.conn, via: 'service' };
+    }
+    return { id: LT.pick && B.io.ctl[LT.pick] ? LT.pick : defaultPick(B), via: 'net' };
+  }
+  function defaultPick(B) {
+    const c = OS.UI.cell;
+    if (c) {
+      const here = B.net.nodes.find((n) => (n.kind === 'os' || n.kind === 'fc') && n.loc === c.id && B.io.ctl[n.id]);
+      if (here) return here.id;
+      const z = B.zones && B.zones.find((zz) => zz.loc === c.id);
+      if (z) return z.id;
+    }
+    return 'OS-01';
+  }
+  function reach(B, tg) {
+    if (!B.io.powered(tg.id)) return { ok: false, why: tg.via === 'service' ? 'The controller is dead: no lights, no reply on the service port. Check its supply.' : 'No response from the controller.' };
+    if (tg.via === 'service') return { ok: true };
+    if (tg.via === 'trunk') return B.net.localOK(tg.id) && B.io.powered(tg.from) ? { ok: true } : { ok: false, why: `${tg.from} gets no reply from it over its trunk. Go to the FCU and plug in there.` };
+    return B.net.commsOK(tg.id) ? { ok: true } : { ok: false, why: 'No response over the network. The head end cannot see it — go to its panel and plug in.' };
+  }
+
+  /* ---------- Rendering ---------- */
+  const APPS = [['io', 'I/O'], ['net', 'Network'], ['events', 'Events'], ['head', 'Head end']];
+  function render() {
+    const B = Bd();
+    if (!LT.isOpen || !B) return;
+    const tg = target();
+    const prog = tg && B.net.node(tg.id).kind === 'fcu' && OS.Program;
+    const apps = prog ? [APPS[0], ['prog', 'Program'], ...APPS.slice(1)] : APPS;
+    if (LT.app === 'prog' && !prog) LT.app = 'io';
+    $('#lt-tabs').innerHTML = apps.map(([k, l]) => `<button role="tab" data-app="${k}" class="${LT.app === k ? 'on' : ''}">${l}</button>`).join('');
+    $('#lt-conn').innerHTML = tg ? `${tg.via === 'trunk' ? '<svg viewBox="0 0 24 24"><path d="M4 12h6M14 12h6M10 9v6h4V9z"/></svg> via ' + esc(tg.from) : tg.via === 'service' ? '<svg viewBox="0 0 24 24"><path d="M4 12h6M14 12h6M10 9v6h4V9z"/></svg> service port' : '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M12 12L5 17M12 12l7 5"/></svg> network'} · ${esc(tg.id)}` : '';
+    const body = $('#lt-body');
+    const top = body.scrollTop;
+    if (LT.app === 'io') body.innerHTML = ioHtml(B, tg);
+    else if (LT.app === 'prog') body.innerHTML = OS.Program.html(B, tg.id);
+    else if (LT.app === 'events') body.innerHTML = eventsHtml(B);
+    else if (LT.app === 'net') body.innerHTML = netHtml(B, tg);
+    else body.innerHTML = headHtml(B);
+    LT.key = keyOf(B, tg);
+    body.scrollTop = top;
+    if (LT.app === 'head') bindPage(B);
+    if (LT.app === 'prog') OS.Program.bind(B, tg.id, body);
+    update(true);
+    if (LT.focusKey) for (const r of $$('.lio', body)) r.classList.toggle('sel', r.dataset.k === LT.focusKey);
+  }
+  const keyOf = (B, tg) => [LT.app, tg && tg.id, tg && tg.via, B.io.ver, LT.open1, LT.htab, LT.hpage, tg && reach(B, tg).ok, LT.app === 'net' ? netKey(B, tg) : ''].join('|');
+
+  // I/O: one row per channel, with a live picture of its value.
+  function ioHtml(B, tg) {
+    if (!tg) return '';
+    const io = B.io, c = io.ctl[tg.id], nd = B.net.node(tg.id), r = reach(B, tg);
+    let h = `<div class="lt-hd"><div class="lt-who"><b>${esc(ctlName(B, tg.id))}</b><small>BACnet device ${devInst(nd)}${tg.via === 'service' ? ' · plugged in locally' : tg.via === 'trunk' ? ' · through ' + esc(tg.from) + '’s trunk' : ''}</small></div>${tg.via === 'net' ? pickerHtml(B, tg.id) : tg.via === 'trunk' ? `<button class="btn small" data-sub="">← ${esc(tg.from)}</button>` : ''}</div>`;
+    if (!r.ok) return h + `<div class="lt-dead"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1018 0 9 9 0 00-18 0M6 6l12 12"/></svg><p>${esc(r.why)}</p></div>`;
+    for (const [k, lab] of [['UI', 'Inputs'], ['AO', 'Analogue outputs · 0–10 V'], ['DO', 'Relay outputs · 24 V AC']]) {
+      const ts = c.terms.filter((t) => t.io === k);
+      if (!ts.length) continue;
+      h += `<div class="lt-sec">${lab}</div>`;
+      for (const t of ts) h += rowHtml(B, tg, t);
+    }
+    return h + `<p class="lt-note">${tg.via === 'service' ? 'Plugged into the service port: this is the controller itself, whatever the network is doing.' : 'Over the network: what the head end can see. Plug in at the panel to work on it.'}</p>`;
+  }
+  function pickerHtml(B, id) {
+    const io = B.io;
+    const opt = (c) => `<option value="${c.id}" ${c.id === id ? 'selected' : ''}>${esc(c.id)}</option>`;
+    const os = io.list.filter((c) => B.net.node(c.id).kind !== 'fcu'), fcu = io.list.filter((c) => B.net.node(c.id).kind === 'fcu');
+    return `<select class="lt-pick" data-pick="1" aria-label="Controller"><optgroup label="Plant and floor controllers">${os.map(opt).join('')}</optgroup><optgroup label="FCU controllers">${fcu.map(opt).join('')}</optgroup></select>`;
+  }
+  const short = (t) => (t.eq || '').replace('.', ' ');
+  function rowHtml(B, tg, t) {
+    const io = B.io, p = !t.spare && io.pointOf(t);
+    const isOut = t.io !== 'UI';
+    const g = t.sig === 'mv' ? '<span class="lio-leds"><i></i><i></i><i></i></span>' : ['contact', 'relay'].includes(t.sig) || t.sig === 'pulse' ? '<i class="lio-led"></i>' : t.spare ? '<i class="lio-led off"></i>' : '<span class="lio-bar"><i></i></span>';
+    const name = t.spare ? '<b>Spare</b><i>Not set up</i>' : `<b>${esc(short(t))}</b><i>${esc(t.desc)}</i>`;
+    let o = '';
+    if (isOut && p && p.ovr) {
+      const opts = t.sig === 'mv' ? [['a', 'A'], ['0', '0'], ['1', '1'], ['2', '2'], ['3', '3']] : t.io === 'DO' ? [['a', 'AUTO'], ['0', 'OFF'], ['1', 'ON']] : [['a', 'AUTO'], ['m', 'HAND']];
+      o = `<span class="lio-o seg">${opts.map(([v, l]) => `<button data-ov="${t.key}|${v}">${l}</button>`).join('')}</span>`;
+    }
+    const exp = LT.open1 === t.key;
+    let more = '';
+    if (exp) more = detailHtml(B, tg, t, p);
+    return `<div class="lio io-${t.io} ${t.spare ? 'spare' : ''} ${exp ? 'exp' : ''}" data-k="${t.key}"><button class="lio-ch" data-row="${t.key}">${t.name}</button><span class="lio-nm" data-row="${t.key}">${name}</span><span class="lio-g">${g}</span><span class="lio-v">--</span>${o}${t.io === 'AO' && p && p.ovr ? `<input class="lio-sl" type="range" min="0" max="100" step="1" data-ovr="${t.key}" aria-label="Hand output">` : ''}${more}</div>`;
+  }
+  // A channel opened up: what it is, and what you can do from the laptop.
+  function detailHtml(B, tg, t, p) {
+    const io = B.io;
+    const sig = t.spare ? 'Not set up' : OS.SIG[t.sig].name;
+    let h = `<div class="lio-more"><div class="kv2"><span>Terminal</span><b>${esc(tg.id)} ${t.name}</b><span>Set up as</span><b>${esc(sig)}</b>`;
+    if (!t.spare) h += `<span>Device</span><b>${esc(t.dev)}</b>`;
+    const rem = !t.spare && io.remapped[io.cidOf(t)];
+    if (rem) h += `<span>Moved</span><b>from ${esc(rem.from.split(':')[1])} (drawings marked up)</b>`;
+    h += '</div>';
+    if (tg.via === 'service' && !t.spare && t.sig !== 'mv') {
+      const spares = io.ctl[tg.id].terms.filter((x) => x.spare && x.io === t.io);
+      if (spares.length) h += `<div class="lio-acts"><small>Move this point onto a spare terminal (land its core there too):</small>${spares.map((s) => `<button class="btn small" data-remap="${t.key}|${s.key}">→ ${s.name}</button>`).join('')}</div>`;
+    }
+    return h + '</div>';
+  }
+  // What the controller makes of a channel, for its row.
+  function disp(B, t) {
+    const io = B.io;
+    if (t.spare) {
+      if (t.io !== 'UI' || !LT.meter) return { text: '—' };
+      const V = LT.meter.volts(t.key + '.s');
+      return { text: (V.dc || 0).toFixed(2) + ' V', raw: true };
+    }
+    const v = io.value(t);
+    if (v === undefined) return { text: '--' };
+    switch (t.sig) {
+      case 'ntc': return v <= -39.9 ? { text: 'OPEN CCT', pct: 0, bad: true } : v >= 149.9 ? { text: 'SHORT', pct: 100, bad: true } : { text: f1(v) + ' °C', pct: ((v + 10) / 110) * 100 };
+      case 'pot': return { text: (v >= 0 ? '+' : '') + f1(v) + ' K', pct: ((v + 3) / 6) * 100 };
+      case 'ma': {
+        const lo = t.rng[0], hi = t.rng[1], sp = hi - lo;
+        if (v < lo - 0.03 * sp) return { text: 'UNDER RANGE', pct: 0, bad: true };
+        if (v > hi + 0.03 * sp) return { text: 'OVER RANGE', pct: 100, bad: true };
+        return { text: num(v, t.units), pct: ((v - lo) / sp) * 100 };
+      }
+      case 'vin': return { text: num(v, t.units), pct: (v / (t.vs * 10)) * 100 };
+      case 'ao': return { text: f0(v) + ' %', pct: v };
+      case 'mv': { const s = typeof v === 'string' ? ['Off', 'Low', 'Med', 'High'].indexOf(v) : v | 0; return { sp: s, text: ['OFF', 'LOW', 'MED', 'HIGH'][s] || String(v) }; }
+    }
+    if (typeof v === 'number') return { text: io.fmt(t, v), on: false, count: v };
+    return { on: !!v, text: v ? 'ON' : 'OFF' };
+  }
+  const num = (v, u) => (Math.abs(v) >= 100 ? f0(v) : f1(v)) + (u ? ' ' + u : '');
+  const ovrOf = (B, t) => {
+    const p = B.io.pointOf(t), eq = B.eq[t.eq];
+    if (!p || !eq) return undefined;
+    const o = p.owner || eq, tag = p.otag || p.tag, x = o.ovr[tag];
+    return x === undefined || x === null ? undefined : x;
+  };
+
+  /* ---------- Live updates ---------- */
+  function update(force) {
+    const B = Bd();
+    if (!LT.isOpen || !B) return;
+    const tg = target();
+    if (keyOf(B, tg) !== LT.key) { render(); return; }
+    if (!LT.meter || LT.meter.B !== B) LT.meter = new OS.Meter(B);
+    if (LT.app === 'io') {
+      const io = B.io;
+      for (const row of $$('.lio', $('#lt-body'))) {
+        const t = io.byKey[row.dataset.k];
+        if (!t) continue;
+        const d = disp(B, t);
+        const v = row.querySelector('.lio-v');
+        if (v.textContent !== d.text) {
+          if (!force && (d.on !== undefined || d.sp !== undefined || d.bad || row.classList.contains('bad'))) { row.classList.remove('chg'); void row.offsetWidth; row.classList.add('chg'); }
+          v.textContent = d.text;
+        }
+        row.classList.toggle('bad', !!d.bad);
+        const bar = row.querySelector('.lio-bar i');
+        if (bar) bar.style.width = OS.clamp(d.pct || 0, 0, 100) + '%';
+        const led = row.querySelector('.lio-led');
+        if (led && !t.spare) led.classList.toggle('on', !!d.on);
+        if (d.sp !== undefined) row.querySelectorAll('.lio-leds i').forEach((el, i) => el.classList.toggle('on', d.sp === i + 1));
+        // Overrides: which button is lit, and whether the row is in hand.
+        const ov = ovrOf(B, t);
+        row.classList.toggle('ovr', ov !== undefined);
+        for (const b of row.querySelectorAll('[data-ov]')) {
+          const k = b.dataset.ov.split('|')[1];
+          const on = k === 'a' ? ov === undefined : k === 'm' ? ov !== undefined : t.sig === 'mv' ? ov === +k : ov === (k === '1');
+          b.classList.toggle('on', on);
+        }
+        const sl = row.querySelector('.lio-sl');
+        if (sl) { sl.hidden = ov === undefined; if (ov !== undefined && document.activeElement !== sl) sl.value = ov; }
+      }
+    }
+  }
+  LT.frame = (dt) => {
+    if (!LT.isOpen) return;
+    LT.acc += dt || 0.1;
+    // Events and the head end redraw once a second; the I/O every frame.
+    if (LT.app === 'io') update(false);
+    else if (LT.app === 'prog' && OS.Program) OS.Program.update(Bd(), target().id);
+    else if (LT.acc > 1) { LT.acc = 0; LT.key = ''; render(); }
+    if (LT.app === 'head' && LT.binder) LT.binder();
+  };
+
+  /* ---------- Network: what the controller sees on its comms ---------- */
+  const dotOf = (st) => (st === 'ok' ? 'ok' : st === 'flaky' || st === 'stale' ? 'warn' : 'bad');
+  function netKey(B, tg) {
+    if (!tg) return '';
+    const nd = B.net.node(tg.id);
+    const z = nd.kind === 'fcu' ? nd.eq : null;
+    const tr = nd.kind === 'fc' ? B.net.trunks.filter((t) => t.fc === tg.id) : nd.kind === 'fcu' ? [nd.trunk] : [];
+    return [nd.status, nd.lstatus, z && JSON.stringify([z.hand.net || '', z.faults.baud, z.faults.macDup]), tr.map((t) => t.ids.map((i) => B.net.node(i).lstatus).join(',') + JSON.stringify(B.net.trunkState(t))).join('/')].join(';');
+  }
+  function netHtml(B, tg) {
+    if (!tg) return '';
+    const net = B.net, nd = net.node(tg.id), r = reach(B, tg);
+    let h = `<div class="lt-hd"><div class="lt-who"><b>${esc(ctlName(B, tg.id))}</b><small>${nd.kind === 'os' ? 'BACnet/IP' : 'BACnet MS/TP'} · device ${devInst(nd)}</small></div></div>`;
+    if (!r.ok) return h + `<div class="lt-dead"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1018 0 9 9 0 00-18 0M6 6l12 12"/></svg><p>${esc(r.why)}</p></div>`;
+    const row = (k, v, st) => `<div class="nrow"><span>${esc(k)}</span><b class="${st || ''}">${esc(v)}</b></div>`;
+    if (nd.kind === 'os') {
+      h += row('Head end sees it', nd.status.toUpperCase(), dotOf(nd.status));
+      h += row('Failed polls', nd.polls ? f0((100 * nd.errors) / nd.polls) + ' %' : '—');
+      return h + '<p class="lt-note">An outstation talks BACnet over Ethernet to the switch in the comms room, and on to the head end.</p>';
+    }
+    if (nd.kind === 'fc') {
+      h += row('Riser trunk', `MS/TP to the router · MAC ${nd.mac}`);
+      h += row('Head end sees it', nd.status.toUpperCase(), dotOf(nd.status));
+      h += row('Talks to the plant outstations', net.peerOK(tg.id) ? 'Yes' : 'No — holding the last outside air temperature', net.peerOK(tg.id) ? 'ok' : 'bad');
+      for (const tr of net.trunks.filter((t) => t.fc === tg.id)) h += trunkSvg(B, tr, tg.via === 'service');
+      return h + (tg.via === 'service' ? '<p class="lt-note">Tap an FCU to talk to it through this controller. Its own trunk works even when the head end cannot see the floor.</p>' : '');
+    }
+    // An FCU controller: its comms settings, which you can correct from here when you are plugged in.
+    const z = nd.eq, hn = z.hand.net, s = net.trunkState(nd.trunk);
+    const baud = z.faults.baud || hn === 'baud', swap = z.faults.polarity || hn === 'swap';
+    h += row('Its floor controller sees it', nd.lstatus.toUpperCase(), dotOf(nd.lstatus));
+    h += row('Head end sees it', nd.status.toUpperCase(), dotOf(nd.status));
+    const local = tg.via !== 'net';
+    h += `<div class="nrow"><span>Baud rate</span><b class="${baud ? 'bad' : ''}">${baud ? '38,400 bit/s' : '76,800 bit/s'}</b>${baud && local ? `<button class="btn small" data-fix="baud|${z.id}">Set 76,800</button>` : ''}</div>`;
+    const mac = z.faults.macDup ? (z.mac === 1 ? 2 : z.mac - 1) : z.mac;
+    h += `<div class="nrow"><span>MS/TP address</span><b class="${z.faults.macDup ? 'bad' : ''}">${mac}${z.faults.macDup ? ' — the same as the next FCU' : ''}</b>${z.faults.macDup && local ? `<button class="btn small" data-fix="mac|${z.id}">Set ${z.mac}</button>` : ''}</div>`;
+    if (nd.idx === nd.trunk.ids.length - 1) h += row('End-of-line terminator', s.noTerm ? 'Not fitted' : '120 Ω fitted', s.noTerm ? 'bad' : 'ok');
+    if (swap) h += row('Trunk polarity', 'Reversed — the controller hears nothing it understands', 'bad');
+    h += trunkSvg(B, nd.trunk, false, tg.id);
+    return h + (local ? '' : '<p class="lt-note">Over the network you can look, but settings are changed plugged in at the controller.</p>');
+  }
+  // A trunk as a picture: the floor controller, five FCUs on the daisy chain, the terminator at the far end.
+  function trunkSvg(B, tr, pick, me) {
+    const net = B.net, s = net.trunkState(tr), n = tr.ids.length, W = 400, x0 = 46, dx = (W - x0 - 46) / (n - 1);
+    let g = `<rect x="4" y="22" width="34" height="30" rx="4" class="nfc"/><text x="21" y="41" class="nt c">${esc(tr.fc)}</text><path d="M38 37H${x0 + dx * (n - 1)}" class="nline"/>`;
+    tr.ids.forEach((id, i) => {
+      const nd = net.node(id), x = x0 + dx * i, cls = dotOf(nd.lstatus);
+      g += `<g class="nfcu ${cls} ${id === me ? 'me' : ''}" ${pick ? `data-sub="${id}"` : `data-netpick="${id}"`}><circle cx="${x}" cy="37" r="13"/><text x="${x}" y="41" class="nt c">${nd.eq.mac}</text><text x="${x}" y="66" class="nt c s">${id.replace(/^FCU-\d+-/, '')}</text></g>`;
+    });
+    const tx = x0 + dx * (n - 1) + 20;
+    g += s.noTerm ? `<path d="M${tx - 6} 30l12 14M${tx + 6} 30l-12 14" class="nbad"/>` : `<rect x="${tx - 6}" y="31" width="14" height="12" rx="3" class="nterm"/>`;
+    return `<div class="lt-sec">Trunk ${tr.id} · ${tr.wing === 'N' ? 'north' : 'south'} wing · 76,800 bit/s</div><svg class="ntrunk" viewBox="0 0 ${W} 74">${g}</svg>`;
+  }
+  function fixSetting(B, d) {
+    const [what, id] = d.split('|'), z = B.eq[id];
+    if (!z) return;
+    if (B.trail) B.trail.act(what === 'baud' ? `Set ${id} to 76,800 baud from the laptop` : `Gave ${id} its own MS/TP address from the laptop`, { eq: id });
+    if (what === 'baud') { if (z.hand.net === 'baud') delete z.hand.net; z.faults.baud = false; }
+    if (what === 'mac') z.faults.macDup = false;
+    B.net.trunks.forEach((t) => B.net.trunkState(t));
+    if (B.st) B.st['fix:' + what + ':' + id] = true;
+    OS.UI.toast(what === 'baud' ? `${id} now talks at 76,800 bit/s.` : `${id} has its own address again.`, 'green');
+  }
+
+  /* ---------- Events ---------- */
+  function eventsHtml(B) {
+    const tr = B.trail;
+    if (!tr || !tr.chains.length) return '<div class="lt-empty"><svg viewBox="0 0 24 24"><path d="M4 12h4l3-8 4 16 3-8h2"/></svg><p>Change something — pull a core, flip a breaker, override an output — and everything the building does about it shows up here, wherever it happens.</p></div>';
+    const clock = (t) => OS.hhmm(t);
+    const off = (dt) => (dt < 60 ? `+${f0(dt)} s` : `+${Math.floor(dt / 60)} m ${f0(dt % 60)} s`);
+    return tr.chains.map((ch, i) => {
+      const live = i === 0 && tr.watching;
+      const rows = ch.events.length ? ch.events.map((e) => `<div class="ev-r k-${e.kind}"><span class="ev-t">${off(e.t - ch.t0)}</span><span class="ev-x">${esc(e.text)}</span>${e.loc ? `<button class="ev-go" data-go="${e.loc}|${e.eq || ''}" aria-label="Go there"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>` : ''}</div>`).join('') : `<div class="ev-r none"><span class="ev-x">${live ? 'Watching… nothing has reacted yet.' : 'Nothing reacted.'}</span></div>`;
+      return `<div class="ev ${i === 0 ? 'cur' : 'old'}"><div class="ev-h"><b>${esc(ch.text)}</b><small>${clock(ch.t0)}${live ? ` · watching ${OS.dur(tr.left())}` : ''}</small></div>${rows}${ch.quiet ? `<div class="ev-r none"><span class="ev-x">…and ${ch.quiet} more</span></div>` : ''}</div>`;
+    }).join('');
+  }
+
+  /* ---------- The head end: alarms and graphics ---------- */
+  // Every room with a graphic (not the HTML pages), worked out once per building.
+  function pages() {
+    const B = Bd();
+    if (LT.pagesFor === B) return LT.pageList;
+    LT.pagesFor = B;
+    LT.pageList = (OS.LAYOUT || []).flatMap((r) => r.cells).filter((c) => {
+      if (!c.view || !OS.VIEWS[c.view] || c.locked) return false;
+      try { const v = OS.VIEWS[c.view](B, OS.UI, c); return !v.html && !!v.svg; } catch (e) { return false; }
+    });
+    return LT.pageList;
+  }
+  function headHtml(B) {
+    let h = `<div class="lt-sub"><button data-htab="alarms" class="${LT.htab === 'alarms' ? 'on' : ''}">Alarms <i>${B.sim.alarms.count() || ''}</i></button><button data-htab="gfx" class="${LT.htab === 'gfx' ? 'on' : ''}">Graphics</button></div>`;
+    if (LT.htab === 'alarms') {
+      const al = B.sim.alarms.list.filter((a) => a.active).slice(0, 40);
+      h += al.length ? al.map((a) => `<div class="al p${a.pri}"><i></i><span><b>${esc(a.text)}</b><small>${OS.hhmm(a.t)}${a.ack ? ' · acknowledged' : ''}</small></span>${a.loc ? `<button class="ev-go" data-go="${a.loc}|" aria-label="Go there"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>` : ''}</div>`).join('') : '<div class="lt-empty"><p>No alarms. The building is happy — for now.</p></div>';
+      return h;
+    }
+    const ps = pages();
+    const cur = ps.find((c) => c.id === LT.hpage) || ps.find((c) => OS.UI.cell && c.id === OS.UI.cell.id) || ps[0];
+    LT.hpage = cur.id;
+    h += `<select class="lt-pick wide" data-page="1" aria-label="Graphics page">${ps.map((c) => `<option value="${c.id}" ${c.id === cur.id ? 'selected' : ''}>${esc(c.title || c.id)}</option>`).join('')}</select>`;
+    let v = null;
+    try { v = OS.VIEWS[cur.view](B, OS.UI, cur); } catch (e) { v = null; }
+    if (!v || v.html || !v.svg) return h + '<div class="lt-empty"><p>No graphic for this page.</p></div>';
+    LT.pageG = v.G;
+    // A read-only copy of the page: ids renamed so they do not clash with the room on screen.
+    return h + `<div class="lt-gfx" data-goroom="${cur.id}">${v.svg.replace(/\sid="/g, ' data-xid="')}</div><p class="lt-note">Live from the head end. Tap the page to go there.</p>`;
+  }
+  function bindPage(B) {
+    const root = $('.lt-gfx', $('#lt-body'));
+    LT.binder = root && LT.pageG ? OS.UI.makeBinder(root, B, LT.pageG) : null;
+    if (LT.binder) LT.binder();
+  }
+
+  /* ---------- Clicks ---------- */
+  function onClick(e) {
+    const B = Bd();
+    const t = e.target.closest('[data-app],[data-ov],[data-row],[data-remap],[data-go],[data-htab],[data-goroom],[data-sub],[data-fix],[data-netpick]');
+    if (!t || !B) return;
+    const d = t.dataset;
+    if (d.app) { LT.app = d.app; LT.key = ''; render(); return; }
+    if (d.htab) { LT.htab = d.htab; LT.key = ''; render(); return; }
+    if (d.go) {
+      const [loc, eq] = d.go.split('|');
+      if (OS.Scene && OS.Scene.open) OS.Scene.close();
+      OS.UI.goLoc(loc);
+      if (eq && B.eq[eq]) setTimeout(() => OS.UI.openEq(eq), 120);
+      return;
+    }
+    if (d.goroom) { if (OS.Scene && OS.Scene.open) OS.Scene.close(); OS.UI.goLoc(d.goroom); return; }
+    if (d.sub !== undefined) { LT.sub = d.sub || null; LT.app = d.sub ? 'io' : LT.app; LT.key = ''; render(); return; }
+    if (d.netpick) { LT.pick = d.netpick; LT.app = 'io'; LT.key = ''; render(); return; }
+    if (d.fix) { fixSetting(B, d.fix); LT.key = ''; render(); return; }
+    const tg = target();
+    if (d.row) {
+      LT.open1 = LT.open1 === d.row ? null : d.row;
+      LT.focusKey = d.row;
+      LT.key = '';
+      render();
+      if (OS.Scene && OS.Scene.open && tg.via === 'service') OS.Scene.focus(d.row);
+      return;
+    }
+    if (d.ov) {
+      const [key, v] = d.ov.split('|'), io = B.io, term = io.byKey[key], p = io.pointOf(term), eq = B.eq[term.eq];
+      if (!reach(B, tg).ok) return;
+      const o = p.owner || eq, tag = p.otag || p.tag;
+      const word = v === 'a' ? 'released to auto' : v === 'm' ? 'put in hand' : term.sig === 'mv' ? `forced to speed ${v}` : v === '1' ? 'forced ON' : 'forced OFF';
+      if (B.trail) B.trail.act(`${short(term)} ${p.desc.toLowerCase()} ${word} from the laptop`, { eq: term.eq });
+      if (v === 'a') delete o.ovr[tag];
+      else if (v === 'm') o.ovr[tag] = typeof p.get() === 'number' ? p.get() : 50;
+      else o.ovr[tag] = term.sig === 'mv' ? +v : v === '1';
+      if (B.st) B.st['ovr:' + term.eq + '|' + p.tag] = true;
+      update(true);
+      return;
+    }
+    if (d.remap) {
+      const [a, b] = d.remap.split('|'), io = B.io, ta = io.byKey[a];
+      const name = short(ta) + ' ' + ta.tag;
+      if (B.trail) B.trail.act(`Moved ${name} from ${ta.name} to ${io.byKey[b].name} in the controller`, { eq: ta.eq });
+      if (io.remap(a, b)) {
+        LT.open1 = null;
+        LT.focusKey = b;
+        if (B.st) B.st['remap:' + io.cidOf(io.byKey[b])] = true;
+        OS.UI.toast(`${name} now reads ${io.byKey[b].name}. Make sure its core is landed there too.`, 'green');
+      }
+      LT.key = '';
+      render();
+      if (OS.Scene && OS.Scene.open) OS.Scene.focus(b);
+    }
+  }
+  function onInput(e) {
+    const B = Bd(), t = e.target;
+    if (!B) return;
+    if (t.dataset.pick) { LT.pick = t.value; LT.key = ''; render(); return; }
+    if (t.dataset.page) { LT.hpage = t.value; LT.key = ''; render(); return; }
+    if (t.dataset.ovr) {
+      const term = B.io.byKey[t.dataset.ovr], p = B.io.pointOf(term), eq = B.eq[term.eq];
+      const o = p.owner || eq, tag = p.otag || p.tag;
+      o.ovr[tag] = +t.value;
+      const v = t.closest('.lio').querySelector('.lio-v');
+      if (v) v.textContent = f0(+t.value) + ' %';
+    }
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

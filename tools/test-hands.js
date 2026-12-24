@@ -1,6 +1,6 @@
 // Cause and effect: do something by hand on site, then check the building reacts the way it should.
 const path = require('path');
-for (const f of ['util', 'sim', 'plant', 'io', 'logic', 'trail', 'building', 'faults', 'scenarios', 'wiring']) require(path.join(__dirname, '..', 'js', f + '.js'));
+for (const f of ['util', 'sim', 'plant', 'io', 'meter', 'logic', 'trail', 'building', 'faults', 'scenarios', 'wiring']) require(path.join(__dirname, '..', 'js', f + '.js'));
 const OS = globalThis.OS;
 
 let fails = 0;

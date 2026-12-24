@@ -391,9 +391,9 @@
         { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
       ],
       hints: [
-        'Open the comms room in basement 1 and tap the room sensor. Look at its BMS point.',
-        'Tap ⎓ on the sensor point. Ohms are only worth reading with the sensor out of circuit: lift a wire.',
-        'OL means an open circuit: a broken wire or a dead sensor. Either way the callout is justified now. Land the wire you lifted before you leave, or the controller still sees an open circuit.',
+        'Open the comms room in basement 1 and tap the room sensor. Tap ⎓ next to its point: that takes you to its terminals at OS-02 (UI16) with your meter.',
+        'Ohms are only worth reading with the sensor out of circuit. Pick up the screwdriver and tap UI16 to pull the sensor core. Then the meter on Ω: one probe on the loose core, the other on UI16’s ⊥ screw.',
+        'OL means an open circuit: a broken cable or a dead sensor. Either way the callout is justified now (Repair on the sensor’s sheet). Land the core again before you leave, or the controller still sees an open circuit.',
       ],
     },
     {
@@ -428,9 +428,9 @@
         { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
       ],
       hints: [
-        'Open the energy centre and tap P2B. Scroll down to its wiring: one wire does not look like the others.',
-        'The pump really runs and its pressure switch on the pipework is made. But its BMS input reads “open — 24 V DC across it”: with the wire off its terminal, the BMS can never see the pump running.',
-        'Tap the dangling wire to land it. Then open the secondary pumps\u2019 duty/standby control (DUTY/STBY) and reset the pump fails. P2B is still the duty pump, so the BMS calls it straight back in: watch it prove.',
+        'Open the energy centre and tap OS-01 at the top to open its panel. P2B’s run status is on UI18: look along the inputs for a core that is not where it should be.',
+        'The pump really runs and its flow switch is made, but the laptop shows UI18 OFF and its core hangs loose under an empty terminal. With the core out, the BMS can never see the pump running. Meter UI18: 24 V DC across it.',
+        'Screwdriver: tap the loose core, then tap UI18 to land it. Then tap DUTY/STBY on the energy centre graphic and reset the pump fails. P2B is still the duty pump, so the BMS calls it straight back in: watch it prove on the laptop.',
       ],
     },
     {
@@ -447,8 +447,8 @@
       ],
       hints: [
         'Open Level 6 south and tap the corner FCU, S5. Its mode says “Off — window open”. Is the window really open?',
-        'A window contact is closed while the window is shut. Put the meter on WIN: “open, 24 V across it” with the window shut means the circuit is broken somewhere.',
-        'Look at the FCU\u2019s wiring on its sheet: the window contact wire is off its terminal. Tap it to land it.',
+        'Open its controller box from the sheet. A window contact is closed while the window is shut: the meter across UI4 should read 0 V. 24 V across it means the circuit is broken somewhere.',
+        'The window contact core is out of UI4. Screwdriver: tap the loose core, then tap UI4 to land it.',
       ],
     },
     {
@@ -464,8 +464,8 @@
       ],
       hints: [
         'Compare the LTHW flow and return temperatures on the head end or in the energy centre. Which should be hotter?',
-        'Plug into OS-01. UI2 is the flow sensor and UI3 the return. The hotter pipe gives the lower resistance on a 10k NTC: meter them, or just read what each terminal shows.',
-        'The two sensor wires are on each other\u2019s terminals. Put them back as drawn — both rows offer it.',
+        'Open the OS-01 panel. UI2 is the flow sensor and UI3 the return. Look at the ferrules on their cores: every core is sleeved with the number of the terminal it belongs in.',
+        'The two sensor cores are in each other’s terminals. Screwdriver: pull both out, then land each one in the terminal its ferrule says.',
       ],
     },
     {
