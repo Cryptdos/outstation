@@ -17,7 +17,11 @@
       this.seq = 0;
     }
     // Models call set() every step; only transitions create records.
+    // An alarm comes from an outstation (def.node, or the one being swept, `src`). If the head end
+    // cannot reach that outstation, nothing changes: a new alarm cannot arrive and an old one cannot clear.
     set(id, active, def) {
+      const node = def.node !== undefined ? def.node : this.src;
+      if (node && this.seen && !this.seen(node)) return;
       const a = this.map.get(id);
       if (active) {
         if (!a || !a.active) {

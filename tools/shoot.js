@@ -31,7 +31,7 @@ const srv = http.createServer((req, res) => {
     await page.waitForTimeout(600);
     await page.screenshot({ path: `${out}/${name}-1-overview.png` });
     if (!mobile) await page.screenshot({ path: `${out}/${name}-1b-overview-full.png`, fullPage: true });
-    const rooms = ['b3-energy', 'rf-ahu', 'L4-n', 'g-head', 'g-fire', 'g-train', 'b2-water', 'b3-sump', 'b2-lv', 'rf-chw', 'rf-lifts'];
+    const rooms = ['b3-energy', 'rf-ahu', 'L4-n', 'L4-c', 'L4-s', 'g-head', 'g-fire', 'g-train', 'b2-water', 'b3-sump', 'b2-lv', 'rf-chw', 'rf-lifts'];
     for (const id of rooms) {
       await page.evaluate((i) => OS.UI.goLoc(i), id);
       await page.waitForTimeout(700);

@@ -277,8 +277,8 @@ canvas.chart { display: block; width: 100%; height: 150px; margin: 4px 0 12px; b
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .tile { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .tile small { display: block; font: 600 12px var(--cond); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
-.tile b { font: 600 30px/1.1 var(--cond); color: var(--amber); font-variant-numeric: tabular-nums; }
-.tile span { font: 500 13px var(--cond); color: var(--muted); }
+.tile b { display: block; font: 600 30px/1.1 var(--cond); color: var(--amber); font-variant-numeric: tabular-nums; }
+.tile span { display: block; font: 500 13px var(--cond); color: var(--muted); }
 .bars { display: grid; gap: 6px; }
 .bar { display: grid; grid-template-columns: 70px minmax(0, 1fr) 64px; gap: 8px; align-items: center; font: 600 14px var(--cond); }
 .bar i { display: block; height: 14px; border-radius: 3px; background: linear-gradient(90deg, var(--teal2), var(--teal)); }
@@ -523,3 +523,65 @@ canvas.chart { display: block; width: 100%; height: 150px; margin: 4px 0 12px; b
   #room.htmlview #side { border-top: 1px solid var(--line); }
   #room.htmlview #side-body { overflow: visible; }
 }
+
+/* ---------- Floors: wings, core and trunks ---------- */
+.sv .trunk { fill: none; stroke: #f6b73c; stroke-width: 2.5; stroke-dasharray: 8 5; }
+.sv .small.bad, .sv text.bad { fill: var(--red); }
+.sv .whl.run { animation: flow 0.9s linear infinite; }
+.fnav { display: inline-flex; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; }
+.fnav button { min-height: 40px; min-width: 44px; padding: 0 10px; border: 0; background: var(--panel2); font: 700 14px var(--cond); letter-spacing: 0.04em; color: var(--muted); }
+.fnav button + button { border-left: 1px solid var(--line2); }
+.fnav button.on { background: var(--teal); color: #032019; }
+.fnav button span { margin-left: 3px; }
+@media (max-width: 720px) {
+  .fnav button { min-width: 40px; padding: 0 7px; font-size: 13px; }
+  .fnav button span { display: none; }
+}
+#netlayer .node.fcu { stroke-width: 1.5; }
+#netlayer .ftrunk { stroke: rgba(246, 183, 60, 0.55); stroke-dasharray: 4 4; }
+
+/* ---------- Hands-on controls in the equipment sheet ---------- */
+.hands { display: grid; gap: 8px; margin: 6px 0 12px; }
+.hrow { display: grid; gap: 4px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.18); }
+.hrow > span { font: 600 14px var(--cond); color: var(--ink); }
+.hrow.set { border-color: rgba(246, 183, 60, 0.7); background: rgba(246, 183, 60, 0.08); }
+.hseg { margin: 0; }
+.hseg button { min-height: 38px; min-width: 0; padding: 0 10px; font-size: 13px; }
+.hseg button.on { background: var(--amber); color: #241600; }
+.hseg button.on:first-child { background: var(--teal); color: #032019; }
+
+/* ---------- Head end: strategies, schedules, energy watch ---------- */
+.days { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.days button { min-width: 34px; min-height: 34px; padding: 0 6px; border-radius: 6px; border: 1px solid var(--line2); background: var(--panel2); font: 700 13px var(--cond); color: var(--muted); }
+.days button.on { background: var(--teal); color: #032019; border-color: var(--teal); }
+.days.hol button.on { background: var(--amber); border-color: var(--amber); color: #241600; }
+.days button.today { outline: 2px solid rgba(255, 255, 255, 0.5); outline-offset: 1px; }
+.sched .row.sch { grid-template-columns: minmax(0, 1fr) auto auto; }
+.sched .row.fl { grid-template-columns: minmax(0, 1fr) auto auto auto; padding: 8px 12px; }
+.conds { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 6px; padding: 0 4px; }
+.cond { padding: 3px 8px; border-radius: 12px; border: 1px solid var(--line2); font: 600 12px var(--cond); color: var(--muted); }
+.cond.ok { border-color: rgba(94, 227, 138, 0.6); color: var(--green); }
+.opttable { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; margin: -4px 0 6px; padding: 0 4px; font-size: 13px; color: var(--muted); }
+.opttable div { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 6px; }
+.opttable b { color: #fff; font-family: var(--cond); }
+.alist.watch .tm { color: var(--amber); }
+.bars.sav .bar i { background: var(--green); }
+.bars.sav .bar.warnbar i { background: var(--red); }
+b.ok { color: var(--green); }
+@media (max-width: 720px) {
+  .sched .row.fl { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .sched .row.fl .btn { grid-column: 1 / -1; justify-self: start; }
+  .sched .row.sch { grid-template-columns: minmax(0, 1fr) auto; }
+  .sched .row.sch > span:first-child { grid-column: 1 / -1; }
+}
+/* On a phone the floor navigator gets its own row under the room title. */
+@media (max-width: 720px) {
+  .room-head { flex-wrap: wrap; row-gap: 6px; }
+  #r-tools:not(:empty) { order: 3; width: 100%; margin-left: 0; }
+  #r-tools .fnav { width: 100%; }
+  #r-tools .fnav button { flex: 1; min-height: 36px; }
+  #r-tools .fnav button span { display: inline; }
+}
+.he-banner { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--red); border-radius: 8px; background: rgba(240, 82, 64, 0.12); color: #ffd9d3; font: 400 14px/1.4 var(--body); }
+.he-banner b { color: #fff; }
+.he-banner button { margin-left: 6px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--red); background: transparent; color: #fff; font: 600 13px var(--cond); cursor: pointer; }

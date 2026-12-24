@@ -2,9 +2,12 @@
 (function (G) {
   const OS = G.OS;
   const H = 3600;
+  // 'HH:MM' today, or '+1 HH:MM' for tomorrow.
   const at = (B, hhmm) => {
+    let plus = 0;
+    if (hhmm.startsWith('+')) { plus = parseInt(hhmm.slice(1), 10); hhmm = hhmm.split(' ')[1]; }
     const [h, m] = hhmm.split(':').map(Number);
-    return Math.floor(B.sim.t / 86400) * 86400 + h * H + m * 60;
+    return (Math.floor(B.sim.t / 86400) + plus) * 86400 + h * H + m * 60;
   };
   const comfy = (B, min = 90) => B.comfortNow == null || B.comfortNow >= min;
   const zonesOK = (B, zs, band = 1.5) => zs.every((z) => Math.abs(z.T - (B.fcuSp + z.adj)) <= band);
@@ -55,14 +58,14 @@
       id: 'hot4', blurb: 'Level 4 south is roasting. Everywhere else is fine.', title: 'Roasting on four', kicker: 'FCU fault', level: 1,
       season: 'spring', day: 2, hour: 10.0, pre: 6 * H,
       brief: 'Kite Analytics on Level 4 have been complaining since 9 o’clock that the south side is like a sauna. The rest of the building is fine. Find out why, and fix it without changing anything that is working.',
-      setup: (B) => { B.floor(4).zones[3].faults.sensorOpen = true; },
+      setup: (B) => { B.zone('FCU-4-S4').faults.sensorOpen = true; },
       goals: [
-        { text: 'Find and fix the cause', check: (B) => !B.floor(4).zones[3].faults.sensorOpen },
-        { text: 'Level 4 south back within 1.5 K of setpoint', check: (B) => zonesOK(B, B.floor(4).zones.slice(2)) },
+        { text: 'Find and fix the cause', check: (B) => !B.zone('FCU-4-S4').faults.sensorOpen },
+        { text: 'Level 4 south back within 1.5 K of setpoint', check: (B) => zonesOK(B, B.floor(4).south) },
         { text: 'No wasted callouts', check: (B, st) => st.done && B.sim.stats.nff === 0, final: true },
       ],
       hints: [
-        'Fly to Level 4 and tap the FCUs on the south side.',
+        'Fly to the Level 4 south wing and tap the FCUs one by one.',
         'Compare the room temperature the controller sees with the real temperature.',
         'A 10k thermistor that reads −40 °C is an open circuit. A meter would show OL.',
       ],
@@ -106,7 +109,7 @@
     {
       id: 'offline', blurb: 'Three floor controllers have dropped off the network.', title: 'Top floors offline', kicker: 'Network', level: 2,
       season: 'winter', day: 0, hour: 16.4, pre: 6 * H,
-      brief: 'The electricians have been pulling cables in the riser all afternoon. Now the head end has three floor controllers offline. They are running on their local defaults — and they will stay in “occupied” all night unless you sort it.',
+      brief: 'The electricians have been pulling cables in the riser all afternoon. Now the head end has three floor controllers offline, and every FCU behind them has dropped off too. The floors are still running on their controllers’ own time schedules — but nothing from them reaches you. No alarms, no trends, no meter readings. If a pipe bursts up there tonight, nobody will know. And a fire signal sent over the network would never arrive.',
       start: (B) => { B.eq['NET:FC-6'].faults.cut = true; },
       goals: [
         { text: 'Find where the comms stop on the riser trunk', check: (B, st) => st.traced || B.visited.has('net') },
@@ -117,6 +120,7 @@
         'Open the head end and look at the network tab. Watch where the polls stop.',
         'Floor controllers are daisy-chained up the riser. One break cuts off every floor above it.',
         'Inspect the lowest controller that is offline — the break is in the cable just below it.',
+        'Go up to Level 7 core: the panel LEDs are still green. The floor is fine. Only the head end has lost it.',
       ],
     },
     {
@@ -212,17 +216,17 @@
       id: 'overrides', blurb: 'The last engineer left half the building in hand. Put it all back.', title: 'Left in hand', kicker: 'Overrides', level: 2,
       season: 'winter', day: 2, hour: 7.5, pre: 8 * H,
       brief: 'A contractor was "testing" yesterday and went home without tidying up. AHU-01 tripped on frost the moment it started this morning, Level 6 is about to become a greenhouse, and the pumps are working far harder than they should. Find everything left overridden or in hand, and put it back to automatic.',
-      setup: (B) => { B.ahu.ovr.HTG = 0; B.lthw.ovr.DPSP = 95; B.floor(6).zones[2].ovr.SP = 26; B.floor(6).zones[3].ovr.SP = 26; B.eq.P1A.hoa = 'HAND'; },
+      setup: (B) => { B.ahu.ovr.HTG = 0; B.lthw.ovr.DPSP = 95; ['S2', 'S3', 'S4'].forEach((z) => { B.zone('FCU-6-' + z).ovr.SP = 26; }); B.eq.P1A.hoa = 'HAND'; },
       goals: [
         { text: 'Release every BMS override', check: (B) => B.overrides().length === 0 },
         { text: 'Every panel switch back in AUTO', check: (B) => Object.values(B.eq).every((e) => e.hoa === undefined || e.hoa === 'AUTO') },
-        { text: 'AHU-01 supply air within 1 K of setpoint', check: (B) => B.ahu.mode === 'RUN' && Math.abs(B.ahu.satMeas - B.ahu.o('SATSP', B.ahu.satSp)) < 1 },
+        { text: 'AHU-01 supply air within 1 K of setpoint', check: (B) => B.ahu.mode === 'RUN' && Math.abs(B.ahu.satMeas - B.ahu.satSpNow) < 1 },
         { text: 'Level 6 comfortable again', check: (B) => B.overrides().length === 0 && zonesOK(B, B.floor(6).zones) },
       ],
       hints: [
         'The head end keeps a list of every point in override.',
         'A pump in HAND runs flat out whatever the BMS wants. Check the panel switches in the energy centre.',
-        'An override on a setpoint counts too. Look at the Level 6 FCUs.',
+        'An override on a setpoint counts too. Look at the Level 6 south FCUs.',
         'Release the heating valve override before you reset the frost stat, or the AHU will trip again.',
       ],
     },
@@ -234,7 +238,7 @@
       goals: [
         { text: 'Find why the supply air is colder than the head end says', check: (B) => !B.eq['AHU-01.SAT'].faults.drift },
         { text: 'Find why the heating valve does nothing at low outputs', check: (B) => !B.eq['AHU-01.HC'].faults.v2to10 },
-        { text: 'Real supply air within 1 K of setpoint', check: (B) => B.ahu.mode === 'RUN' && !B.eq['AHU-01.SAT'].faults.drift && Math.abs(B.ahu.Tsa - B.ahu.o('SATSP', B.ahu.satSp)) < 1 },
+        { text: 'Real supply air within 1 K of setpoint', check: (B) => B.ahu.mode === 'RUN' && !B.eq['AHU-01.SAT'].faults.drift && Math.abs(B.ahu.Tsa - B.ahu.satSpNow) < 1 },
         { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
       ],
       hints: [
@@ -269,6 +273,93 @@
       hints: ['Open AHU-01. What does the sequence step say?', 'The supply fan motor is turning — but is air moving? Look at the pressure across the fan.', 'After a repair, the AHU shut-down latch needs resetting.'],
     },
     {
+      id: 'mstp', blurb: 'A replaced FCU controller, and now half of Level 5 south keeps dropping out.', title: 'New controller', kicker: 'Network', level: 2,
+      season: 'spring', day: 1, hour: 9.5, pre: 4 * H,
+      brief: 'Yesterday the controls contractor replaced the controller on FCU-5-S2, and took the end-of-line resistor off while they were testing. This morning the head end shows S2 offline and the rest of Level 5 south dropping in and out. FCUs that cannot talk run on their local defaults.',
+      setup: (B) => { B.zone('FCU-5-S2').faults.baud = true; B.zone('FCU-5-S5').faults.noTerm = true; },
+      goals: [
+        { text: 'Find why FCU-5-S2 will not talk', check: (B) => !B.zone('FCU-5-S2').faults.baud },
+        { text: 'Fit the missing terminator', check: (B) => !B.zone('FCU-5-S5').faults.noTerm },
+        { text: 'Every FCU on Level 5 south healthy', check: (B) => B.floor(5).south.every((z) => B.net.node(z.id).status === 'ok') },
+      ],
+      hints: [
+        'Open the Level 5 south wing and watch the polls run along the trunk from the floor panel.',
+        'A new controller arrives with factory settings. What has to match the rest of the trunk?',
+        'An RS-485 trunk needs a 120 Ω terminator at the far end — after the last FCU.',
+      ],
+    },
+    {
+      id: 'wheel', blurb: 'Gas use is up by a third, with no alarms and no complaints.', title: 'Gas guzzler', kicker: 'Energy', level: 2,
+      season: 'winter', day: 2, hour: 10.0, pre: 6 * H,
+      brief: 'The energy manager has flagged that gas use has jumped by about a third this week. Nobody is cold, nobody has complained and there are no alarms. Somewhere, heat that should be free is being bought from the gas company. Find it.',
+      setup: (B) => { B.eq['AHU-01.HR'].faults.hrBelt = true; B.eq['AHU-01.HR'].faults.rotStuck = true; },
+      goals: [
+        { text: 'Find what is wasting heat', check: (B, st) => st['insp:AHU-01.HR'] },
+        { text: 'Get it repaired', check: (B) => !B.eq['AHU-01.HR'].faults.hrBelt && !B.eq['AHU-01.HR'].faults.rotStuck },
+        { text: 'Heat recovery delivering over 40 kW', check: (B) => !B.eq['AHU-01.HR'].faults.hrBelt && B.ahu.Qhr > 40 },
+        { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'The head end Energy tab has an energy watch. What does it question?',
+        'In the AHU, compare the outside air with the air coming off the heat recovery wheel.',
+        'The rotation sensor says the wheel is turning. Is it really? Inspect the wheel.',
+      ],
+    },
+    {
+      id: 'heatwave', blurb: 'A heatwave, a warm building at 20:00, and night cooling switched off.', title: 'Heatwave', kicker: 'Energy', level: 2,
+      season: 'summer', day: 1, hour: 20.0, pre: 10 * H, oatOffset: 3,
+      brief: 'Third day of a heatwave. A chiller was out of action this afternoon, the offices hit 26 °C, and the concrete is still holding all that heat. Night cooling has been switched off since someone complained about fan noise. Use the cool night air to get ahead of tomorrow, so the chillers are not pre-cooling before the tenants even arrive.',
+      start: (B) => { B.eff.purge = false; B.zones.forEach((z) => { z.T = 25.6 + B.sim.rng() * 0.6; z.Ts = 25.2 + B.sim.rng() * 0.5; }); },
+      goals: [
+        { text: 'Switch night cooling back on', check: (B) => B.eff.purge },
+        { text: 'See AHU-01 flushing the building with night air', check: (B, st) => st.sawPurge },
+        { text: 'Offices below 22.5 °C by the morning', check: (B, st) => st.sawPurge && B.avgOfficeT() < 22.5 },
+        { text: 'No pre-cooling before the offices open', check: (B, st) => st.sawPurge && !st.chillEarly && B.sim.hour >= 7 && B.sim.hour < 12 },
+      ],
+      deadline: '+1 07:30',
+      hints: [
+        'The head end has a Strategies tab. Night cooling is one of them.',
+        'Night cooling only runs when it is cool enough outside, after about 22:00. Speed up time and watch AHU-01.',
+        'Optimum start pre-cools a warm building before opening time. A building that starts the day cool does not need it.',
+      ],
+    },
+    {
+      id: 'hours', blurb: 'Friday evening, a bank holiday Monday, and a building that will not switch off.', title: 'Out of hours', kicker: 'Energy', level: 2,
+      season: 'winter', day: 4, hour: 17.0, pre: 8 * H,
+      brief: 'Friday, 17:00. The landlord’s energy consultant has sent over last month’s bills: the building used nearly as much gas at weekends as on weekdays. Monday is a bank holiday. Before you go home, make sure Halcyon House switches off properly for the long weekend.',
+      setup: (B) => { B.floor(3).sched = { on: 0, off: 24, days: [1, 1, 1, 1, 1, 1, 1] }; B.sched.ahu.days = [1, 1, 1, 1, 1, 1, 1]; B.eff.setback = 21; },
+      goals: [
+        { text: 'Level 3 back on normal office hours', check: (B) => { const t = B.floor(3).sched; return !t || (t.off - t.on <= 13 && !(t.days && (t.days[5] || t.days[6]))); } },
+        { text: 'AHU-01 off at weekends', check: (B) => !B.sched.ahu.days[5] && !B.sched.ahu.days[6] },
+        { text: 'Night setback at 16 °C or lower', check: (B) => B.eff.setback <= 16 },
+        { text: 'Monday set as a bank holiday', check: (B) => B.isHoliday(7) },
+        { text: 'Whole building in setback by 20:00', check: (B) => B.sim.day === 4 && B.sim.hour >= 19.5 && B.zones.every((z) => !z.occ) && !B.ahu.running },
+      ],
+      deadline: '20:30',
+      hints: [
+        'Open the head end Schedules tab. Check the days on each schedule, and each floor’s own hours.',
+        'Night setback is the lowest the offices may fall to overnight. Set to 21 °C, the heating runs all night.',
+        'Holidays are on the Schedules tab too. Tap a day to mark it.',
+      ],
+    },
+    {
+      id: 'fight', blurb: 'Two FCUs side by side, one heating and one cooling, all day.', title: 'Fighting FCUs', kicker: 'Energy', level: 2,
+      season: 'spring', day: 3, hour: 10.5, pre: 6 * H,
+      brief: 'Moorland Architects on Level 5 say the north side feels odd: a warm draught in one spot and cold air next to it. Comfort is mostly fine, but the energy watch keeps flagging heating and cooling running side by side. Two FCUs fighting each other can burn more energy than the rest of the floor.',
+      setup: (B) => { B.zone('FCU-5-N2').faults.sensorCold = true; },
+      goals: [
+        { text: 'Find the FCU that started the fight', check: (B, st) => st['insp:FCU-5-N2'] },
+        { text: 'Fix it', check: (B) => !B.zone('FCU-5-N2').faults.sensorCold },
+        { text: 'No heating and cooling side by side on Level 5 for 15 minutes', check: (B, st) => !B.zone('FCU-5-N2').faults.sensorCold && B.sim.t - st.lastFight5 > 900 },
+        { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Open the Level 5 north wing. Which FCU is heating while its neighbours cool?',
+        'Compare what each controller thinks the room temperature is with the real temperature.',
+        'A sensor on a cold outside wall reads low, so its FCU heats. The FCUs next to it then cool to make up for it.',
+      ],
+    },
+    {
       id: 'sandbox', blurb: 'The whole building, no script. Break anything you like.', title: 'Free play', kicker: 'Sandbox', level: 0, sandbox: true,
       season: 'winter', day: 0, hour: 8.0, pre: 10 * H,
       brief: 'The whole building, no script. Break anything you like from the Break it menu, change the season, set the clock running and see what happens.',
@@ -281,6 +372,10 @@
   OS.scenarioTick = (B, sc, st) => {
     if (B.fire.active) st.sawFire = true;
     if (!B.lv.mains) { st.sawCut = true; st.cutEnd = B.sim.t; }
+    if (B.purge.active && B.ahu.running) st.sawPurge = true;
+    const h = B.sim.hour;
+    if (h >= 2 && h < 7 && (B.chw.c1.run || B.chw.c2.run)) st.chillEarly = true;
+    if (st.lastFight5 == null || B.floor(5).fights.length) st.lastFight5 = B.sim.t;
   };
 
   OS.newScenario = (sc, opts = {}) => {

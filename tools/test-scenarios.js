@@ -4,12 +4,12 @@ for (const f of ['util', 'sim', 'plant', 'building', 'faults', 'scenarios', 'ben
 const OS = globalThis.OS;
 const run = (B, sec) => { for (let i = 0; i < sec; i++) { B.step(1); if (i % 5 === 0) OS.checkGoals(B); } };
 const goals = (B) => B.scenario.goals.map((g, i) => (B.st.goals[i] ? '✔' : '·') + ' ' + g.text).join('\n   ');
-const sum = (B) => `${B.sim.dayName} ${B.sim.clock} OAT ${OS.f1(B.oat)} | LTHW ${OS.f1(B.lthw.T)} a${OS.f2(B.lthw.alpha)} | AHU ${B.ahu.mode}${B.ahu.frostTrip ? ' FROST' : ''} | comfort ${OS.f0(B.comfortNow)} | alarms ${B.sim.alarms.count()} tickets ${B.sim.tickets.open.length}`;
+const sum = (B) => `${B.sim.dayName} ${B.sim.clock} OAT ${OS.f1(B.oat)} | LTHW ${OS.f1(B.lthw.T)} a${OS.f2(B.lthw.alpha)} | AHU ${B.ahu.mode}${B.ahu.purge ? ' purge' : ''}${B.ahu.frostTrip ? ' FROST' : ''} hr ${OS.f0(B.ahu.Qhr)}kW | avg ${OS.f1(B.avgOfficeT())} | comfort ${OS.f0(B.comfortNow)} | gas ${OS.f0(B.sim.stats.gasKwh)}kWh | alarms ${B.sim.alarms.count()} tickets ${B.sim.tickets.open.length}`;
 const fixes = {
   monday: (B) => { B.visited.add('energy'); B.visited.add('ahu'); B.visited.add('head'); B.st['open:pump'] = true; },
   coldsnap: (B) => { B.eq.P2B.hoa = 'AUTO'; B.eq.P2A.reset(); B.lthw.ds2.resetFails(); },
   coldsnap2: (B) => { B.ahu.resetFrost(); B.ahu.resetFault(); },
-  hot4: (B) => { B.floor(4).zones[3].repair(); },
+  hot4: (B) => { B.zone('FCU-4-S4').repair(); },
   lights: (B) => { B.floor(2).lightMode = 'AUTO'; B.eq['LTG-5'].repair(); },
   leak3: (B) => { B.eq['WV-3'].def.actions(B.eq['WV-3'])[0].fn(); },
   leak3b: (B) => { B.eq['LEAK-3'].repair(); B.eq['WV-3'].repair(); B.floor(3).leakWet = false; B.eq['WV-3'].manualClosed = false; B.floor(3).valveCmdClosed = false; },
@@ -26,6 +26,16 @@ const fixes = {
   overflow: (B) => { B.st['insp:CWST'] = true; B.eq.CWST.repair(); },
   belt: (B) => { B.st['insp:AHU-01.SF'] = true; B.eq['AHU-01.SF'].repair(); B.ahu.resetFault(); },
   slowleak: (B) => { B.st['insp:PU-01'] = true; B.eq['PU-01'].repair(); },
+  mstp: (B) => { B.zone('FCU-5-S2').repair(); B.zone('FCU-5-S5').repair(); },
+  wheel: (B) => { B.st['insp:AHU-01.HR'] = true; B.eq['AHU-01.HR'].repair(); },
+  heatwave: (B) => { B.eff.purge = true; },
+  hours: (B) => { B.floor(3).sched = null; B.sched.ahu.days = [1, 1, 1, 1, 1, 0, 0]; B.eff.setback = 14; B.holidays.add(7); },
+  fight: (B) => { B.st['insp:FCU-5-N2'] = true; B.zone('FCU-5-N2').repair(); },
+};
+// How long to wait before the fix, between the two fixes, and after them (seconds).
+const plans = {
+  heatwave: { before: 900, mid: 0, after: 12 * 3600 },
+  hours: { before: 900, mid: 0, after: 3.5 * 3600 },
 };
 const only = process.argv[2];
 for (const sc of OS.SCENARIOS) {
@@ -33,18 +43,22 @@ for (const sc of OS.SCENARIOS) {
   if (sc.sandbox) continue;
   const t0 = Date.now();
   const B = OS.newScenario(sc);
-  console.log('\n=== ' + sc.title + ' (' + (Date.now() - t0) + ' ms setup)');
+  const plan = Object.assign({ before: 2 * 3600, mid: 1800, after: 2.5 * 3600 }, plans[sc.id]);
+  const nofix = process.argv.includes('--nofix');
+  console.log('\n=== ' + sc.title + (nofix ? ' — NO FIX' : '') + ' (' + (Date.now() - t0) + ' ms setup)');
   console.log(' start:', sum(B));
-  run(B, 2 * 3600);
-  console.log(' +2h no fix:', sum(B));
+  run(B, plan.before);
+  console.log(' before fix:', sum(B));
   console.log('   alarms:', B.sim.alarms.active().map((a) => a.text).join(' | '));
   console.log('   tickets:', B.sim.tickets.open.map((t) => t.title).join(' | '));
-  if (fixes[sc.id]) fixes[sc.id](B);
-  run(B, 1800);
-  if (fixes[sc.id + '2']) fixes[sc.id + '2'](B);
-  if (fixes[sc.id + 'b']) fixes[sc.id + 'b'](B);
-  run(B, 2.5 * 3600);
-  console.log(' after fix +3h:', sum(B));
+  if (fixes[sc.id] && !nofix) fixes[sc.id](B);
+  run(B, plan.mid);
+  if (!nofix) {
+    if (fixes[sc.id + '2']) fixes[sc.id + '2'](B);
+    if (fixes[sc.id + 'b']) fixes[sc.id + 'b'](B);
+  }
+  run(B, plan.after);
+  console.log(' at the end:', sum(B));
   console.log('   alarms:', B.sim.alarms.active().map((a) => a.text).join(' | '));
   console.log('   goals:\n   ' + goals(B));
   console.log('   DONE:', B.st.done, 'stats', JSON.stringify({ r: B.sim.stats.repairs, nff: B.sim.stats.nff }));

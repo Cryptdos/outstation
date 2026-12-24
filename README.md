@@ -8,13 +8,36 @@ It's made for people who install, commission or look after building controls and
 
 | Where | What runs there |
 |---|---|
-| Roof | AHU-01 with a full start sequence, frost protection, filter DPSs, a sequenced PI loop and duct static pressure control · two chillers with lead/lag and duty/standby pumps · lift monitoring |
-| Levels 1–8 | Four FCU zones per floor (room sensors, valves, fan speeds, window contacts, tenant setpoint knobs, CO₂) · lighting control with PIRs and overrides · WC leak detection with auto-isolation · sub-meters and tenant heat meters · a floor controller on the riser trunk |
+| Roof | AHU-01 with a full start sequence, frost protection, filter DPSs, a thermal wheel, a sequenced PI loop (cool → deadband → heat recovery → heat), duct static pressure reset and supply air reset · two chillers with lead/lag and duty/standby pumps · lift monitoring |
+| Levels 1–8 | Each floor is three rooms: a north wing, a core and a south wing · ten FCUs per floor, each with its own controller and room sensor, daisy-chained on a BACnet MS/TP trunk per wing · a floor panel in the core with the floor controller, leak detection, the water valve, the supply damper, meters and lighting · optimum start, standby, setback and night cooling on every floor |
 | Ground | Fire alarm panel with live cause and effect · the BMS head end (alarms, network, energy, schedules, overrides) · the training room's signal bench |
 | Basement 2 | LV switchboard with a standby generator, essential and non-essential boards, and a staggered restart · cold water tanks, booster set and a pulse water meter with out-of-hours leak checking |
 | Basement 3 | Energy centre: two boilers with lead/lag, primary and VSD secondary pumps on duty/standby, index DP control, weather compensation, a pressurisation unit and a heat meter · sump pit with level control and hysteresis |
 
 Every piece of kit has its BMS points, and each point shows what you'd measure on the terminals: 0–10 V, 4–20 mA, a 10k thermistor's resistance or a contact state. Points can be overridden from the BMS, as on a real head end (remember to release them). Pumps, boilers and the AHU have Hand/Off/Auto panel switches.
+
+## Hands-on: cause and effect
+
+Almost everything you can tap has a **Hands-on** section. Do something to the kit itself and watch what happens:
+
+- Shut the gas valve, the water main, a floor's water valve or an FCU's valves by hand.
+- Switch off isolators: pumps, boilers, chillers, fans, the heat wheel, a floor panel's 24 V, an FCU's fused spur, the lighting breaker, an outstation.
+- Wind an actuator to a fixed position with its manual override: AHU dampers and coil valves, the floor supply damper, the LTHW bypass.
+- Disconnect or short a sensor (it reads −40 °C or 150 °C), pull an MS/TP cable or a terminator, or the pulse cable off the water meter.
+- Pull the head end's own network cable. Everything goes red on screen, but the building carries on: the controllers run the strategies, not the head end.
+- Pull the fire relay wire into the BMS. The input is fail-safe, so the BMS thinks there is a fire while the fire panel says all is well.
+
+The head end's Overrides tab lists everything changed by hand, with a button to put each one back.
+
+## Energy
+
+Energy efficiency has its own tab at the head end, with live cost and CO₂, savings bars for each strategy and an **energy watch** that points out waste. Each strategy can be switched off to see what it is worth:
+
+- Optimum start for heating and cooling, learning each floor's warm-up rate · optimum stop
+- Standby when a zone has been empty for 20 minutes · night setback and setup
+- Heat recovery first in the AHU sequence · night cooling with fresh air after a hot day
+- CO₂ demand-controlled ventilation with duct static pressure reset · supply air reset from zone demand
+- Time schedules with days, holidays and per-tenant hours
 
 ## The training room
 
@@ -28,9 +51,9 @@ New to controls? Start in the training room on the ground floor. It's one outsta
 
 ## Scenarios
 
-Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · Free play.
+Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Heatwave · Out of hours · Fighting FCUs · Free play.
 
-Free play has a **Break it** menu with about 50 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, a water valve left in manual, a generator with flat batteries, and plenty more.
+Free play has a **Break it** menu with about 65 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, swapped trunk polarity, a water valve left in manual, a generator with flat batteries, a slipping heat wheel belt, schedules left on 24/7, and plenty more.
 
 **Inspect** is free. **Repair** costs a callout, and a callout that finds nothing wrong counts against you.
 
@@ -71,6 +94,7 @@ The simulation files never touch the DOM, so they run headless in Node:
 node tools/headless.js winter 5 14      # one day of the building, printed every 30 minutes
 node tools/test-scenarios.js            # plays every scenario with and without the fix
 node tools/test-bench.js                # checks the signal bench's readings, faults and PID tunings
+node tools/test-hands.js                # cause and effect: hands-on changes and how the building reacts
 node tools/shoot.js /tmp/shots          # browser screenshots (needs Playwright and Chrome)
 node tools/play.js /tmp/play            # clicks through a scenario in a real browser
 ```

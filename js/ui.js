@@ -93,6 +93,7 @@
       if (k === 'lift') b.lift = e.target.checked;
     });
     $('#side-body').addEventListener('click', onStageClick);
+    $('#r-tools').addEventListener('click', (e) => { const t = e.target.closest('[data-act]'); if (t) doAct(t.dataset.act, t); });
     $('#side-body').addEventListener('input', onOvrInput);
     $('#sheet').addEventListener('click', onSheetClick);
     $('#sheet').addEventListener('input', onOvrInput);
@@ -153,24 +154,33 @@
     const top = UI.cellEls['rf-lifts'], bot = UI.cellEls['b3-sump'];
     const core8 = UI.cellEls['L8-c'];
     if (!top || !bot || !core8) return;
-    const br = bEl.getBoundingClientRect();
-    const r8 = core8.el.getBoundingClientRect();
+    // Layout boxes inside the building, which ignore the zoom animation's transform
+    // (getBoundingClientRect would measure the building mid-zoom).
+    const box = (el) => {
+      let left = 0, t = 0, e = el;
+      while (e && e !== bEl) { left += e.offsetLeft; t += e.offsetTop; e = e.offsetParent; }
+      return { left, top: t, width: el.offsetWidth, height: el.offsetHeight };
+    };
+    if (!bEl.offsetWidth) return; // hidden: try again when the overview is shown
+    const r8 = box(core8.el);
     const rows = OS.LEVEL_NAMES.map((n) => {
       const id = n === 'B3' ? 'b3-sump' : n === 'B2' ? 'b2-water' : n === 'B1' ? 'b1-change' : n === 'G' ? 'g-head' : n + '-c';
-      const r = UI.cellEls[id].el.getBoundingClientRect();
-      return r.top - br.top + r.height / 2;
+      const r = box(UI.cellEls[id].el);
+      return r.top + r.height / 2;
     });
     UI.liftRows = rows;
     const sh = $('#shafts');
-    const x1 = r8.left - br.left + r8.width * 0.16, x2 = r8.left - br.left + r8.width * 0.34;
+    const x1 = r8.left + r8.width * 0.16, x2 = r8.left + r8.width * 0.34;
     sh.style.left = '0px'; sh.style.top = '0px';
     sh.innerHTML = [x1, x2].map((x) => `<div class="shaft" style="left:${x}px;top:${rows[11] - 30}px;height:${rows[0] - rows[11] + 60}px"></div>`).join('') +
       [0, 1].map((i) => `<div class="car" id="car${i}" style="left:${i ? x2 : x1}px;top:${rows[3]}px"></div>`).join('');
     UI.cars = [$('#car0'), $('#car1')];
     // Network overlay node positions.
     const pos = {};
-    const centre = (id, dx = 0, dy = 0) => { const r = UI.cellEls[id].el.getBoundingClientRect(); return [r.left - br.left + r.width / 2 + dx, r.top - br.top + r.height / 2 + dy]; };
-    const coreR = (id) => { const r = UI.cellEls[id].el.getBoundingClientRect(); return [r.left - br.left + r.width * 0.78, r.top - br.top + r.height / 2]; };
+    const centre = (id, dx = 0, dy = 0) => { const r = box(UI.cellEls[id].el); return [r.left + r.width / 2 + dx, r.top + r.height / 2 + dy]; };
+    // On a phone the floor tiles are small and the temperature sits mid-tile, so run the trunks lower down.
+    const trunkY = bEl.offsetWidth < 600 ? 0.7 : 0.5;
+    const coreR = (id) => { const r = box(UI.cellEls[id].el); return [r.left + r.width * 0.78, r.top + r.height * (/^L\d-c$/.test(id) ? trunkY : 0.5)]; };
     pos.HEAD = centre('g-head', -30, 10);
     pos['SW-01'] = centre('g-head', 10, 10);
     pos['RTR-01'] = coreR('g-head');
@@ -178,7 +188,17 @@
     pos['OS-02'] = centre('b2-lv');
     pos['OS-03'] = centre('rf-ahu');
     pos['OS-04'] = centre('g-fire');
-    for (let n = 1; n <= 8; n++) pos['FC-' + n] = coreR('L' + n + '-c');
+    for (let n = 1; n <= 8; n++) {
+      pos['FC-' + n] = coreR('L' + n + '-c');
+      for (const w of ['n', 's']) {
+        const r = box(UI.cellEls[`L${n}-${w}`].el);
+        const y = pos['FC-' + n][1];
+        for (let i = 0; i < 5; i++) {
+          const f = (i + 0.5) / 5;
+          pos[`FCU-${n}-${w.toUpperCase()}${i + 1}`] = [r.left + r.width * (w === 'n' ? 1 - f : f), y];
+        }
+      }
+    }
     UI.netPos = pos;
     UI.drawNet();
   };
@@ -186,7 +206,8 @@
   UI.drawNet = () => {
     const svg = $('#netlayer');
     if (!svg || !UI.netPos) return;
-    svg.hidden = !UI.netOn;
+    // An <svg> has no hidden property, so set the attribute itself.
+    svg.toggleAttribute('hidden', !UI.netOn);
     if (!UI.netOn) return;
     const P = UI.netPos, B = UI.B;
     const bb = $('#building');
@@ -201,10 +222,15 @@
     }
     s += `<path class="link" d="M${P.HEAD[0]} ${P.HEAD[1]}H${sw[0]}"/>`;
     s += `<path class="link trunk" d="M${P['RTR-01'][0]} ${P['RTR-01'][1]}V${P['FC-8'][1]}"/>`;
+    for (let n = 1; n <= 8; n++) {
+      const fc = P['FC-' + n];
+      s += `<path class="link ftrunk" d="M${P[`FCU-${n}-N5`][0]} ${fc[1]}H${P[`FCU-${n}-S5`][0]}"/>`;
+    }
     for (const nd of B.net.nodes) {
       const p = P[nd.id];
       if (!p) continue;
-      s += `<circle class="node ${nd.status}" cx="${p[0]}" cy="${p[1]}" r="7"/><text class="nlabel" x="${p[0] + 10}" y="${p[1] - 8}">${nd.id}</text>`;
+      if (nd.kind === 'fcu') s += `<circle class="node fcu ${nd.status}" cx="${p[0]}" cy="${p[1]}" r="4"/>`;
+      else s += `<circle class="node ${nd.status}" cx="${p[0]}" cy="${p[1]}" r="7"/><text class="nlabel" x="${p[0] + 10}" y="${p[1] - 8}">${nd.id}</text>`;
     }
     s += '<g id="ovpk"></g>';
     svg.innerHTML = s;
@@ -233,15 +259,17 @@
     }
     return pts;
   };
-  function spawnPackets(group, P, overlay, lastKey) {
+  function spawnPackets(group, P, overlay, lastKey, keep) {
     const B = UI.B;
     const pk = B.net.packets;
     const now = performance.now();
-    const active = UI.packets.filter((p) => p.g === group && now - p.t0 < p.dur).length;
+    let active = UI.packets.filter((p) => p.g === group && now - p.t0 < p.dur).length;
     for (const p of pk) {
-      if (p.n <= UI[lastKey]) continue;
+      if (p.n <= (UI[lastKey] || 0)) continue;
       UI[lastKey] = p.n;
+      if (keep && !keep(p)) continue;
       if (active > 10) continue;
+      active++;
       const pts = routePts(P, p.path, p.reach, overlay);
       if (pts.length < 2) continue;
       const el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
@@ -288,8 +316,9 @@
         info.lit = F.zones.some((z) => z.light > 0);
         info.dark = info.lit ? 0 : night ? 0.5 : 0.1;
       } else {
-        const zs = F.zones.filter((z) => (m[2] === 'n' ? z.z[0] === 'N' : z.z[0] === 'S'));
-        const t = (zs[0].T + zs[1].T) / 2;
+        const zs = F.wing(m[2]);
+        const t = zs.reduce((a, z) => a + z.T, 0) / zs.length;
+        const comms = zs.every((z) => B.net.commsOK(z.id));
         info.v = f1(t) + '°';
         info.tint = OS.tempColor(t, B.fcuSp);
         info.lit = zs.some((z) => z.light > 0);
@@ -417,10 +446,14 @@
         UI.cars[i].className = 'car' + (c.state === 'FIRE RECALL' ? ' fire' : c.state !== 'IN SERVICE' ? ' off' : '');
       }
     }
-    if (UI.netOn && !UI.cell) { const g = $('#ovpk'); if (g) spawnPackets(g, UI.netPos, true, 'lastPkt'); }
+    if (UI.netOn && !UI.cell) { const g = $('#ovpk'); if (g) spawnPackets(g, UI.netPos, true, 'lastPkt', (p) => p.bb || p.n % 9 === 0); }
     if (UI.cell && UI.view && UI.view.key === 'head' && UI.headTab === 'net') {
       const g = $('#pkts');
-      if (g) spawnPackets(g, headPos(), false, 'lastHeadPkt');
+      if (g) spawnPackets(g, headPos(), false, 'lastHeadPkt', (p) => p.bb);
+    }
+    if (UI.cell && UI.view && UI.view.key === 'wing') {
+      const g = $('#wpk'), tk = UI.view.trunk;
+      if (g) spawnPackets(g, UI.view.netPos, false, 'lastWingPkt', (p) => !p.bb && tk.includes(p.to));
     }
     animPackets();
     if (UI.uiAcc < 0.1) return;
@@ -438,7 +471,7 @@
     const svg = $('#netlayer');
     if (!svg) return;
     const nodes = $$('circle.node', svg);
-    UI.B.net.nodes.forEach((nd, i) => { if (nodes[i]) nodes[i].setAttribute('class', 'node ' + nd.status); });
+    UI.B.net.nodes.forEach((nd, i) => { if (nodes[i]) nodes[i].setAttribute('class', 'node ' + (nd.kind === 'fcu' ? 'fcu ' : '') + nd.status); });
   }
   function headPos() {
     const pos = { HEAD: [80, 430], 'SW-01': [200, 430], 'OS-01': [330, 560], 'OS-02': [330, 500], 'OS-03': [330, 60], 'OS-04': [330, 370], 'RTR-01': [430, 470] };
@@ -506,7 +539,7 @@
 
   UI.renderView = () => {
     const B = UI.B, c = UI.cell;
-    const v = c.view === 'floor' ? OS.VIEWS.floor(B, c.floor) : OS.VIEWS[c.view](B, UI);
+    const v = OS.VIEWS[c.view](B, UI, c);
     v.focus = c.focus;
     UI.view = v;
     $('#r-title').textContent = v.title;
@@ -529,7 +562,11 @@
       UI.htmlLive = null;
     }
     // Tools in the header: quick links.
-    $('#r-tools').innerHTML = c.view === 'floor' ? `<span class="chip">${B.floor(c.floor).zones.length} zones</span>` : '';
+    if (c.floor) {
+      const n = c.floor, k = c.focus;
+      const lab = { n: 'North', c: 'Core', s: 'South' };
+      $('#r-tools').innerHTML = `<div class="fnav" role="group" aria-label="Floor">${n < 8 ? `<button data-act="go:L${n + 1}-${k}" aria-label="Level ${n + 1}">▲<span>L${n + 1}</span></button>` : ''}${['n', 'c', 's'].map((x) => `<button data-act="go:L${n}-${x}" class="${x === k ? 'on' : ''}">${lab[x]}</button>`).join('')}${n > 1 ? `<button data-act="go:L${n - 1}-${k}" aria-label="Level ${n - 1}">▼<span>L${n - 1}</span></button>` : ''}</div>`;
+    } else $('#r-tools').innerHTML = '';
     UI.renderSide();
   };
 
@@ -709,6 +746,25 @@
       return UI.renderView();
     }
     if (a.startsWith('fsp:')) { B.fcuSp = OS.clamp(B.fcuSp + +a.slice(4), 16, 26); return UI.renderView(); }
+    if (a.startsWith('eff:')) { const k = a.slice(4); B.eff[k] = !B.eff[k]; return UI.renderView(); }
+    if (a.startsWith('setb:')) { B.eff.setback = OS.clamp(B.eff.setback + +a.slice(5), 8, 22); return UI.renderView(); }
+    if (a.startsWith('setu:')) { B.eff.setup = OS.clamp(B.eff.setup + +a.slice(5), 22, 34); return UI.renderView(); }
+    if (a.startsWith('day:')) { const [, k, i] = a.split(':'); const d = B.sched[k].days; d[+i] = d[+i] ? 0 : 1; return UI.renderView(); }
+    if (a.startsWith('hol:')) { const d = +a.slice(4); if (B.holidays.has(d)) B.holidays.delete(d); else B.holidays.add(d); return UI.renderView(); }
+    if (a.startsWith('fsch:')) {
+      const [, n, which, d] = a.split(':');
+      const F = B.floor(+n);
+      if (which === 'reset') F.sched = null;
+      else {
+        const t = F.sched || (F.sched = { on: B.sched.fcu.on, off: B.sched.fcu.off });
+        t[which] = OS.clamp(t[which] + +d, 0, 24);
+        if (t.on >= t.off) t[which] = which === 'on' ? t.off - 0.5 : t.on + 0.5;
+        if (t.on === B.sched.fcu.on && t.off === B.sched.fcu.off && !t.days) F.sched = null;
+      }
+      return UI.renderView();
+    }
+    if (a.startsWith('hand:')) { const [id, key] = a.slice(5).split('|'); B.putBack(id, key); UI.toast('Put back as it was.', 'green'); return UI.renderView(); }
+    if (a === 'handall') { B.handList().forEach((h) => B.putBack(h.id, h.key)); UI.toast('Everything you changed by hand is back as it was.', 'green'); return UI.renderView(); }
     switch (a) {
       case 'opt': B.sched.opt = !B.sched.opt; return UI.renderView();
       case 'iso': B.autoIsolate = !B.autoIsolate; return UI.renderView();
@@ -791,6 +847,7 @@
         ${info.what ? `<details class="info" ${firstTime ? 'open' : ''}><summary>What is this?</summary><p>${esc(info.what)}</p><p><b>On the BMS:</b> ${esc(info.bms)}</p><p class="tip">${esc(info.tip)}</p></details>` : ''}
         <div id="sh-status"></div>
         ${eq.hoa !== undefined ? `<h3 class="sec">Panel switch</h3><div class="hoa" role="group" aria-label="Hand Off Auto">${['HAND', 'OFF', 'AUTO'].map((v) => `<button data-s="hoa:${v}" data-v="${v}" class="${eq.hoa === v ? 'on' : ''}">${v}</button>`).join('')}</div>` : ''}
+        ${handsHtml(eq)}
         <h3 class="sec">On site</h3>
         <div class="acts">${acts.map((a, i) => `<button class="btn small" data-s="act:${i}">${esc(a.label)}</button>`).join('')}
           <button class="btn small" data-s="inspect">Inspect</button><button class="btn small warn" data-s="repair">${eq.type === 'filter' ? 'Change filters' : eq.type === 'lifts' ? 'Call lift engineer' : 'Repair / replace'}</button></div>
@@ -799,6 +856,24 @@
       </div>`;
     UI.updateSheet();
   };
+  // Things an engineer can do with their hands: isolators, manual valve handles, wires.
+  function handsHtml(eq) {
+    const keys = Object.keys(eq.hands || {});
+    if (!keys.length) return '';
+    const seg = (k, opts, cur) => `<div class="seg hseg">${opts.map(([v, l]) => `<button data-s="hand:${k}:${v}" class="${String(cur ?? '') === String(v ?? '') ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
+    const rows = keys.map((k) => {
+      const d = eq.hands[k], cur = eq.hand[k];
+      let ctl = '';
+      if (d.kind === 'iso') ctl = seg(k, [['', 'On'], ['1', 'Off']], cur ? '1' : '');
+      else if (d.kind === 'shut') ctl = seg(k, [['', 'Open'], ['1', 'Closed']], cur ? '1' : '');
+      else if (d.kind === 'toggle') ctl = seg(k, [['', 'No'], ['1', 'Yes']], cur ? '1' : '');
+      else if (d.kind === 'pos') ctl = seg(k, [['', 'Auto'], ['0', 'Shut'], ['50', 'Half'], ['100', 'Open']], cur == null ? '' : String(cur));
+      else if (d.kind === 'sens') ctl = seg(k, [['', 'Connected'], ['open', 'Disconnected'], ...((d.opts || ['open', 'short']).includes('short') ? [['short', 'Shorted']] : [])], cur || '');
+      else if (d.kind === 'opt') ctl = seg(k, d.opts.map(([v, l]) => [v == null ? '' : v, l]), cur || '');
+      return `<div class="hrow ${cur != null && cur !== false ? 'set' : ''}"><span>${esc(d.label)}</span>${ctl}</div>`;
+    }).join('');
+    return `<h3 class="sec">Hands-on</h3><p class="legend-note">Work on it by hand, then watch what the BMS and the building do. Put things back afterwards.</p><div class="hands">${rows}</div>`;
+  }
   const resultHtml = (r) => `<div class="result ${r.bad ? 'bad' : ''}">${Array.isArray(r.lines) ? `<ul>${r.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : esc(r.lines)}</div>`;
   UI.updateSheet = () => {
     const B = UI.B, eq = B.eq[UI.sel];
@@ -820,6 +895,18 @@
       eq.hoa = s.slice(4);
       UI.toast(`${eq.id} switched to ${eq.hoa}.`, eq.hoa === 'AUTO' ? 'green' : 'amber');
       UI.updateSheet();
+      return;
+    }
+    if (s.startsWith('hand:')) {
+      const [, k, raw] = s.split(':');
+      const d = eq.hands[k];
+      let v = raw === '' ? null : raw;
+      if (d.kind === 'iso' || d.kind === 'shut' || d.kind === 'toggle') v = raw === '1';
+      if (d.kind === 'pos' && v != null) v = +v;
+      if (v === null || v === false) delete eq.hand[k]; else eq.hand[k] = v;
+      const notes = eq.handNotes();
+      UI.toast(v === null || v === false ? `${d.label}: back to normal.` : notes.find((x) => x.startsWith(d.label)) || d.label, v === null || v === false ? 'green' : 'amber');
+      UI.renderSheet();
       return;
     }
     if (s.startsWith('act:')) {
@@ -984,7 +1071,7 @@
     let done = [];
     try { done = JSON.parse(localStorage.getItem('outstation.done') || '[]'); } catch (e) { done = []; }
     const cards = OS.SCENARIOS.map((sc) => `<button class="sccard ${done.includes(sc.id) ? 'done' : ''}" data-m="sc:${sc.id}"><small>${esc(sc.kicker)}</small><b>${esc(sc.title)}</b><span>${esc(sc.blurb || sc.brief)}</span><span class="lvlpips">${[1, 2, 3].map((i) => `<i class="${sc.level >= i ? 'on' : ''}"></i>`).join('')}</span></button>`).join('');
-    UI.modal(`${welcome ? `<div class="kick">Welcome to Outstation</div><h2>Halcyon House needs you</h2><p>This is a working office building in a side-on cutaway. Every room is live: boilers, pumps, an AHU, fan coils, metering, leak detection, fire alarm hooks and the BMS network all run on a real control strategy.</p><p>Tap a room to fly in. Tap any piece of kit to see what it is, its BMS points and what you would measure on its terminals. Then fix whatever breaks.</p>` : '<div class="kick">Scenarios</div><h2>Pick a job</h2>'}
+    UI.modal(`${welcome ? `<div class="kick">Welcome to Outstation</div><h2>Halcyon House needs you</h2><p>This is a working office building in a side-on cutaway. Every room is live: boilers, pumps, an AHU, fan coils, metering, leak detection, fire alarm hooks and the BMS network all run on a real control strategy.</p><p>Tap a room to fly in. Tap any piece of kit to see what it is, its BMS points and what you would measure on its terminals. Shut a valve or switch off an isolator by hand and watch what happens. Then fix whatever breaks.</p>` : '<div class="kick">Scenarios</div><h2>Pick a job</h2>'}
       <div class="sclist"><button class="sccard train" data-m="bench"><small>New to controls? Start here</small><b>Training room</b><span>One outstation wired to a valve, a sensor, a pressure transmitter and a fan. Move the signals, read them with a meter, tune a PID loop, find a hidden fault.</span></button>${cards}</div>`);
     UI.modalHandler = (m) => {
       if (m === 'bench') {
@@ -1093,7 +1180,10 @@
       if (e.lockout) { e.lockout = false; e.reason = ''; }
       if (e.dirt !== undefined) e.dirt = 0.2;
       if (e.manualClosed) e.manualClosed = false;
+      e.hand = {};
     }
+    B.lifts.cars.forEach((c) => (c.off = false));
+    B.floors.forEach((f) => { f.leakTest = false; });
     B.lthw.ds1.resetFails(); B.lthw.ds2.resetFails(); B.chw.ds.resetFails();
     B.ahu.frostTrip = false; B.ahu.fault = '';
     B.floors.forEach((f) => { f.leakWet = false; f.valveCmdClosed = false; f.fireDamper = true; f.lightMode = 'AUTO'; f.zones.forEach((z) => { z.window = false; z.adj = 0; }); });
@@ -1108,10 +1198,14 @@
       <p><b>The building.</b> The cutaway shows every floor of Halcyon House from the roof plant to basement 3. Office wings are tinted by temperature: blue is cold, orange is hot. Lit windows mean the lights are on. A red, pulsing room has an alarm. A yellow number is a helpdesk ticket.</p>
       <p><b>Rooms.</b> Tap a room to fly in. Drag to pan, pinch or scroll to zoom. Tap any piece of kit to open it: what it is, its live status, its panel switch, and its BMS points — with what a meter would read on the terminals (volts, milliamps, ohms or a contact).</p>
       <p><b>Fixing things.</b> Inspect is free: it tells you what an engineer would find. Repair costs a callout, and a callout that finds nothing wrong counts against you. Some things just need a reset, a switch put back to AUTO, or an override released.</p>
+      <p><b>Hands-on.</b> Every piece of kit you can work on by hand has a Hands-on section: switch off its isolator, close a valve or damper with the manual override, unplug a sensor or an MS/TP cable, shut the gas valve. Then watch what the BMS and the building do: alarms, fail-overs, rooms going cold. The head end's Overrides tab lists everything you changed by hand, with a button to put it back.</p>
       <p><b>Overrides.</b> OVR on a point forces a value from the BMS, just like on a real head end. Overrides left on are a classic cause of faults, so release them when you're done.</p>
+      <p><b>Floors.</b> Each floor has a north wing, a core and a south wing. Every FCU has its own controller on an MS/TP trunk from the floor panel in the core. Use the buttons at the top of a floor to move between the three, and up and down a level.</p>
+      <p><b>Who is in charge.</b> The controllers run the building, not the head end. Each floor controller holds its own time schedule and supervises its ten FCUs. If the head end loses a device, you lose sight of it — its values go stale and its alarms stop arriving — but it carries on. An FCU only drops to its own defaults when it cannot talk to its floor controller. Try unplugging the head end's own network cable.</p>
+      <p><b>Energy.</b> The head end's Energy tab shows what the building is costing and an energy watch of things worth questioning. The Strategies tab has the energy-saving controls: optimum start and stop, setback, standby when empty, heat recovery, CO₂-controlled fresh air, supply air reset and night cooling. Switch one off and see what it costs.</p>
       <p><b>Time.</b> The clock runs while you play. Use the speed control to watch a whole day in minutes, or slow down to watch a PID loop settle.</p>
       <h3 class="sec">Words you'll meet</h3>
-      <dl class="kv"><dt>AI / AO</dt><dd>analogue in / out</dd><dt>DI / DO</dt><dd>digital in / out</dd><dt>AV / BV / MV</dt><dd>software values</dd><dt>LTHW / CHW</dt><dd>heating / chilled water</dd><dt>DPS / DPT</dt><dd>pressure switch / transmitter</dd><dt>HOA</dt><dd>hand-off-auto switch</dd><dt>FCU / AHU</dt><dd>fan coil / air handler</dd><dt>VSD</dt><dd>variable speed drive</dd></dl>
+      <dl class="kv"><dt>MS/TP</dt><dd>BACnet over an RS-485 twisted pair</dd><dt>Setback / setup</dt><dd>night heating / cooling limits</dd><dt>DCV</dt><dd>CO₂-controlled fresh air</dd><dt>AI / AO</dt><dd>analogue in / out</dd><dt>DI / DO</dt><dd>digital in / out</dd><dt>AV / BV / MV</dt><dd>software values</dd><dt>LTHW / CHW</dt><dd>heating / chilled water</dd><dt>DPS / DPT</dt><dd>pressure switch / transmitter</dd><dt>HOA</dt><dd>hand-off-auto switch</dd><dt>FCU / AHU</dt><dd>fan coil / air handler</dd><dt>VSD</dt><dd>variable speed drive</dd></dl>
       <p class="note">Outstation is a training toy. The physics is simplified, but the control logic follows real BMS practice.</p>`);
   };
 })(typeof window !== 'undefined' ? window : globalThis);

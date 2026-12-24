@@ -19,9 +19,9 @@
   for (let n = 8; n >= 1; n--) {
     LAYOUT.push({
       lv: 'L' + n, name: 'Level ' + n, floor: n, cells: [
-        { id: `L${n}-n`, title: 'North wing', sub: TENANTS[n], view: 'floor', floor: n, focus: 'n', icon: 'office' },
-        { id: `L${n}-c`, title: 'Core', sub: 'Riser · WCs', view: 'floor', floor: n, focus: 'c', icon: 'core' },
-        { id: `L${n}-s`, title: 'South wing', sub: TENANTS[n], view: 'floor', floor: n, focus: 's', icon: 'office' },
+        { id: `L${n}-n`, title: 'North wing', sub: TENANTS[n], view: 'wing', floor: n, focus: 'n', icon: 'office' },
+        { id: `L${n}-c`, title: 'Core', sub: 'Floor panel · riser', view: 'core', floor: n, focus: 'c', icon: 'core' },
+        { id: `L${n}-s`, title: 'South wing', sub: TENANTS[n], view: 'wing', floor: n, focus: 's', icon: 'office' },
       ],
     });
   }
@@ -64,7 +64,13 @@
       this.sim.reset(opts);
       this.eq = {};
       this.name = 'Halcyon House';
-      this.sched = { ahu: { on: 7, off: 19 }, fcu: { on: 7, off: 19 }, lights: { on: 7, off: 20 }, opt: true };
+      const wk = () => [1, 1, 1, 1, 1, 0, 0];
+      this.sched = { ahu: { on: 7, off: 19, days: wk() }, fcu: { on: 7, off: 19, days: wk() }, lights: { on: 7, off: 20, days: wk() }, opt: true };
+      this.holidays = new Set(); // day numbers (sim days since the start) when the building stays shut
+      // Energy-saving strategies, all on in a well-commissioned building.
+      this.eff = { optStop: true, standby: true, setback: 14, setup: 28, purge: true, heatRecovery: true, dcv: true, satReset: true };
+      this.purge = { active: false, day: null, dayMax: -99, prevMax: -99, cond: {}, kwh: 0 };
+      this.effStats = { hrKwh: 0, coolRecKwh: 0, purgeKwh: 0, dcvKwh: 0, fightKwh: 0 };
       this.fcuSp = 21;
       this.autoIsolate = true;
       this.alarmAcc = 0;
@@ -78,6 +84,7 @@
       this.water = new OS.Water(this);
       this.floors = [];
       for (let n = 1; n <= 8; n++) this.floors.push(new OS.Floor(this, n, { vacant: n === 7, tenant: TENANTS[n] }));
+      this.net.addFloors(this.floors);
       this.lthw = new OS.LTHW(this);
       this.chw = new OS.CHW(this);
       this.ahu = new OS.AHU(this);
@@ -92,18 +99,95 @@
     }
 
     get oat() { return this.sim.oat; }
-    get oatSensor() { return this.ahu && this.ahu.pOAT.faults.oatFault ? 24 + (this.sim.hour > 12 ? 1 : 0) : this.sim.oat; }
+    get oatSensor() {
+      const p = this.ahu && this.ahu.pOAT;
+      if (p && p.hand.sens === 'open') return -40;
+      if (p && p.hand.sens === 'short') return 150;
+      return p && p.faults.oatFault ? 24 + (this.sim.hour > 12 ? 1 : 0) : this.sim.oat;
+    }
     floor(n) { return this.floors[n - 1]; }
+    zone(id) { return this.eq[id]; }
 
+    get today() { return Math.floor(this.sim.t / 86400); }
+    isHoliday(day = this.today) { return this.holidays.has(day); }
+    // A day the tenants come in: a weekday that is not a holiday.
+    get workday() { return this.sim.weekday && !this.isHoliday(); }
+    dayOn(days) { return !!days[this.sim.day] && !this.isHoliday(); }
     inSched(name) {
-      const s = this.sched[name], sim = this.sim;
-      if (!sim.weekday) return false;
-      const h = sim.hour;
+      const s = this.sched[name];
+      if (!this.dayOn(s.days)) return false;
+      const h = this.sim.hour;
       return h >= s.on && h < s.off;
+    }
+    // A floor's occupied hours today: the tenant's own if set, otherwise the building's. Null if shut today.
+    floorTimes(f) {
+      const base = this.sched.fcu;
+      const own = f.sched;
+      if (!this.dayOn((own && own.days) || base.days)) return null;
+      return own || base;
+    }
+    inSchedFloor(f) {
+      const t = this.floorTimes(f);
+      if (!t) return false;
+      const h = this.sim.hour;
+      return h >= t.on && h < t.off;
+    }
+    get gasOK() { return this.fire.gasOK && !this.eq['GSV-01'].hand.shut; }
+    // Everything someone has changed by hand on site, so it can be listed and put back.
+    handList() {
+      const out = [];
+      for (const id in this.eq) {
+        const e = this.eq[id];
+        for (const k in e.hands) {
+          const v = e.hand[k];
+          if (v === undefined || v === null || v === false) continue;
+          out.push({ id, name: e.name, key: k, note: e.handNotes().find((n) => n.startsWith(e.hands[k].label)) || e.hands[k].label });
+        }
+      }
+      for (const c of this.lifts.cars) if (c.off) out.push({ id: 'LIFTS', name: c.id, key: 'car:' + c.id, note: c.id + ' switched off at its controller.' });
+      for (const f of this.floors) if (f.leakTest) out.push({ id: 'LEAK-' + f.n, name: `Level ${f.n} leak cable`, key: 'test', note: 'Water poured on the leak cable for a test.' });
+      return out;
+    }
+    // What a good energy engineer would question right now. Text plus where to look.
+    energyWatch() {
+      const out = [], s = this.sim, h = s.hour, A = this.ahu, oat = this.oat;
+      const add = (text, loc, pri = 2) => out.push({ text, loc, pri });
+      for (const f of this.floors) for (const [a, b] of f.fights) add(`${a.id} is heating while ${b.id} next to it is cooling. They are fighting each other.`, a.loc, 1);
+      if (A.running && A.cmd.hr > 50 && A.Teat - oat > 6 && A.Thr - oat < 0.15 * (A.Teat - oat)) add(`AHU-01 heat recovery wheel is asked for ${OS.f0(A.cmd.hr)} %, but the air off the wheel is barely warmer than outside. It is not recovering heat.`, 'rf-ahu', 1);
+      if (A.running && !this.eff.heatRecovery && A.cmd.hv > 10) add('Heat recovery is switched off while the AHU heating coil is working.', 'g-head');
+      if (A.running && !A.purge && (!this.workday || h >= 20 || h < 6)) add('AHU-01 is running outside office hours.', 'rf-ahu');
+      const late = this.floors.filter((f) => f.occupiedNow() && !f.optStart && (!this.workday || h >= 20 || h < 6));
+      if (late.length) add(`FCUs on ${late.map((f) => 'L' + f.n).join(', ')} are in occupied mode at ${s.clock} with nobody in.`, 'g-head');
+      if (this.sched.ahu.days[5] || this.sched.ahu.days[6]) add('AHU-01 is scheduled to run at the weekend.', 'g-head', 3);
+      for (const f of this.floors) if (f.sched && f.sched.off - f.sched.on >= 16) add(`Level ${f.n} is set to occupied for ${OS.f0(f.sched.off - f.sched.on)} hours a day.`, 'g-head');
+      if (this.eff.setback > 18) add(`Night setback is ${OS.f1(this.eff.setback)} °C, so the offices are kept nearly at day temperature all night.`, 'g-head');
+      if (this.eff.setup < 25) add(`Night setup cooling starts at ${OS.f1(this.eff.setup)} °C, so the chillers can run at night.`, 'g-head');
+      if (!this.sched.opt) add('Optimum start is off. Floors start at a fixed time whatever the weather.', 'g-head', 3);
+      if (!this.eff.dcv && A.running) add('CO₂ control is off. AHU-01 moves full air whether the floors are busy or empty.', 'g-head', 3);
+      if (!this.eff.purge && this.purge.cond.hotDay && this.avgOfficeT() > 24) add('Night cooling is off, and the offices are warm after a hot day.', 'g-head');
+      if (this.lthw.demand && this.chw.enable && oat > 14) add('Heating and cooling plant are both running on a mild day. Look for FCUs fighting or a passing valve.', 'b3-energy', 3);
+      const open = this.zones.filter((z) => z.window && z.occ);
+      if (open.length) add(`Windows open in occupied zones: ${open.map((z) => z.id).join(', ')}.`, open[0].loc, 3);
+      const lit = this.floors.filter((f) => (h >= 21 || h < 6) && f.zones.some((z) => z.light > 0));
+      if (lit.length) add(`Lights on at night: ${lit.map((f) => 'L' + f.n).join(', ')}.`, 'g-head', 3);
+      const n = this.overrides().length;
+      if (n) add(`${n} BMS point${n > 1 ? 's' : ''} left in override.`, 'g-head', 3);
+      return out;
+    }
+    putBack(id, key) {
+      if (id === 'LIFTS' && key.startsWith('car:')) { const c = this.lifts.cars.find((x) => 'car:' + x.id === key); if (c) c.off = false; return; }
+      if (key === 'test') { const f = this.floor(+id.split('-')[1]); f.leakTest = false; f.leakWet = !!f.leak.faults.leak; return; }
+      const e = this.eq[id];
+      if (e) delete e.hand[key];
+    }
+    avgOfficeT() {
+      let s = 0, n = 0;
+      for (const f of this.floors) { if (f.vacant) continue; for (const z of f.zones) { s += z.T; n++; } }
+      return n ? s / n : 20;
     }
     occFrac() {
       const sim = this.sim;
-      if (!sim.weekday) return 0;
+      if (!this.workday) return 0;
       if (this.evac > 0.999) return 0;
       const h = sim.hour;
       const r = (a, b, x) => clamp((x - a) / (b - a), 0, 1);
@@ -126,7 +210,7 @@
     // Total hydraulic conductance of the open heating valves (L/s per √kPa).
     lthwConductance() {
       let S = 0.232 * (this.ahu.hv / 100);
-      for (const z of this.zones) S += 0.018 * (z.hv / 100);
+      for (const z of this.zones) S += 0.018 * OS.SZ * (z.hv / 100);
       return S;
     }
 
@@ -161,8 +245,11 @@
       s.tickets.rules.forEach((r) => { r.on = 0; r.off = 0; r.ticket = null; });
       for (const k in s.stats) s.stats[k] = 0;
       this.floors.forEach((f) => { f.today = 0; });
+      for (const k in this.effStats) this.effStats[k] = 0;
+      this.purge.kwh = 0;
       this.lv.today = 0;
       this.water.today = 0;
+      this.water.bmsToday = 0;
       this.lthw.hm.today = 0;
       this.chw.hm.today = 0;
       this.lthw.b1.starts = this.lthw.b2.starts = 0;
@@ -175,6 +262,7 @@
       this.evac = OS.ramp(this.evac || 0, this.fire.active ? 1 : 0, dt / (this.fire.active ? 300 : 1200));
       this.lv.update(dt);
       this.net.update(dt);
+      this.purgeUpdate(dt);
       for (const f of this.floors) f.control(dt);
       this.ahu.control(dt);
       this.lthw.control(dt);
@@ -184,7 +272,10 @@
       this.lthw.hydraulics(dt);
       this.chw.hydraulics(dt);
       this.ahu.physics(dt);
-      for (const f of this.floors) f.physics(dt);
+      // Share the AHU's air between the floors by how open their dampers are.
+      let S = 0.006;
+      for (const f of this.floors) S += f.damperC();
+      for (const f of this.floors) f.physics(dt, this.ahu.Q > 0 ? (this.ahu.Q * f.damperC()) / S : 0);
       this.lthw.thermal(dt);
       this.chw.thermal(dt);
       this.lifts.update(dt);
@@ -197,6 +288,30 @@
       }
       s.trends.update(dt);
       s.step(dt);
+    }
+
+    // Night cooling: after a hot day, flush the building with cool night air so it starts tomorrow cooler.
+    purgeUpdate(dt) {
+      const P = this.purge, s = this.sim, h = s.hour;
+      const day = this.today;
+      if (day !== P.day) { P.prevMax = P.dayMax; P.dayMax = -99; P.day = day; }
+      P.dayMax = Math.max(P.dayMax, this.oat);
+      const T = this.avgOfficeT(), oat = this.oatSensor;
+      const busy = this.inSched('ahu') || this.floors.some((f) => f.occupiedNow());
+      const c = {
+        enabled: this.eff.purge,
+        night: h >= 22 || h < this.sched.fcu.on,
+        hotDay: (h >= 12 ? P.dayMax : P.prevMax) >= 23,
+        warm: T > (P.active ? 20 : 23),
+        cooler: oat < T - (P.active ? 1 : 3),
+        notCold: oat > 12,
+        empty: !busy,
+        safe: !this.fire.active && this.lv.mains,
+      };
+      P.cond = c;
+      P.active = Object.values(c).every(Boolean);
+      const A = this.ahu;
+      if (P.active && A.running) P.kwh += (1.206 * A.Q * Math.max(0, A.Teat - A.Tsa) * dt) / 3600;
     }
 
     meters(dt) {
@@ -214,6 +329,12 @@
       st.kwh += (this.kw * dt) / 3600;
       st.gasKwh += (this.gasKw * dt) / 3600;
       st.waterL += (W.flow * dt) / 60;
+      // What the energy strategies are doing.
+      const E = this.effStats;
+      if (A.Qhr > 0) E.hrKwh += (A.Qhr * dt) / 3600; else E.coolRecKwh -= (A.Qhr * dt) / 3600;
+      if (this.eff.dcv && A.running && !A.purge) E.dcvKwh += (Math.max(0, A.designKw - A.kwe) * dt) / 3600;
+      for (const f of this.floors) E.fightKwh += (f.kwFight * dt) / 3600;
+      E.purgeKwh = this.purge.kwh;
     }
 
     comfortCalc(dt) {
@@ -235,15 +356,15 @@
     }
 
     alarms() {
-      this.lthw.alarms();
-      this.chw.alarms();
-      this.ahu.alarms();
-      this.floors.forEach((f) => f.alarms());
-      this.lv.alarms();
-      this.water.alarms();
-      this.sump.alarms();
-      this.fire.alarms();
-      this.lifts.alarms();
+      const A = this.sim.alarms;
+      // Plant alarms travel from the outstations to the head end. One it cannot reach stays as it was.
+      A.seen = (node) => this.net.commsOK(node);
+      for (const eq of [this.lthw, this.chw, this.ahu, ...this.floors, this.lv, this.water, this.sump, this.fire, this.lifts]) {
+        A.src = eq.node || null;
+        eq.alarms();
+      }
+      // Comms alarms are raised by the head end itself.
+      A.src = null;
       this.net.alarms();
       const n = this.overrides().length;
       this.sim.alarms.set('ovr', n > 0, { text: `${n} BMS point${n > 1 ? 's' : ''} left in override`, pri: 3, loc: 'g-head' });
@@ -253,7 +374,7 @@
       const T = this.sim.tickets;
       for (const f of this.floors) {
         for (const side of ['n', 's']) {
-          const zs = f.zones.filter((z) => (side === 'n' ? z.z[0] === 'N' : z.z[0] === 'S'));
+          const zs = f.wing(side);
           const wing = side === 'n' ? 'north' : 'south';
           const loc = `L${f.n}-${side}`;
           T.rule({
@@ -310,18 +431,24 @@
       T.add('chw.T', 'CHW flow', '°C', () => C.T);
       T.add('chw.kw', 'Cooling load', 'kW', () => C.hm.kw);
       T.add('ahu.sat', 'Supply air', '°C', () => A.satMeas);
-      T.add('ahu.satsp', 'Supply air setpoint', '°C', () => A.o('SATSP', A.satSp));
+      T.add('ahu.satsp', 'Supply air setpoint', '°C', () => A.satSpNow);
       T.add('ahu.thc', 'Air off heating coil', '°C', () => A.Thc);
       T.add('ahu.hv', 'AHU heating valve', '%', () => A.cmd.hv);
       T.add('ahu.cv', 'AHU cooling valve', '%', () => A.cmd.cv);
       T.add('ahu.P', 'Duct static pressure', 'Pa', () => A.P);
-      T.add('ahu.dspsp', 'Static pressure setpoint', 'Pa', () => A.o('DSPSP', A.dspSp));
+      T.add('ahu.dspsp', 'Static pressure setpoint', 'Pa', () => A.dspSpNow);
+      T.add('ahu.hr', 'Heat recovery wheel', '%', () => A.wheel);
+      T.add('ahu.thr', 'Air off the wheel', '°C', () => A.Thr);
+      T.add('ahu.qhr', 'Heat recovered', 'kW', () => A.Qhr);
+      T.add('ahu.kwe', 'AHU fan power', 'kW', () => A.kwe);
+      T.add('avgT', 'Average office temperature', '°C', () => this.avgOfficeT());
+      T.add('purge', 'Night cooling', 'on/off', () => (this.purge.active ? 1 : 0));
       T.add('ahu.sf', 'Supply fan speed', '%', () => A.sf);
       T.add('ahu.pf', 'Panel filter DP', 'Pa', () => A.dpPanel);
       T.add('ahu.bf', 'Bag filter DP', 'Pa', () => A.dpBag);
       T.add('kw', 'Incomer', 'kW', () => this.lv.kw);
       T.add('gas', 'Gas', 'kW', () => this.gasKw);
-      T.add('water.flow', 'Incoming water', 'L/min', () => this.water.flow);
+      T.add('water.flow', 'Incoming water', 'L/min', () => this.water.bmsFlow);
       T.add('water.lvl', 'Tank level', '%', () => this.water.level);
       T.add('sump.lvl', 'Sump level', '%', () => this.sump.level);
       for (const z of this.zones) {

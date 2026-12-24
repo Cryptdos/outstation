@@ -93,7 +93,7 @@
     const L = B.lthw;
     const Gt = {
       gasFlow: () => (L.b1.run && L.b1.fire > 0) || (L.b2.run && L.b2.fire > 0) ? 'on' : '',
-      gasOpen: () => (B.fire.gasOK ? 100 : 0),
+      gasOpen: () => (B.gasOK ? 100 : 0),
       priFlow: () => (L.primaryFlow ? 'on' : ''),
       secFlow: () => (L.q > 0.3 ? 'on' : L.q > 0.05 ? 'on slow' : ''),
       b1fire: () => L.b1.fire, b2fire: () => L.b2.fire,
@@ -105,11 +105,11 @@
       dp: () => f1(L.dpMeas) + ' kPa', dpsp: () => 'setpoint ' + f0(L.o('DPSP', L.dpSp)) + ' kPa',
       hm: () => f0(L.hm.kw) + ' kW', hmled: () => (B.sim.t - L.hm.pulse < 2 ? 'on' : ''),
       press: () => f2(L.pu.P) + ' bar', puled: () => (L.pu.pump ? 'amber' : ''), pumpT: () => (L.pu.pump ? 'make-up pump ON' : 'make-up pump off'),
-      bypass: () => 100 * OS.clamp(0.02 / (B.lthwConductance() + 0.02), 0, 1),
+      bypass: () => 100 * OS.clamp(B.lthw.bypassC / (B.lthwConductance() + B.lthw.bypassC + 1e-6), 0, 1),
       oat: () => f1(B.oatSensor) + ' °C outside',
       compDot: () => `translate(${30 + ((OS.clamp(B.oatSensor, -5, 20) + 5) / 25) * 220} ${116 - ((OS.clamp(L.sp, 40, 85) - 40) / 45) * 82})`,
       enable: () => (L.enable ? (L.demand ? 'HEAT DEMAND' : 'FROST PROTECTION') : 'PLANT OFF'),
-      gasled: () => (B.fire.gasOK ? 'on' : 'red'),
+      gasled: () => (B.gasOK ? 'on' : 'red'),
     };
     // Weather compensation inset: −3 °C → 80 °C, 18 °C → 50 °C.
     const cx = (o) => 30 + ((o + 5) / 25) * 220, cy = (t) => 116 - ((t - 40) / 45) * 82;
@@ -177,7 +177,7 @@
         ['Heat output', f0(L.hm.kw) + ' kW'],
         ['Index DP', f1(L.dp) + ' / ' + f0(L.o('DPSP', L.dpSp)) + ' kPa'],
         ['System pressure', f2(L.pu.P) + ' bar', L.pu.P < 1.1 ? 'bad' : ''],
-        ['Gas valve', B.fire.gasOK ? 'Open' : 'CLOSED', B.fire.gasOK ? '' : 'bad'],
+        ['Gas valve', B.gasOK ? 'Open' : 'CLOSED', B.gasOK ? '' : 'bad'],
       ]) + `<p class="note">Boilers heat the water. Primary pumps push it through the boilers into the low loss header. Secondary pumps on VSDs send it up the risers, running just fast enough to hold the pressure at the far end of the system.</p>`,
     };
   }
@@ -195,18 +195,23 @@
       efRun: () => (A.ef > 1 ? 'run' : ''),
       hv: () => A.cmd.hv, cv: () => A.cmd.cv,
       hFlow: () => (A.hv > 2 && B.lthw.alpha > 0.2 ? 'on' : ''), cFlow: () => (A.cv > 2 && B.chw.alpha > 0.2 ? 'on' : ''),
-      sat: () => f1(A.satMeas) + ' °C', eat: () => f1(A.Teat) + ' °C', dsp: () => f0(A.P) + ' Pa', thc: () => f1(A.Thc) + ' °C',
+      sat: () => f1(A.satMeas) + ' °C', eat: () => f1(A.Teat) + ' °C', dsp: () => f0(A.dspMeas) + ' Pa', thc: () => f1(A.Thc) + ' °C',
       oat: () => f1(B.oatSensor) + ' °C', pfdp: () => f0(A.dpPanel) + ' Pa', bfdp: () => f0(A.dpBag) + ' Pa',
       pfled: () => (A.dpPanel > 150 ? 'amber' : ''), bfled: () => (A.dpBag > 250 ? 'amber' : ''),
       sfdp: () => f0(A.fanDP) + ' Pa', sfled: () => (A.sfProven ? 'on' : ''), efled: () => (A.efProven ? 'on' : ''),
       frost: () => (A.frostTrip ? 'red' : 'on'), frostT: () => (A.frostTrip ? 'TRIPPED' : f1(A.Thc) + ' °C'),
-      sfspd: () => f0(A.sf) + ' %', efspd: () => f0(A.ef) + ' %', q: () => 'air flow ' + f2(A.Q) + ' m³/s',
+      sfspd: () => f0(A.sf) + ' %', efspd: () => f0(A.ef) + ' %', q: () => 'air flow ' + f2(A.Q) + ' m³/s · fans ' + f1(A.kwe) + ' kW',
       mode: () => A.modeText,
-      seqX: () => `translate(${480 + 2.4 * (A.seqOut == null ? 50 : A.seqOut)} 0)`,
+      seqX: () => `translate(${540 + 2.4 * (A.seqOut == null ? 45 : A.seqOut)} 0)`,
       seqShow: () => A.seqOut != null,
-      seqT: () => (A.seqOut == null ? 'idle' : f0(A.seqOut) + ' %'),
-      spT: () => 'setpoint ' + f1(A.o('SATSP', A.satSp)) + ' °C',
-      dspspT: () => 'setpoint ' + f0(A.o('DSPSP', A.dspSp)) + ' Pa',
+      seqT: () => (A.seqOut == null ? (A.purge ? 'night cooling' : 'idle') : f0(A.seqOut) + ' %'),
+      spT: () => 'setpoint ' + f1(A.satSpNow) + ' °C' + (B.eff.satReset && A.ovr.SATSP == null ? ' (reset)' : ''),
+      dspspT: () => 'setpoint ' + f0(A.dspSpNow) + ' Pa' + (B.eff.dcv && A.ovr.DSPSP == null ? ' (reset)' : ''),
+      whl: () => (A.wheel > 2 && !A.pHR.faults.hrBelt ? 'whl run' : 'whl'),
+      hrA: () => 'wheel ' + f0(A.wheel) + ' % · efficiency ' + f0(A.hrEff * 100) + ' %',
+      hrB: () => 'air off wheel ' + f1(A.Thr) + ' °C',
+      hrC: () => (A.Qhr >= 0 ? 'recovering ' + f0(A.Qhr) + ' kW of heat' : 'recovering ' + f0(-A.Qhr) + ' kW of cooling'),
+      hrled: () => (A.rotSeen ? 'on' : A.cmd.hr > 10 ? 'red' : ''),
     };
     steps.forEach((st, i) => {
       Gt['step' + i] = () => {
@@ -218,161 +223,259 @@
     B.floors.forEach((f) => { Gt['fd' + f.n] = () => (!f.fireDamper ? '#ff5a50' : f.damper > 0.9 ? '#48e3c9' : f.damper > 0.2 ? '#f6b73c' : '#3a4a50'); });
     let s = '';
     stepNames.forEach((n, i) => { s += `<g class="stepchip" data-c="step${i}" transform="translate(${40 + i * 150} 12)"><rect width="138" height="30" rx="15"/>${T(69, 20, (i + 1) + '. ' + n, '', 'middle')}</g>`; });
-    // Ducts: extract on top, supply below.
-    s += `<rect class="duct" x="40" y="96" width="940" height="96"/><rect class="duct" x="40" y="300" width="860" height="120"/>`;
-    s += `<path class="air" d="M970 144H40" data-c="eair"/><path class="air" d="M20 360H895" data-c="air"/>`;
-    s += T(40, 88, '← Exhaust to outside', 'small') + T(980, 88, '← Extract from floors', 'small', 'end');
-    s += T(40, 294, 'Fresh air in →', 'small') + T(906, 356, 'To', 'lbl w') + T(906, 376, 'floors →', 'lbl w');
+    // Ducts: extract on top, supply below. The wheel sits in both.
+    s += `<rect class="duct" x="40" y="96" width="1000" height="96"/><rect class="duct" x="40" y="300" width="920" height="120"/>`;
+    s += `<path class="air" d="M1030 144H40" data-c="eair"/><path class="air" d="M20 360H955" data-c="air"/>`;
+    s += T(40, 88, '← Exhaust to outside', 'small') + T(1040, 88, '← Extract from floors', 'small', 'end');
+    s += T(40, 294, 'Fresh air in →', 'small') + T(966, 356, 'To', 'lbl w') + T(966, 376, 'floors →', 'lbl w');
     s += `<path d="M48 102v84M56 102v84M48 306v108M56 306v108" stroke="#4e666c" stroke-width="2"/>`;
     s += damper(100, 144, 76, 'AHU-01.DMP', 'dmpRot') + damper(100, 360, 96, 'AHU-01.DMP', 'dmpRot');
     s += filterBox(150, 310, 28, 100, 'AHU-01.PF') + filterBox(214, 310, 50, 100, 'AHU-01.BF', true);
     s += `<g data-eq="AHU-01.PF"><rect class="hit" x="136" y="236" width="60" height="56"/>${V(140, 256, 'pfdp', 'small')}${T(146, 272, 'DPS', 'small')}${led(164, 286, 'pfled')}</g>`;
     s += `<g data-eq="AHU-01.BF"><rect class="hit" x="206" y="236" width="64" height="56"/>${V(214, 256, 'bfdp', 'small')}${T(222, 272, 'DPS', 'small')}${led(240, 286, 'bfled')}</g>`;
-    s += `<g data-eq="AHU-01.HC"><rect class="hit" x="310" y="300" width="50" height="128"/>${coil(318, 306, 34, 108, '#ff7b3f')}</g>`;
-    s += `<g data-eq="AHU-01.FS"><rect class="hit" x="346" y="236" width="64" height="184"/><path d="M376 304l8 8-8 8 8 8-8 8 8 8-8 8 8 8-8 8 8 8-8 8 8 8-8 8" fill="none" stroke="#c9d6d8" stroke-width="2" stroke-dasharray="3 3"/>${V(352, 256, 'frostT', 'small')}${T(352, 272, 'Frost stat', 'small')}${led(377, 286, 'frost')}</g>`;
-    s += `<g data-eq="AHU-01.CC"><rect class="hit" x="400" y="300" width="50" height="128"/>${coil(408, 306, 34, 108, '#52b6ff')}</g>`;
-    s += pipe('M326 610V414', 'lf', 'hFlow') + pipe('M344 414V610', 'lr', 'hFlow');
-    s += pipe('M416 610V414', 'cf', 'cFlow') + pipe('M434 414V610', 'cr', 'cFlow');
-    s += valve(326, 500, 'AHU-01.HC', 'hv') + valve(416, 560, 'AHU-01.CC', 'cv');
-    s += T(316, 604, 'LTHW', 'small', 'end') + T(444, 604, 'CHW', 'small');
-    s += fan(560, 360, 40, 'AHU-01.SF', 'sfRun', 'Supply fan') + fan(560, 144, 32, 'AHU-01.EF', 'efRun', 'Extract fan');
-    s += V(608, 404, 'sfspd') + V(600, 180, 'efspd');
-    s += `<g data-eq="AHU-01.SF"><rect class="hit" x="540" y="236" width="80" height="56"/>${V(560, 256, 'sfdp', 'small')}${T(560, 272, 'DPS', 'small')}${led(574, 286, 'sfled')}</g>`;
-    s += `<g data-eq="AHU-01.EF">${led(600, 110, 'efled')}${T(612, 115, 'DPS', 'small')}</g>`;
-    s += sensor(700, 300, 'AHU-01.SAT', 'sat', 'Supply air') + V(672, 444, 'spT', 'small');
-    s += sensor(820, 300, 'AHU-01.DSP', 'dsp', 'Static pressure') + V(792, 444, 'dspspT', 'small');
-    s += sensor(820, 96, 'AHU-01', 'eat', 'Extract air');
+    // Heat recovery wheel spanning both airstreams.
+    s += `<g data-eq="AHU-01.HR"><rect class="hit" x="282" y="96" width="56" height="420"/><rect x="290" y="100" width="40" height="316" rx="8" fill="#13211f" stroke="#7a9a8f" stroke-width="2"/>
+      <path data-c="whl" d="M300 104V412M310 104V412M320 104V412" stroke="#5f8a7f" stroke-width="2" stroke-dasharray="6 6" class="whl"/>
+      <circle cx="310" cy="246" r="9" fill="#0d1a1e" stroke="#7a9a8f" stroke-width="2"/>${led(310, 286, 'hrled')}
+      <circle cx="350" cy="420" r="6" fill="#0d1a1e" stroke="#8aa4a9" stroke-width="2"/>
+      <path d="M310 416L300 438" stroke="#7a9a8f" stroke-width="1.5"/>${T(296, 454, 'HEAT RECOVERY WHEEL', 'small', 'end')}${V(296, 472, 'hrA', 'small', 'end')}${V(296, 490, 'hrB', 'small', 'end')}${V(296, 508, 'hrC', 'small', 'end')}</g>`;
+    s += `<g data-eq="AHU-01.HC"><rect class="hit" x="368" y="300" width="50" height="128"/>${coil(376, 306, 34, 108, '#ff7b3f')}</g>`;
+    s += `<g data-eq="AHU-01.FS"><rect class="hit" x="404" y="236" width="64" height="184"/><path d="M434 304l8 8-8 8 8 8-8 8 8 8-8 8 8 8-8 8 8 8-8 8 8 8-8 8" fill="none" stroke="#c9d6d8" stroke-width="2" stroke-dasharray="3 3"/>${V(410, 256, 'frostT', 'small')}${T(410, 272, 'Frost stat', 'small')}${led(435, 286, 'frost')}</g>`;
+    s += `<g data-eq="AHU-01.CC"><rect class="hit" x="458" y="300" width="50" height="128"/>${coil(466, 306, 34, 108, '#52b6ff')}</g>`;
+    s += pipe('M384 610V414', 'lf', 'hFlow') + pipe('M402 414V610', 'lr', 'hFlow');
+    s += pipe('M474 610V414', 'cf', 'cFlow') + pipe('M492 414V610', 'cr', 'cFlow');
+    s += valve(384, 530, 'AHU-01.HC', 'hv') + valve(474, 576, 'AHU-01.CC', 'cv');
+    s += T(374, 604, 'LTHW', 'small', 'end') + T(502, 604, 'CHW', 'small');
+    s += fan(620, 360, 40, 'AHU-01.SF', 'sfRun', 'Supply fan') + fan(620, 144, 32, 'AHU-01.EF', 'efRun', 'Extract fan');
+    s += V(668, 404, 'sfspd') + V(660, 180, 'efspd');
+    s += `<g data-eq="AHU-01.SF"><rect class="hit" x="600" y="236" width="80" height="56"/>${V(620, 256, 'sfdp', 'small')}${T(620, 272, 'DPS', 'small')}${led(634, 286, 'sfled')}</g>`;
+    s += `<g data-eq="AHU-01.EF">${led(660, 110, 'efled')}${T(672, 115, 'DPS', 'small')}</g>`;
+    s += sensor(760, 300, 'AHU-01.SAT', 'sat', 'Supply air') + V(732, 444, 'spT', 'small');
+    s += sensor(880, 300, 'AHU-01.DSP', 'dsp', 'Static pressure') + V(852, 444, 'dspspT', 'small');
+    s += sensor(880, 96, 'AHU-01', 'eat', 'Extract air');
     s += sensor(70, 268, 'OAT-01', 'oat', 'Outside air');
-    s += V(520, 444, 'q', 'small');
-    // Sequence bar: one PI output drives cooling, deadband and heating.
-    s += `<g transform="translate(0 478)">${T(480, 0, 'SEQUENCE PI', 'small')}${V(570, 0, 'seqT', 'small')}
-      <g class="seqbar"><rect x="480" y="10" width="108" height="16" fill="#1d4d73"/><rect x="588" y="10" width="24" height="16" fill="#2b3a3f"/><rect x="612" y="10" width="108" height="16" fill="#7a2f1e"/></g>
-      ${T(534, 46, 'cooling', 'small', 'middle')}${T(600, 46, 'dead', 'small', 'middle')}${T(666, 46, 'heating', 'small', 'middle')}
+    s += V(560, 466, 'q', 'small');
+    // Sequence bar: one PI output drives cooling, a deadband, the wheel, then heating.
+    s += `<g transform="translate(0 504)">${T(540, 0, 'SEQUENCE PI', 'small')}${V(630, 0, 'seqT', 'small')}
+      <g class="seqbar"><rect x="540" y="10" width="96" height="16" fill="#1d4d73"/><rect x="636" y="10" width="24" height="16" fill="#2b3a3f"/><rect x="660" y="10" width="60" height="16" fill="#2c6b5a"/><rect x="720" y="10" width="60" height="16" fill="#7a2f1e"/></g>
+      ${T(588, 46, 'cooling', 'small', 'middle')}${T(648, 46, 'dead', 'small', 'middle')}${T(690, 46, 'wheel', 'small', 'middle')}${T(750, 46, 'heating', 'small', 'middle')}
       <g data-tr="seqX" data-show="seqShow"><path d="M0 6l-8-12h16z" fill="#f6b73c"/><path d="M0 8V30" stroke="#f6b73c" stroke-width="2"/></g></g>`;
-    s += `<g transform="translate(760 478)">${T(0, 0, 'FLOOR SUPPLY DAMPERS', 'small')}${B.floors.map((f, i) => `<g data-eq="FD-${f.n}"><rect class="hit" x="${i * 27 - 2}" y="8" width="26" height="40"/><rect x="${i * 27}" y="12" width="22" height="22" rx="3" data-fill="fd${f.n}" fill="#3a4a50"/>${T(i * 27 + 11, 48, 'L' + f.n, 'small', 'middle')}</g>`).join('')}</g>`;
-    s += `<g transform="translate(40 470)">${T(0, 0, 'SEQUENCE STEP', 'small')}${V(0, 24, 'mode', 'val')}</g>`;
+    s += `<g transform="translate(820 504)">${T(0, 0, 'FLOOR SUPPLY DAMPERS', 'small')}${B.floors.map((f, i) => `<g data-eq="FD-${f.n}"><rect class="hit" x="${i * 27 - 2}" y="8" width="26" height="40"/><rect x="${i * 27}" y="12" width="22" height="22" rx="3" data-fill="fd${f.n}" fill="#3a4a50"/>${T(i * 27 + 11, 48, 'L' + f.n, 'small', 'middle')}</g>`).join('')}</g>`;
+    s += `<g transform="translate(800 22)">${T(0, 0, 'SEQUENCE STEP', 'small')}${V(0, 22, 'mode', 'val')}</g>`;
     return {
-      key: 'ahu', title: 'AHU-01', level: 'Roof · office fresh air', w: 1000, h: 620,
-      svg: svgWrap(1000, 620, s), G: Gt,
-      equips: () => ['AHU-01', 'AHU-01.DMP', 'AHU-01.PF', 'AHU-01.BF', 'AHU-01.HC', 'AHU-01.FS', 'AHU-01.CC', 'AHU-01.SF', 'AHU-01.EF', 'AHU-01.SAT', 'AHU-01.DSP', 'OAT-01'],
+      key: 'ahu', title: 'AHU-01', level: 'Roof · office fresh air', w: 1060, h: 620,
+      svg: svgWrap(1060, 620, s), G: Gt,
+      equips: () => ['AHU-01', 'AHU-01.DMP', 'AHU-01.PF', 'AHU-01.BF', 'AHU-01.HR', 'AHU-01.HC', 'AHU-01.FS', 'AHU-01.CC', 'AHU-01.SF', 'AHU-01.EF', 'AHU-01.SAT', 'AHU-01.DSP', 'OAT-01'],
       trends: [
-        [{ key: 'ahu.sat' }, { key: 'ahu.satsp', dash: true }, { key: 'ahu.thc' }, { key: 'oat' }],
-        [{ key: 'ahu.hv' }, { key: 'ahu.cv' }, { key: 'ahu.sf' }],
-        [{ key: 'ahu.P' }, { key: 'ahu.dspsp', dash: true }],
+        [{ key: 'ahu.sat' }, { key: 'ahu.satsp', dash: true }, { key: 'ahu.thr' }, { key: 'oat' }],
+        [{ key: 'ahu.hv' }, { key: 'ahu.cv' }, { key: 'ahu.hr' }],
+        [{ key: 'ahu.qhr' }],
+        [{ key: 'ahu.P' }, { key: 'ahu.dspsp', dash: true }, { key: 'ahu.kwe' }],
         [{ key: 'ahu.pf' }, { key: 'ahu.bf' }],
       ],
       side: () => kv([
         ['Sequence', A.modeText, A.frostTrip || A.fault ? 'bad' : A.mode === 'RUN' ? 'good' : ''],
         ['Panel switch', A.hoa, A.hoa !== 'AUTO' ? 'warnc' : ''],
-        ['Supply air', f1(A.satMeas) + ' °C (sp ' + f1(A.o('SATSP', A.satSp)) + ')'],
-        ['Air flow', f2(A.Q) + ' m³/s'],
-        ['Duct static', f0(A.P) + ' Pa (sp ' + A.o('DSPSP', A.dspSp) + ')'],
+        ['Supply air', f1(A.satMeas) + ' °C (sp ' + f1(A.satSpNow) + ')'],
+        ['Heat recovery', f0(A.wheel) + ' % · ' + f0(A.Qhr) + ' kW', A.cmd.hr > 50 && A.Qhr < 5 && B.oat < 12 ? 'bad' : ''],
+        ['Air flow', f2(A.Q) + ' m³/s · ' + f1(A.kwe) + ' kW of fans'],
+        ['Duct static', f0(A.dspMeas) + ' Pa (sp ' + f0(A.dspSpNow) + ')'],
         ['Air off heating coil', f1(A.Thc) + ' °C', A.Thc < 6 ? 'bad' : ''],
         ['Heat / cool', f0(A.Qh) + ' / ' + f0(A.Qc) + ' kW'],
       ]) + `<div class="acts">${A.frostTrip ? act('ahu-frost', 'Reset frost stat', 'warn') : ''}${A.fault ? act('ahu-fault', 'Reset AHU fault', 'warn') : ''}${act('eq:AHU-01', 'AHU panel & points')}</div>
-      <p class="note">The supply fan holds the duct static pressure. When floors close their dampers, pressure rises and the fan slows down. One PI loop drives the heating and cooling valves in sequence.</p>`,
+      <p class="note">One PI loop drives a sequence: cooling coil, a deadband, then the heat recovery wheel, then the heating coil. Free heat from the wheel comes before bought heat from the boilers. The fan holds the duct static pressure, and that setpoint is trimmed down when the floor dampers are mostly closed.</p>`,
     };
   }
 
-  /* ---------- Office floor ---------- */
-  function floorView(B, n) {
-    const F = B.floor(n);
+  // The floor controller's own state: dead, cut off from the riser, or running. What the head end sees is separate.
+  const fcLed = (B, n) => (B.net.fcDead(n) ? 'red' : !B.net.peerOK('FC-' + n) || B.net.node('FC-' + n).status !== 'ok' ? 'amber' : 'on');
+  const fcText = (B, n) => {
+    if (B.net.fcDead(n)) return 'DEAD';
+    if (!B.net.peerOK('FC-' + n)) return 'RUNNING · NO RISER COMMS';
+    const st = B.net.node('FC-' + n).status;
+    return st === 'offline' ? 'RUNNING · HEAD END LOST IT' : st === 'flaky' ? 'RUNNING · RISER FLAKY' : 'RUNNING';
+  };
+
+  /* ---------- Office wing: five FCUs, each with its own controller on the wing's MS/TP trunk ---------- */
+  function wingView(B, ui, c) {
+    const n = c.floor, F = B.floor(n), w = c.focus === 'n' ? 'N' : 'S';
+    const zs = F.wing(w);
     const Gt = {};
-    const zoneBox = { NW: [40, 40, 460, 210], NE: [500, 40, 460, 210], SW: [40, 390, 460, 210], SE: [500, 390, 460, 210] };
-    const rnd = OS.rng(n * 97 + 5);
-    let s = `<rect x="40" y="40" width="920" height="560" fill="#0c1417"/>`;
-    let glass = '';
-    for (const z of F.zones) {
-      const [x, y, w, h] = zoneBox[z.z];
-      const k = z.z;
-      const north = z.z[0] === 'N';
+    const X0 = 40, ZW = 184, top = 52, bot = 440, TY = 134;
+    const rnd = OS.rng(n * 97 + (w === 'N' ? 5 : 11));
+    let s = '', glass = '';
+    s += T(40, 24, (w === 'N' ? 'NORTH' : 'SOUTH') + ' FAÇADE', 'small') + T(960, 24, F.vacant ? 'Vacant — to let' : F.tenant, 'lbl w', 'end');
+    if (w === 'S') {
+      Gt.sun = () => B.sim.sun('S') * 0.9;
+      for (let i = 0; i < 12; i++) s += `<line class="sunray" x1="${70 + i * 76}" y1="0" x2="${86 + i * 76}" y2="40" data-op="sun"/>`;
+    }
+    zs.forEach((z, i) => {
+      const x = X0 + i * ZW, k = z.z;
       Gt['fill' + k] = () => tempColor(z.T, B.fcuSp + z.adj);
       Gt['glow' + k] = () => z.light * 0.16;
       Gt['t' + k] = () => f1(z.Tmeas) + ' °C';
-      Gt['m' + k] = () => z.mode + (z.comms ? '' : ' · NO COMMS');
-      Gt['sp' + k] = () => 'SP ' + f1(z.sp) + ' · heat ' + f0(z.hv) + ' % · cool ' + f0(z.cv) + ' %';
-      Gt['co2' + k] = () => 'CO₂ ' + f0(z.co2) + ' ppm · ' + f0(z.people) + ' people';
+      Gt['m' + k] = () => z.mode;
+      Gt['b' + k] = () => 'heats < ' + f1(z.spH) + ' · cools > ' + f1(z.spC);
+      Gt['v' + k] = () => 'valves: heat ' + f0(z.hv) + ' % · cool ' + f0(z.cv) + ' %';
+      Gt['c' + k] = () => 'CO₂ ' + f0(z.co2) + ' ppm · ' + f0(z.people) + ' people';
       Gt['fcu' + k] = () => (z.fanAct > 0 ? 'run' : '') + (z.faults.fanFail ? ' fault' : '');
-      Gt['coil' + k] = () => (z.Qh > 0.3 ? '#ff7b3f' : z.Qc > 0.3 ? '#52b6ff' : '#3a4a50');
+      Gt['coil' + k] = () => (z.Qh > 0.1 ? '#ff7b3f' : z.Qc > 0.1 ? '#52b6ff' : '#3a4a50');
       Gt['win' + k] = () => (z.window ? 'glass open' : 'glass');
-      Gt['comms' + k] = () => (z.comms ? 'on' : 'red');
-      s += `<g data-eq="${z.id}"><rect class="zone" x="${x}" y="${y}" width="${w}" height="${h}" data-fill="fill${k}"/>`;
-      s += `<rect class="glow" x="${x}" y="${y}" width="${w}" height="${h}" data-op="glow${k}" opacity="0"/>`;
-      for (let i = 0; i < 14; i++) {
-        const px = x + 30 + rnd() * (w - 60), py = y + 70 + rnd() * (h - 110);
-        Gt[`p${k}${i}`] = ((ii) => () => ii < Math.round(z.people * 0.7))(i);
-        s += `<g data-show="p${k}${i}"><circle class="person" cx="${px}" cy="${py}" r="5"/><path class="person" d="M${px - 6} ${py + 15}v-4a6 6 0 0112 0v4z" opacity=".8"/></g>`;
+      Gt['vent' + k] = () => (z.vent > 0.5 ? 'glass open' : 'glass');
+      Gt['led' + k] = () => { const st = B.net.node(z.id).lstatus; return st === 'ok' ? 'on' : st === 'flaky' ? 'amber' : 'red'; };
+      Gt['hand' + k] = () => z.handNotes().length > 0;
+      s += `<g data-eq="${z.id}"><rect class="zone" x="${x}" y="${top}" width="${ZW}" height="${bot - top}" data-fill="fill${k}"/><rect class="glow" x="${x}" y="${top}" width="${ZW}" height="${bot - top}" data-op="glow${k}" opacity="0"/>`;
+      for (let d = 0; d < 2; d++) s += `<rect x="${x + 24 + d * 76}" y="${340 + (d % 2) * 22}" width="60" height="26" rx="2" fill="none" stroke="#2c444b"/>`;
+      for (let p = 0; p < 9; p++) {
+        const px = x + 22 + rnd() * (ZW - 44), py = 300 + rnd() * 120;
+        Gt[`p${k}${p}`] = ((pp) => () => pp < Math.round(z.people))(p);
+        s += `<g data-show="p${k}${p}"><circle class="person" cx="${px}" cy="${py}" r="5"/><path class="person" d="M${px - 6} ${py + 15}v-4a6 6 0 0112 0v4z" opacity=".8"/></g>`;
       }
-      const fy = north ? y + 14 : y + h - 30;
-      for (let i = 0; i < 3; i++) {
-        const fx = x + 60 + i * 140;
-        s += `<g class="fan ${''}" data-c="fcu${k}"><rect x="${fx}" y="${fy}" width="84" height="16" rx="3" fill="#0d1a1e" stroke="#5f8188" stroke-width="2"/><rect x="${fx + 6}" y="${fy + 5}" width="40" height="6" rx="2" data-fill="coil${k}" fill="#3a4a50"/><g transform="translate(${fx + 66} ${fy + 8})"><g class="blades">${blades(7)}</g></g></g>`;
-      }
-      const ly = north ? y + 52 : y + 36;
-      s += T(x + 14, ly, 'FCU ' + n + '-' + k, 'lbl w') + V(x + 14, ly + 26, 't' + k, 'val big');
-      s += V(x + 14, ly + 46, 'm' + k, 'small') + V(x + 14, ly + 64, 'sp' + k, 'small') + V(x + 14, ly + 82, 'co2' + k, 'small');
-      s += `<circle class="led" cx="${x + w - 20}" cy="${ly - 6}" r="5" data-c="comms${k}"/>`;
+      // The FCU sits in the ceiling void by the window; its controller hangs off the trunk.
+      s += `<g class="fan" data-c="fcu${k}"><rect x="${x + 20}" y="62" width="144" height="26" rx="4" fill="#0d1a1e" stroke="#5f8188" stroke-width="2"/><rect x="${x + 28}" y="70" width="84" height="10" rx="2" data-fill="coil${k}" fill="#3a4a50"/><g transform="translate(${x + 140} 75)"><g class="blades">${blades(9)}</g></g></g>`;
+      s += `<rect x="${x + 20}" y="98" width="78" height="22" rx="3" fill="#101b1f" stroke="#48636a" stroke-width="1.5"/>${T(x + 28, 113, 'MAC ' + z.mac, 'small')}<circle class="led" cx="${x + 86}" cy="109" r="5" data-c="led${k}"/>`;
+      s += `<path d="M${x + 59} 120V${TY}" stroke="#f6b73c" stroke-width="2"/>`;
+      s += `<g data-show="hand${k}"><rect x="${x + 110}" y="98" width="54" height="22" rx="11" fill="#3a2a0a" stroke="#f6b73c"/>${T(x + 137, 113, 'by hand', 'small', 'middle')}</g>`;
+      s += T(x + 14, 166, 'FCU ' + n + '-' + k, 'lbl w') + V(x + 14, 194, 't' + k, 'val big');
+      s += V(x + 14, 214, 'm' + k, 'small') + V(x + 14, 232, 'b' + k, 'small') + V(x + 14, 250, 'v' + k, 'small') + V(x + 14, 268, 'c' + k, 'small');
       s += '</g>';
-      for (let i = 0; i < 4; i++) glass += `<line x1="${x + 14 + i * (w / 4)}" y1="${north ? 40 : 600}" x2="${x + (i + 1) * (w / 4) - 8}" y2="${north ? 40 : 600}" class="glass" data-c="win${k}"/>`;
-      if (!north) {
-        Gt['sun' + k] = () => B.sim.sun(z.orient) * 0.9;
-        for (let i = 0; i < 6; i++) s += `<line class="sunray" x1="${x + 40 + i * 70}" y1="636" x2="${x + 60 + i * 70}" y2="608" data-op="sun${k}"/>`;
-      }
-    }
-    // Walls.
-    s += `<rect class="wall" x="40" y="40" width="920" height="560"/><path class="wall" d="M40 250H960M40 390H960M500 40V250M500 390V600"/>` + glass;
-    // Core.
-    Gt.leakCls = () => (F.leakWet ? 'red' : 'on');
-    Gt.leakT = () => (F.leakWet ? 'LEAK!' : 'dry');
-    Gt.leakFill = () => (F.leakWet ? 'rgba(82,182,255,0.35)' : 'rgba(0,0,0,0)');
-    Gt.wv = () => F.valveOpen * 100;
-    Gt.wvT = () => (F.valveOpen > 0.95 ? 'water ON' : F.valveOpen < 0.05 ? 'water OFF' : 'moving');
-    Gt.fcled = () => { const st = B.net.node('FC-' + n).status; return st === 'ok' ? 'on' : st === 'flaky' ? 'amber' : 'red'; };
-    Gt.fcT = () => B.net.node('FC-' + n).status.toUpperCase();
-    Gt.ltgT = () => F.lightMode;
-    Gt.ltgled = () => (F.lightMode !== 'AUTO' || F.ltg.faults.ovrStuck ? 'amber' : F.zones.some((z) => z.light > 0) ? 'on' : '');
-    Gt.em = () => f1(F.kw) + ' kW';
-    Gt.hmf = () => f0(F.heatKwh) + ' kWh';
-    Gt.fdRot = () => F.damper * 82;
-    Gt.fdT = () => (!F.fireDamper ? 'FIRE CLOSED' : f0(F.damper * 100) + ' % open');
-    Gt.wFlow = () => (F.leakFlow > 0.5 ? 'on' : '');
-    const stairs = (x0) => `<g><rect x="${x0}" y="262" width="94" height="116" fill="#111b1f" stroke="#2b444c"/>${[0, 1, 2, 3, 4, 5, 6].map((i) => `<path d="M${x0 + 4} ${270 + i * 15}H${x0 + 90}" stroke="#22363c"/>`).join('')}${T(x0 + 47, 330, 'Stairs', 'small', 'middle')}</g>`;
-    s += stairs(52);
-    s += `<g data-eq="LEAK-${n}"><rect class="hit" x="154" y="258" width="180" height="124"/><rect x="158" y="262" width="172" height="116" fill="#0f1a1e" stroke="#2b444c"/><rect x="158" y="262" width="172" height="116" data-fill="leakFill" fill="rgba(0,0,0,0)"/>
-      ${T(170, 284, 'WCs', 'lbl w')}<path d="M168 366H320" stroke="#f6b73c" stroke-width="3" stroke-dasharray="6 5"/>${T(170, 356, 'leak cable', 'small')}${led(314, 280, 'leakCls')}${V(220, 284, 'leakT', 'val')}</g>`;
-    s += `<g><rect x="342" y="262" width="128" height="116" fill="#111b1f" stroke="#2b444c"/><rect x="352" y="276" width="50" height="88" fill="#0b1316" stroke="#4e666c"/><rect x="410" y="276" width="50" height="88" fill="#0b1316" stroke="#4e666c"/><path d="M377 276v88M435 276v88" stroke="#4e666c"/>${T(406, 374, 'Lifts', 'small', 'middle')}</g>`;
-    s += `<rect x="480" y="258" width="358" height="124" fill="#0f191c" stroke="#2b444c"/>${T(488, 274, 'RISER CUPBOARD', 'small')}`;
-    s += box(488, 282, 78, 42, 'NET:FC-' + n, 'FC-' + n, led(552, 296, 'fcled') + V(496, 316, 'fcT', 'small'));
-    s += box(574, 282, 78, 42, 'LTG-' + n, 'Lights', led(638, 296, 'ltgled') + V(582, 316, 'ltgT', 'small'));
-    s += meter(684, 303, 'EM-' + n) + V(706, 300, 'em', 'small') + T(706, 316, 'power', 'small');
-    s += meter(684, 356, 'HMF-' + n) + V(706, 353, 'hmf', 'small') + T(706, 369, 'heat', 'small');
-    s += pipe('M512 382V338', 'cw', 'wFlow') + valve(512, 364, 'WV-' + n, 'wv', '', true) + V(532, 358, 'wvT', 'small') + T(532, 374, 'water valve', 'small');
-    s += damper(780, 330, 34, 'FD-' + n, 'fdRot') + V(830, 362, 'fdT', 'small', 'end') + T(830, 376, 'supply damper', 'small', 'end');
-    s += stairs(850);
-    s += T(40, 26, 'NORTH', 'small') + T(960, 26, F.vacant ? 'Vacant — to let' : F.tenant, 'lbl w', 'end');
-    s += `<g transform="translate(500 20)"><path d="M0 -8l6 14h-12z" fill="#8aa4a9"/>${T(0, 18, 'N', 'small', 'middle')}</g>`;
-    s += T(500, 632, 'SOUTH', 'small', 'middle');
+      glass += `<line x1="${x + 12}" y1="${top}" x2="${x + 86}" y2="${top}" class="glass" data-c="win${k}"/><line x1="${x + 98}" y1="${top}" x2="${x + 172}" y2="${top}" class="glass" data-c="vent${k}"/>`;
+    });
+    s += `<rect class="wall" x="${X0}" y="${top}" width="${5 * ZW}" height="${bot - top}"/>`;
+    for (let i = 1; i < 5; i++) s += `<path d="M${X0 + i * ZW} ${top}V${bot}" stroke="#2c444b" stroke-width="1.5" stroke-dasharray="6 6"/>`;
+    s += glass;
+    // The wing's MS/TP trunk, daisy-chained from the floor panel through every controller.
+    const last = zs[4];
+    Gt.termOk = () => !(last.faults.noTerm || last.hand.net === 'noterm');
+    Gt.termNo = () => !!(last.faults.noTerm || last.hand.net === 'noterm');
+    s += `<path class="trunk" d="M8 ${TY}H${X0 + 4 * ZW + 59}"/><path d="M${X0 + 4 * ZW + 59} ${TY}H${X0 + 4 * ZW + 112}" class="trunk"/>`;
+    s += `<g data-eq="${last.id}" data-show="termOk"><path d="M${X0 + 4 * ZW + 112} ${TY}l4 -7l6 14l6 -14l6 14l6 -14l4 7" fill="none" stroke="#f6b73c" stroke-width="2"/>${T(X0 + 4 * ZW + 124, TY - 12, '120 Ω', 'small', 'middle')}</g>`;
+    s += `<g data-eq="${last.id}" data-show="termNo">${T(X0 + 4 * ZW + 112, TY + 4, '✕ no terminator', 'small bad')}</g>`;
+    s += `<g data-eq="FCP-${n}"><rect class="hit" x="0" y="${TY - 30}" width="40" height="60"/>${T(10, TY - 12, 'from', 'small')}${T(10, TY + 22, 'panel', 'small')}</g>`;
+    // Under the wing: the floor panel, the trunk and what it all means.
+    Gt.fc = () => 'Floor controller FC-' + n + ': ' + fcText(B, n);
+    Gt.fcled = () => fcLed(B, n);
+    Gt.trk = () => `${w === 'N' ? 'North' : 'South'} trunk: ${F.trunkUp(w)} of 5 FCUs answering`;
+    Gt.avg = () => f1(zs.reduce((a, z) => a + z.T, 0) / 5) + ' °C average · ' + f0(zs.reduce((a, z) => a + z.people, 0)) + ' people';
+    Gt.fight = () => { const fs = F.fights.filter(([a]) => a.wing === w); return fs.length ? `⚠ ${fs[0][0].z} heating next to ${fs[0][1].z} cooling` : ''; };
+    s += box(40, 466, 300, 124, 'FCP-' + n, 'Floor panel FCP-' + n, led(322, 482, 'fcled') + V(48, 510, 'fc', 'small') + V(48, 530, 'trk', 'small') + T(48, 550, '76,800 baud · BACnet MS/TP', 'small') + T(48, 570, 'Tap to see the panel', 'small'));
+    s += `<g transform="translate(370 466)">${T(0, 16, 'THIS WING', 'small')}${V(0, 40, 'avg', 'lbl w')}${V(0, 62, 'fight', 'small bad')}${T(0, 92, 'Each FCU has its own controller and room sensor.', 'small')}${T(0, 110, 'The five controllers share one twisted pair, wired', 'small')}${T(0, 128, 'in and out of each one, with a terminator at the end.', 'small')}</g>`;
+    s += '<g id="wpk"></g>';
+    const pos = { ['FC-' + n]: [8, TY] };
+    zs.forEach((z, i) => { pos[z.id] = [X0 + i * ZW + 59, TY]; });
     return {
-      key: 'floor', floor: n, title: 'Level ' + n, level: F.vacant ? 'Vacant floor' : F.tenant, w: 1000, h: 640,
-      svg: svgWrap(1000, 640, s), G: Gt,
-      equips: () => [...F.zones.map((z) => z.id), 'LTG-' + n, 'LEAK-' + n, 'WV-' + n, 'FD-' + n, 'EM-' + n, 'HMF-' + n, 'NET:FC-' + n],
+      key: 'wing', floor: n, title: `Level ${n} ${w === 'N' ? 'north' : 'south'} wing`, level: F.vacant ? 'Vacant floor' : F.tenant, w: 1000, h: 610,
+      svg: svgWrap(1000, 610, s), G: Gt, netPos: pos, trunk: zs.map((z) => z.id),
+      equips: () => zs.map((z) => z.id),
       trends: [
-        F.zones.map((z) => ({ key: z.id + '.T', label: z.z })),
-        F.zones.map((z) => ({ key: z.id + '.hv', label: z.z + ' heat' })),
-        F.zones.map((z) => ({ key: z.id + '.co2', label: z.z })),
-        [{ key: `L${n}.kw` }],
+        zs.map((z) => ({ key: z.id + '.T', label: z.z })),
+        zs.map((z) => ({ key: z.id + '.hv', label: z.z + ' heat' })),
+        zs.map((z) => ({ key: z.id + '.cv', label: z.z + ' cool' })),
+        zs.map((z) => ({ key: z.id + '.co2', label: z.z })),
       ],
       side: () => kv([
         ['Tenant', F.vacant ? 'Vacant' : F.tenant],
-        ['Occupied mode', F.occupiedNow() ? (F.optStart && !B.inSched('fcu') ? 'Yes (optimum start)' : 'Yes') : 'No'],
-        ['People', f0(F.zones.reduce((s, z) => s + z.people, 0))],
-        ['Average temperature', f1(F.avgT()) + ' °C'],
+        ['Occupied mode', F.occupiedNow() ? (F.optStart && !B.inSchedFloor(F) ? 'Yes (optimum start)' : 'Yes') : 'No'],
+        ['Average temperature', f1(zs.reduce((a, z) => a + z.T, 0) / 5) + ' °C'],
+        ['People', f0(zs.reduce((a, z) => a + z.people, 0))],
+        ['FCUs answering', F.trunkUp(w) + ' of 5', F.trunkUp(w) < 5 ? 'bad' : 'good'],
+        ['In standby', zs.filter((z) => z.state === 'Standby').length + ' of 5'],
+      ]) + `<p class="note">Tap an FCU to see its points, or to work on it by hand: switch off its isolator, crank a valve, unplug its sensor or its trunk cable. The trunk runs from the floor panel in the core through each controller in turn.</p>`,
+    };
+  }
+
+  /* ---------- Floor core: the floor control panel, its I/O and the riser ---------- */
+  function coreView(B, ui, c) {
+    const n = c.floor, F = B.floor(n);
+    const Gt = {};
+    const st = (s) => (s === 'ok' ? 'on' : s === 'flaky' ? 'amber' : 'red');
+    let s = T(40, 24, `LEVEL ${n} CORE · RISER CUPBOARD`, 'small') + T(960, 24, F.vacant ? 'Vacant — to let' : F.tenant, 'lbl w', 'end');
+    // Floor control panel.
+    s += `<rect x="40" y="40" width="540" height="372" rx="6" fill="#141d20" stroke="#4e666c" stroke-width="2"/><path d="M52 160H568M52 400H568" stroke="#26353a" stroke-width="6"/>`;
+    s += T(56, 64, 'FLOOR CONTROL PANEL FCP-' + n, 'lbl w');
+    Gt.psu = () => (F.fcp.faults.fcDead || F.fcp.iso ? '0.0 V' : '24.3 V AC');
+    Gt.psuled = () => (F.fcp.faults.fcDead || F.fcp.iso ? 'red' : 'on');
+    s += box(56, 78, 118, 72, 'FCP-' + n, '24 V PSU', led(160, 92, 'psuled') + V(64, 136, 'psu', 'small'));
+    Gt.fcled = () => fcLed(B, n);
+    Gt.fcst = () => fcText(B, n) + ' · MAC ' + n;
+    s += box(186, 78, 170, 72, 'NET:FC-' + n, 'FC-' + n + ' controller', led(342, 92, 'fcled') + V(194, 118, 'fcst', 'small') + T(194, 138, 'router to both trunks', 'small'));
+    for (const [w, y] of [['N', 78], ['S', 170]]) {
+      const zs = F.wing(w);
+      Gt['tk' + w] = () => `${F.trunkUp(w)} of 5 answering`;
+      let leds = '';
+      zs.forEach((z, i) => {
+        Gt['tl' + z.z] = () => st(B.net.node(z.id).lstatus);
+        leds += `<g data-eq="${z.id}"><rect class="hit" x="${380 + i * 36}" y="${y + 36}" width="32" height="34"/><circle class="led" cx="${396 + i * 36}" cy="${y + 46}" r="7" data-c="tl${z.z}"/>${T(396 + i * 36, y + 66, z.z, 'small', 'middle')}</g>`;
+      });
+      s += `<rect class="box" x="370" y="${y}" width="196" height="80" rx="4"/>${T(378, y + 19, `Trunk ${w}`, 'lbl w')}${V(560, y + 19, 'tk' + w, 'small', 'end')}${leds}`;
+    }
+    // I/O module rows.
+    const rows = [
+      ['DI1', 'Leak detection', 'LEAK-' + n, () => (F.leakWet ? 'WET' : 'dry')],
+      ['DO1', 'Water valve close', 'WV-' + n, () => (F.valveCmdClosed ? 'CLOSE' : 'off')],
+      ['DI2', 'Water valve open switch', 'WV-' + n, () => (F.valveOpen > 0.95 ? 'made' : 'open')],
+      ['AO1', 'Supply damper', 'FD-' + n, () => f0(F.damper * 100) + ' %'],
+      ['DI3', 'Fire damper open', 'FD-' + n, () => (F.fireDamper ? 'made' : 'OPEN')],
+      ['Modbus', 'Electricity meter', 'EM-' + n, () => f1(F.kw) + ' kW'],
+      ['M-Bus', 'Tenant heat meter', 'HMF-' + n, () => f0(F.heatKwh) + ' kWh'],
+      ['BACnet', 'Lighting gateway', 'LTG-' + n, () => F.lightMode],
+    ];
+    s += `<rect x="56" y="170" width="300" height="230" rx="4" fill="#0e171a" stroke="#38505a"/>${T(64, 188, 'I/O MODULE', 'small')}`;
+    rows.forEach(([io, name, eq, get], i) => {
+      const y = 212 + i * 24;
+      Gt['io' + i] = get;
+      s += `<g data-eq="${eq}"><rect class="hit" x="60" y="${y - 16}" width="292" height="22"/>${T(66, y, io, 'small')}${T(124, y, name, 'small')}${V(346, y, 'io' + i, 'small', 'end')}</g>`;
+    });
+    // Optimum start for this floor.
+    Gt.osA = () => (!B.sched.opt ? 'Off' : F.optStart ? (F.optMode === 'cool' ? 'Pre-cooling now' : 'Warming up now') : F.optNeed > 0.05 ? `Needs ${OS.dur(F.optNeed * 3600)} before opening` : 'Not needed today');
+    Gt.osB = () => `Learned rate: warm ${f1(F.rateH)} K/h · cool ${f1(F.rateC)} K/h`;
+    Gt.osC = () => {
+      const L = F.optLog;
+      if (!L) return 'No start logged yet';
+      return `Last start ${OS.hhmm(L.start)} → ${L.reach ? 'reached setpoint ' + OS.hhmm(L.reach) : 'still short at opening'}`;
+    };
+    s += `<rect class="box" x="370" y="262" width="196" height="138" rx="4"/>${T(378, 282, 'OPTIMUM START', 'lbl w')}${V(378, 306, 'osA', 'small')}${V(378, 328, 'osB', 'small')}${V(378, 350, 'osC', 'small')}${T(378, 384, 'Starts later on mild days.', 'small')}`;
+    // Riser cupboard.
+    s += `<rect x="600" y="40" width="360" height="372" fill="#0f191c" stroke="#2b444c"/>${T(612, 62, 'RISER', 'small')}`;
+    Gt.wv = () => F.valveOpen * 100;
+    Gt.wvT = () => (F.valveOpen > 0.95 ? 'water ON' : F.valveOpen < 0.05 ? 'water OFF' : 'moving');
+    Gt.wFlow = () => (F.leakFlow > 0.5 || F.valveOpen > 0.5 ? 'on' : '');
+    s += pipe('M640 400V60', 'cw', 'wFlow') + valve(640, 240, 'WV-' + n, 'wv', '', true) + V(660, 236, 'wvT', 'small') + T(660, 252, 'water valve', 'small');
+    Gt.fdRot = () => F.damper * 82;
+    Gt.fdT = () => (!F.fireDamper ? 'FIRE CLOSED' : f0(F.damper * 100) + ' % open');
+    Gt.air = () => (F.damper > 0.15 && B.ahu.Q > 0.3 ? 'on' : '');
+    s += `<rect class="duct" x="730" y="60" width="60" height="340"/><path class="air" d="M760 70V392" data-c="air"/>` + damper(760, 230, 50, 'FD-' + n, 'fdRot') + V(800, 226, 'fdT', 'small') + T(800, 242, 'supply damper', 'small') + T(736, 82, 'from AHU', 'small');
+    Gt.em = () => f1(F.kw) + ' kW';
+    Gt.hmf = () => f0(F.heatKwh) + ' kWh';
+    s += meter(824, 300, 'EM-' + n) + V(846, 297, 'em', 'small') + T(846, 313, 'power', 'small');
+    s += meter(824, 360, 'HMF-' + n) + V(846, 357, 'hmf', 'small') + T(846, 373, 'heat', 'small');
+    Gt.ltgT = () => F.lightMode;
+    Gt.ltgled = () => (F.lightMode !== 'AUTO' || F.ltg.faults.ovrStuck ? 'amber' : F.zones.some((z) => z.light > 0) ? 'on' : '');
+    s += box(820, 84, 124, 50, 'LTG-' + n, 'Lighting', led(930, 98, 'ltgled') + V(828, 126, 'ltgT', 'small'));
+    s += pipe('M908 400V170', 'lf') + pipe('M920 400V170', 'lr') + pipe('M932 400V170', 'cf') + pipe('M944 400V170', 'cr') + T(948, 162, 'LTHW · CHW', 'small', 'end');
+    // WCs, lifts and stairs.
+    Gt.leakCls = () => (F.leakWet ? 'red' : 'on');
+    Gt.leakT = () => (F.leakWet ? 'LEAK!' : 'dry');
+    Gt.leakFill = () => (F.leakWet ? 'rgba(82,182,255,0.35)' : 'rgba(0,0,0,0)');
+    s += `<g data-eq="LEAK-${n}"><rect class="hit" x="36" y="426" width="308" height="178"/><rect x="40" y="430" width="300" height="170" fill="#0f1a1e" stroke="#2b444c"/><rect x="40" y="430" width="300" height="170" data-fill="leakFill" fill="rgba(0,0,0,0)"/>
+      ${T(54, 456, 'WCs', 'lbl w')}<path d="M52 586H328" stroke="#f6b73c" stroke-width="3" stroke-dasharray="6 5"/>${T(54, 576, 'leak sensing cable', 'small')}${led(320, 452, 'leakCls')}${V(110, 456, 'leakT', 'val')}</g>`;
+    s += `<g><rect x="360" y="430" width="220" height="170" fill="#111b1f" stroke="#2b444c"/><rect x="376" y="450" width="84" height="130" fill="#0b1316" stroke="#4e666c"/><rect x="478" y="450" width="84" height="130" fill="#0b1316" stroke="#4e666c"/><path d="M418 450v130M520 450v130" stroke="#4e666c"/>${T(470, 596, 'Lifts', 'small', 'middle')}</g>`;
+    s += `<g><rect x="600" y="430" width="360" height="170" fill="#111b1f" stroke="#2b444c"/>${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `<path d="M612 ${446 + i * 19}H948" stroke="#22363c"/>`).join('')}${T(780, 528, 'Stairs', 'small', 'middle')}</g>`;
+    return {
+      key: 'core', floor: n, title: `Level ${n} core`, level: 'Floor panel · riser · WCs', w: 1000, h: 610,
+      svg: svgWrap(1000, 610, s), G: Gt,
+      equips: () => ['FCP-' + n, 'NET:FC-' + n, 'LTG-' + n, 'LEAK-' + n, 'WV-' + n, 'FD-' + n, 'EM-' + n, 'HMF-' + n],
+      trends: [[{ key: `L${n}.kw` }], F.zones.map((z) => ({ key: z.id + '.T', label: z.z }))],
+      side: () => kv([
+        ['Tenant', F.vacant ? 'Vacant' : F.tenant],
+        ['Occupied hours', (() => { const t = B.floorTimes(F); return t ? OS.pad2(Math.floor(t.on)) + ':' + OS.pad2(Math.round((t.on % 1) * 60)) + '–' + OS.pad2(Math.floor(t.off)) + ':' + OS.pad2(Math.round((t.off % 1) * 60)) + (F.sched ? ' (tenant hours)' : '') : 'Shut today'; })()],
+        ['Floor controller', fcText(B, n), fcLed(B, n) === 'on' ? 'good' : 'bad'],
+        ['Head end sees it', B.net.node('FC-' + n).status.toUpperCase(), B.net.node('FC-' + n).status === 'ok' ? 'good' : 'bad'],
+        ['FCUs answering', F.trunkUp('N') + F.trunkUp('S') + ' of 10', F.trunkUp('N') + F.trunkUp('S') < 10 ? 'bad' : 'good'],
         ['Floor power', f1(F.kw) + ' kW'],
-        ['Lighting', F.lightMode, F.lightMode !== 'AUTO' ? 'warnc' : ''],
-        ['Floor controller', B.net.node('FC-' + n).status.toUpperCase(), B.net.node('FC-' + n).status === 'ok' ? 'good' : 'bad'],
         ['Leak detection', F.leakWet ? 'WET' : 'Dry', F.leakWet ? 'bad' : ''],
         ['Supply damper', F.fireDamper ? f0(F.damper * 100) + ' %' : 'FIRE CLOSED', F.fireDamper ? '' : 'bad'],
-      ]) + `<p class="note">Each zone has an FCU controller on the floor network. Tap a zone to see its points, open a window or turn the tenant's setpoint knob. The riser cupboard holds the floor controller, meters, water valve and supply damper.</p>`,
+      ]) + `<p class="note">The floor panel is the floor's brain: the floor controller routes to both FCU trunks and wires up the leak cable, water valve, supply damper and meters. Try pouring water on the leak cable, or switching off the panel's 24 V, and watch what happens.</p>`,
     };
   }
 
@@ -575,13 +678,15 @@
         return `<tr><td>${txt}</td><td class="${cls}">${label}</td><td class="legend-note">${note}</td></tr>`;
       };
       const st = (done, grace = 60) => (done ? 'ok' : since < grace ? 'wip' : 'no');
-      const offline = B.floors.filter((f) => !B.net.commsOK(f.node)).map((f) => 'L' + f.n);
+      // FCUs the fire stop cannot reach: their floor controller is cut off, or they cannot hear it.
+      const lost = B.zones.filter((z) => !(z.f.peer && B.net.localOK(z.id) && B.net.osPowered('OS-04')));
+      const offline = [...new Set(lost.map((z) => 'L' + z.f.n))];
       const fcuOff = B.zones.every((z) => z.fanAct === 0);
       const liftsHome = B.lifts.cars.every((c) => c.fault || c.state === 'NO POWER' || (c.state === 'FIRE RECALL' && Math.abs(c.pos - 3) < 0.05));
       return `<table class="ce"><tbody>
         ${row('AHU-01 stops and its dampers close', st(B.ahu.sf < 1 && B.ahu.dmp < 0.05, 45), 'hard-wired relay')}
         ${row('Floor fire dampers close', st(B.floors.every((f) => !f.fireDamper || f.damper < 0.15), 40), 'fire panel')}
-        ${row('FCU fans stop', st(fcuOff, 20), offline.length ? 'BMS broadcast — cannot reach ' + offline.join(', ') : 'BMS broadcast')}
+        ${row('FCU fans stop', st(fcuOff, 20), offline.length ? `BMS broadcast — cannot reach ${lost.length} FCUs on ${offline.join(', ')}` : 'BMS broadcast')}
         ${row('Lifts return to ground', st(liftsHome, 60), 'lift controllers')}
         ${row('Plant room gas valve closes', Fi.zone === 'B3' ? st(!Fi.gasOK, 5) : 'na', 'plant room fires only')}
         ${row('Everyone leaves the building', B.evac > 0.97 ? 'ok' : 'wip', f0(B.evac * 100) + ' % out')}
@@ -605,7 +710,7 @@
         ['Panel', Fi.active ? 'FIRE — zone ' + Fi.zone : 'Normal', Fi.active ? 'bad' : 'good'],
         ['Sounders', Fi.active ? (Fi.silenced ? 'Silenced' : 'SOUNDING') : 'Off'],
         ['Evacuation', B.evac > 0.05 ? f0(B.evac * 100) + ' % out' : 'Building normal'],
-        ['Gas valve', Fi.gasOK ? 'Open' : 'CLOSED', Fi.gasOK ? '' : 'bad'],
+        ['Gas valve', B.gasOK ? 'Open' : 'CLOSED', B.gasOK ? '' : 'bad'],
       ]) + `<p class="note">After a reset, check that everything really came back: AHU, floor dampers and the gas valve if the fire was in the plant room.</p>`,
     };
   }
@@ -613,38 +718,94 @@
   /* ---------- Head end (HTML) ---------- */
   function head(B, ui) {
     const tab = ui.headTab || 'alarms';
+    const hm = (h) => OS.pad2(Math.floor(h)) + ':' + OS.pad2(Math.round((h % 1) * 60));
+    const sw = (on, a, label) => `<button class="switch ${on ? 'on' : ''}" data-act="${a}" aria-label="${label}" aria-pressed="${on ? 'true' : 'false'}"></button>`;
+    const step = (a, val, label) => `<span class="stepper"><button data-act="${a}:-0.5" aria-label="Lower ${label}">−</button><b>${val}</b><button data-act="${a}:0.5" aria-label="Raise ${label}">+</button></span>`;
     const alarmsHtml = () => {
       const list = B.sim.alarms.list.slice(0, 80);
       if (!list.length) return '<p class="note">No alarms. The building is healthy.</p>';
       return `<ul class="alist">${list.map((a) => `<li class="${a.active ? '' : 'cleared'} ${a.ack ? '' : 'unack'}"><span class="tm">${OS.hhmm(a.t)}</span><i class="pr pr${a.pri}"></i><span class="tx">${a.text}${a.active ? '' : ' · cleared ' + OS.hhmm(a.tClear)}</span>${a.loc ? `<button class="go" data-act="go:${a.loc}">Go</button>` : '<span></span>'}</li>`).join('')}</ul>`;
     };
     const energyHtml = () => {
+      const st = B.sim.stats, E = B.effStats, A = B.ahu;
+      const cost = st.kwh * 0.25 + st.gasKwh * 0.07, co2 = st.kwh * 0.207 + st.gasKwh * 0.183;
       const max = Math.max(10, ...B.floors.map((f) => f.kw));
+      const watch = B.energyWatch();
       return `<div class="grid2">
-        <div class="tile"><small>Incomer</small><b>${f0(B.lv.kw)} kW</b><span>${f0(B.lv.today)} kWh today</span></div>
-        <div class="tile"><small>Gas (boilers)</small><b>${f0(B.gasKw)} kW</b><span>${f0(B.sim.stats.gasKwh)} kWh since start</span></div>
+        <div class="tile"><small>Electricity now</small><b>${f0(B.lv.kw)} kW</b><span>${f0(st.kwh)} kWh since you arrived</span></div>
+        <div class="tile"><small>Gas now</small><b>${f0(B.gasKw)} kW</b><span>${f0(st.gasKwh)} kWh since you arrived</span></div>
+        <div class="tile"><small>Cost since you arrived</small><b>£${f0(cost)}</b><span>${f0(co2)} kg CO₂ · 25p/kWh elec, 7p/kWh gas</span></div>
         <div class="tile"><small>Heat meter</small><b>${f0(B.lthw.hm.kw)} kW</b><span>${f0(B.lthw.hm.today)} kWh today</span></div>
         <div class="tile"><small>Cooling meter</small><b>${f0(B.chw.hm.kw)} kW</b><span>${f0(B.chw.hm.today)} kWh today</span></div>
-        <div class="tile"><small>Water</small><b>${f1(B.water.flow)} L/min</b><span>${f1(B.water.today / 1000)} m³ today</span></div>
-        <div class="tile"><small>Mechanical plant</small><b>${f0(B.mechKw)} kW</b><span>pumps, fans, chillers, lifts</span></div>
-      </div><h3 class="sec">Floor sub-meters</h3><div class="bars">${B.floors.slice().reverse().map((f) => `<div class="bar"><span>Level ${f.n}</span><i style="width:${(100 * f.kw) / max}%"></i><em>${f1(f.kw)} kW</em></div>`).join('')}</div>`;
+        <div class="tile"><small>Water</small><b>${f1(B.water.bmsFlow)} L/min</b><span>${f1(B.water.bmsToday / 1000)} m³ today</span></div>
+      </div>
+      <h3 class="sec">Energy watch</h3>
+      ${watch.length ? `<ul class="alist watch">${watch.map((x) => `<li><span class="tm">${x.pri === 1 ? 'LOOK' : 'NOTE'}</span><i class="pr pr${x.pri}"></i><span class="tx">${x.text}</span>${x.loc ? `<button class="go" data-act="go:${x.loc}">Go</button>` : '<span></span>'}</li>`).join('')}</ul>` : '<p class="note">Nothing to question right now. The strategies are doing their jobs.</p>'}
+      <h3 class="sec">What the strategies saved since you arrived</h3>
+      <div class="bars sav">
+        <div class="bar"><span>Heat recovery</span><i style="width:${Math.min(100, E.hrKwh / 15)}%"></i><em>${f0(E.hrKwh)} kWh</em></div>
+        <div class="bar"><span>Night cooling</span><i style="width:${Math.min(100, E.purgeKwh / 5)}%"></i><em>${f0(E.purgeKwh)} kWh</em></div>
+        <div class="bar"><span>CO₂ fresh air</span><i style="width:${Math.min(100, E.dcvKwh * 2)}%"></i><em>${f0(E.dcvKwh)} kWh</em></div>
+        <div class="bar warnbar"><span>FCUs fighting</span><i style="width:${Math.min(100, E.fightKwh * 4)}%"></i><em>${f1(E.fightKwh)} kWh lost</em></div>
+      </div>
+      <p class="legend-note">Heat recovery: heat the wheel gave the fresh air for free (now ${f0(Math.max(0, A.Qhr))} kW). Night cooling: heat flushed out of the offices with night air. CO₂ fresh air: fan energy saved against running the AHU at full air all day.</p>
+      <h3 class="sec">Floor sub-meters</h3><div class="bars">${B.floors.slice().reverse().map((f) => !B.net.commsOK(f.node) ? `<div class="bar"><span>Level ${f.n}</span><i style="width:0"></i><em class="bad">no comms</em></div>` : `<div class="bar"><span>Level ${f.n}</span><i style="width:${(100 * f.emSeen.kw) / max}%"></i><em${f.em.hand.net ? ' class="bad"' : ''}>${f1(f.emSeen.kw)} kW${f.em.hand.net ? ' (frozen)' : ''}</em></div>`).join('')}</div>`;
+    };
+    const effHtml = () => {
+      const E = B.eff, P = B.purge, A = B.ahu;
+      const why = (k, ok, label) => `<span class="cond ${ok ? 'ok' : ''}">${ok ? '✓' : '✗'} ${label}</span>`;
+      const c = P.cond || {};
+      const row = (title, note, ctl) => `<div class="row"><span><b>${title}</b><br><span class="legend-note">${note}</span></span>${ctl}</div>`;
+      return `<p class="note">Most of the money in a building goes on heating, cooling and fans. These strategies cut it without making anyone uncomfortable. Switch one off, speed up time and watch what it costs.</p><div class="sched">
+        ${row('Optimum start', 'Works out how long each floor needs to warm up (or cool down) and starts it just early enough. It learns each floor’s rate every morning.', sw(B.sched.opt, 'opt', 'Optimum start'))}
+        <div class="opttable">${B.floors.filter((f) => !f.vacant).map((f) => `<div><b>L${f.n}</b><span>${f.optStart ? (f.optMode === 'cool' ? 'pre-cooling' : 'warming up') : f.optNeed > 0.05 ? 'needs ' + OS.dur(f.optNeed * 3600) : '—'}</span><span>${f1(f.rateH)} K/h</span></div>`).join('')}</div>
+        ${row('Optimum stop', 'In the last half hour, lets a comfortable floor drift to closing time instead of heating or cooling it.', sw(E.optStop, 'eff:optStop', 'Optimum stop'))}
+        ${row('Standby when empty', 'A zone nobody has been in for 20 minutes widens its band to ±2 K, and its fan stops in the deadband.', sw(E.standby, 'eff:standby', 'Standby when empty'))}
+        ${row('Night setback (heating)', 'Overnight and at weekends, heat only if the offices fall below this.', step('setb', f1(E.setback) + ' °C', 'setback'))}
+        ${row('Night setup (cooling)', 'Overnight, cool only if the offices rise above this.', step('setu', f1(E.setup) + ' °C', 'setup'))}
+        ${row('Heat recovery wheel', `Takes heat from the air leaving the building and gives it to the fresh air coming in. Now: ${f0(A.wheel)} %, ${f0(A.Qhr)} kW.`, sw(E.heatRecovery, 'eff:heatRecovery', 'Heat recovery'))}
+        ${row('CO₂-controlled fresh air', `Floor dampers open as CO₂ rises, and the AHU static pressure setpoint is trimmed down to match. Now: ${f0(A.dspSpNow)} Pa.`, sw(E.dcv, 'eff:dcv', 'CO₂ control'))}
+        ${row('Supply air reset', `Cooler supply air when most FCUs are cooling, warmer when most are heating. Now: ${f1(A.satSpNow)} °C.`, sw(E.satReset, 'eff:satReset', 'Supply air reset'))}
+        ${row('Night cooling', `After a hot day, flush the building with cool night air (AHU plus motorised vents) so tomorrow starts cooler. ${P.active ? '<b class="ok">Running now.</b>' : ''}`, sw(E.purge, 'eff:purge', 'Night cooling'))}
+        <div class="conds">${why('enabled', c.enabled, 'switched on')}${why('night', c.night, 'between 22:00 and opening')}${why('hotDay', c.hotDay, 'hot day (over 23 °C)')}${why('warm', c.warm, 'offices warm')}${why('cooler', c.cooler, 'outside 3 K cooler')}${why('notCold', c.notCold, 'outside above 12 °C')}${why('empty', c.empty, 'building empty')}</div>
+      </div>`;
     };
     const schedHtml = () => {
-      const st = (k, l) => `<div class="row"><span><b>${l}</b><br><span class="legend-note">Weekdays</span></span>
+      const days = (k) => `<span class="days">${OS.DAYS.map((d, i) => `<button class="${B.sched[k].days[i] ? 'on' : ''}" data-act="day:${k}:${i}" aria-label="${OS.DAYS_LONG[i]}">${d[0]}</button>`).join('')}</span>`;
+      const st = (k, l) => `<div class="row sch"><span><b>${l}</b><br>${days(k)}</span>
         <span class="stepper"><button data-act="sch:${k}:on:-0.5" aria-label="Earlier start">−</button><b>${hm(B.sched[k].on)}</b><button data-act="sch:${k}:on:0.5" aria-label="Later start">+</button></span>
         <span class="stepper"><button data-act="sch:${k}:off:-0.5" aria-label="Earlier stop">−</button><b>${hm(B.sched[k].off)}</b><button data-act="sch:${k}:off:0.5" aria-label="Later stop">+</button></span></div>`;
-      return `<div class="sched">${st('ahu', 'AHU-01 time schedule')}${st('fcu', 'FCU occupied time')}${st('lights', 'Lighting time schedule')}
-        <div class="row"><span><b>Optimum start</b><br><span class="legend-note">Starts cold floors early so they are warm at opening</span></span><span></span><button class="switch ${B.sched.opt ? 'on' : ''}" data-act="opt" aria-label="Optimum start"></button></div>
-        <div class="row"><span><b>FCU setpoint</b><br><span class="legend-note">Whole building</span></span><span></span><span class="stepper"><button data-act="fsp:-0.5" aria-label="Lower">−</button><b>${f1(B.fcuSp)} °C</b><button data-act="fsp:0.5" aria-label="Higher">+</button></span></div>
-        <div class="row"><span><b>Leak auto-isolate</b><br><span class="legend-note">Close a floor's water valve on a leak alarm</span></span><span></span><button class="switch ${B.autoIsolate ? 'on' : ''}" data-act="iso" aria-label="Leak auto-isolate"></button></div></div>`;
+      const d0 = B.today - B.sim.day; // this week's Monday
+      const hol = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => {
+        const d = d0 + i, wd = OS.DAYS[((d % 7) + 7) % 7];
+        return `<button class="${B.isHoliday(d) ? 'on' : ''} ${d === B.today ? 'today' : ''}" data-act="hol:${d}">${i >= 7 ? 'next ' : ''}${wd}</button>`;
+      }).join('');
+      const floors = B.floors.filter((f) => !f.vacant).map((f) => {
+        const t = f.sched || B.sched.fcu;
+        return `<div class="row fl"><span><b>Level ${f.n}</b> <span class="legend-note">${f.tenant}${f.sched ? ' · own hours' : ''}</span></span>
+          <span class="stepper sm"><button data-act="fsch:${f.n}:on:-0.5" aria-label="Earlier start">−</button><b>${hm(t.on)}</b><button data-act="fsch:${f.n}:on:0.5" aria-label="Later start">+</button></span>
+          <span class="stepper sm"><button data-act="fsch:${f.n}:off:-0.5" aria-label="Earlier stop">−</button><b>${hm(t.off)}</b><button data-act="fsch:${f.n}:off:0.5" aria-label="Later stop">+</button></span>
+          ${f.sched ? `<button class="btn small" data-act="fsch:${f.n}:reset">Use building hours</button>` : ''}</div>`;
+      }).join('');
+      return `<div class="sched">${st('ahu', 'AHU-01 time schedule')}${st('fcu', 'FCU occupied time (building)')}${st('lights', 'Lighting time schedule')}
+        <h3 class="sec">Holidays</h3><p class="legend-note">A holiday keeps the whole building in setback all day, whatever the schedules say.</p><div class="days hol">${hol}</div>
+        <h3 class="sec">Tenant hours</h3><p class="legend-note">Each floor follows the building FCU time unless the tenant has their own hours.</p>${floors}
+        <h3 class="sec">Other settings</h3>
+        <div class="row"><span><b>FCU setpoint</b><br><span class="legend-note">Whole building</span></span><span></span>${step('fsp', f1(B.fcuSp) + ' °C', 'setpoint')}</div>
+        <div class="row"><span><b>Leak auto-isolate</b><br><span class="legend-note">Close a floor's water valve on a leak alarm</span></span><span></span>${sw(B.autoIsolate, 'iso', 'Leak auto-isolate')}</div></div>`;
     };
     const ovrHtml = () => {
-      const list = B.overrides();
-      if (!list.length) return '<p class="note">Nothing is in override. Every point is under automatic control.</p>';
+      const list = B.overrides(), hand = B.handList();
       const fmt = (v) => (v === true ? 'ON' : v === false ? 'OFF' : typeof v === 'number' ? f1(v) : String(v));
-      return `<p class="note">Points forced from the head end. They stay like this until someone releases them.</p><ul class="alist">${list.map((o) => `<li><span class="tm">${o.tag}</span><i class="pr pr2"></i><span class="tx">${o.name} — held at <b>${fmt(o.v)}</b></span><button class="go" data-act="rel:${o.id}|${o.tag}">Release</button></li>`).join('')}</ul>`;
+      let h = list.length
+        ? `<p class="note">Points forced from the head end. They stay like this until someone releases them.</p><ul class="alist">${list.map((o) => `<li><span class="tm">${o.tag}</span><i class="pr pr2"></i><span class="tx">${o.name} — held at <b>${fmt(o.v)}</b></span><button class="go" data-act="rel:${o.id}|${o.tag}">Release</button></li>`).join('')}</ul>`
+        : '<p class="note">Nothing is in override at the BMS.</p>';
+      h += `<h3 class="sec">Changed by hand on site (${hand.length})</h3>`;
+      h += hand.length
+        ? `<p class="legend-note">The BMS cannot see most of these. It only sees what they cause.</p><ul class="alist">${hand.map((o) => `<li><span class="tm">HAND</span><i class="pr pr3"></i><span class="tx">${o.name}: ${o.note}</span><button class="go" data-act="hand:${o.id}|${o.key}">Put back</button></li>`).join('')}</ul><div class="acts"><button class="btn small" data-act="handall">Put everything back</button></div>`
+        : '<p class="legend-note">Nothing. Open any piece of kit and use its Hands-on controls to shut a valve, switch off an isolator or unplug a sensor.</p>';
+      return h;
     };
-    const hm = (h) => OS.pad2(Math.floor(h)) + ':' + OS.pad2(Math.round((h % 1) * 60));
     const netSvg = () => {
       // HEAD → switch → outstations; router → floor controllers daisy-chained up the riser.
       const pos = { HEAD: [80, 430], 'SW-01': [200, 430], 'OS-01': [330, 560], 'OS-02': [330, 500], 'OS-03': [330, 60], 'OS-04': [330, 370], 'RTR-01': [430, 470] };
@@ -653,34 +814,42 @@
       const line = (a, b, cls) => { const [x1, y1] = pos[a], [x2, y2] = pos[b]; s += `<path class="${cls}" d="M${x1} ${y1}H${(x1 + x2) / 2}V${y2}H${x2}" fill="none"/>`; };
       line('HEAD', 'SW-01', 'nl'); ['OS-01', 'OS-02', 'OS-03', 'OS-04', 'RTR-01'].forEach((id) => line('SW-01', id, 'nl'));
       s += `<path class="nt" d="M430 470H560V${pos['FC-8'][1]}" fill="none"/>`;
-      for (const nd of B.net.nodes) {
+      const col = (st) => (st === 'ok' ? '#48e3c9' : st === 'flaky' ? '#f6b73c' : '#ff5a50');
+      for (const nd of B.net.backbone) {
         const [x, y] = pos[nd.id];
-        const col = nd.status === 'ok' ? '#48e3c9' : nd.status === 'flaky' ? '#f6b73c' : '#ff5a50';
-        s += `<g data-eq="NET:${nd.id}" style="cursor:pointer"><rect x="${x - 34}" y="${y - 16}" width="${nd.kind === 'fc' ? 170 : 108}" height="32" rx="6" fill="#0b1417" stroke="${col}" stroke-width="2"/><text x="${x - 26}" y="${y + 5}" fill="#fff" font-size="14" font-weight="600">${nd.id}</text>${nd.kind === 'fc' ? `<text x="${x + 40}" y="${y + 5}" fill="#8aa4a9" font-size="13">${OS.f0(nd.ema * 100)} % err</text>` : ''}</g>`;
+        s += `<g data-eq="NET:${nd.id}" style="cursor:pointer"><rect x="${x - 34}" y="${y - 16}" width="${nd.kind === 'fc' ? 190 : 108}" height="32" rx="6" fill="#0b1417" stroke="${col(nd.status)}" stroke-width="2"/><text x="${x - 26}" y="${y + 5}" fill="#fff" font-size="14" font-weight="600">${nd.id}</text></g>`;
+        if (nd.kind === 'fc') {
+          const F = B.floor(nd.floor);
+          F.zones.forEach((z, i) => { s += `<circle data-eq="${z.id}" cx="${x + 30 + i * 12 + (i > 4 ? 8 : 0)}" cy="${y}" r="4.5" fill="${col(B.net.node(z.id).status)}" style="cursor:pointer"/>`; });
+        }
       }
       s += `<g id="pkts"></g>`;
-      return `<svg class="netsvg sv" viewBox="0 0 760 600">${s}<style>.nl{stroke:rgba(72,227,201,.5);stroke-width:2}.nt{stroke:rgba(246,183,60,.7);stroke-width:2;stroke-dasharray:6 4}</style>${T(560, 470, '', '')}<text x="600" y="476" class="small">MS/TP trunk up the riser</text><text x="20" y="30" class="small">IP network</text></svg>`;
+      return `<svg class="netsvg sv" viewBox="0 0 760 600">${s}<style>.nl{stroke:rgba(72,227,201,.5);stroke-width:2}.nt{stroke:rgba(246,183,60,.7);stroke-width:2;stroke-dasharray:6 4}</style><text x="600" y="476" class="small">MS/TP trunk up the riser</text><text x="20" y="30" class="small">IP network</text><text x="590" y="${pos['FC-8'][1] - 26}" class="small">FCUs: north · south</text></svg>`;
     };
     const body = () => {
       if (tab === 'alarms') return `<div class="acts">${act('ackall', 'Acknowledge all')}</div><div id="he-live">${alarmsHtml()}</div>`;
-      if (tab === 'net') return `<p class="note">The head end polls every device in turn. Tap a device to ping it, trace the route to it, or inspect it.</p>${netSvg()}`;
+      if (tab === 'net') return `<p class="note">The head end polls every device in turn. Each floor controller is also a router to its two FCU trunks: the dots next to it are its ten FCUs. Tap a device to ping it, trace the route to it, or inspect it.</p>${netSvg()}`;
       if (tab === 'energy') return `<div id="he-live">${energyHtml()}</div>`;
+      if (tab === 'eff') return effHtml();
       if (tab === 'sched') return schedHtml();
       if (tab === 'ovr') return `<div id="he-live">${ovrHtml()}</div>`;
       return '';
     };
+    const banner = () => (B.net.headUp ? '' : `<div class="he-banner"><b>No network connection.</b> This PC cannot reach anything: every device shows offline and no new alarms can arrive. The building is still running on its own controllers. <button data-eq="NET:HEAD">Check the cable</button></div>`);
     return {
       key: 'head', title: 'BMS head end', level: 'Ground · security office', html: true,
-      render: () => `<div class="html-view"><div class="he-tabs">${[['alarms', 'Alarms'], ['net', 'Network'], ['energy', 'Energy'], ['sched', 'Schedules'], ['ovr', 'Overrides (' + B.overrides().length + ')']].map(([k, l]) => `<button data-act="htab:${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>${body()}</div>`,
-      live: () => (tab === 'alarms' ? { '#he-live': alarmsHtml() } : tab === 'energy' ? { '#he-live': energyHtml() } : tab === 'ovr' ? { '#he-live': ovrHtml() } : {}),
+      render: () => `<div class="html-view"><div class="he-tabs">${[['alarms', 'Alarms'], ['net', 'Network'], ['energy', 'Energy'], ['eff', 'Strategies'], ['sched', 'Schedules'], ['ovr', 'Overrides (' + (B.overrides().length + B.handList().length) + ')']].map(([k, l]) => `<button data-act="htab:${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="he-banner">${banner()}</div>${body()}</div>`,
+      live: () => Object.assign({ '#he-banner': banner() }, tab === 'alarms' ? { '#he-live': alarmsHtml() } : tab === 'energy' ? { '#he-live': energyHtml() } : tab === 'ovr' ? { '#he-live': ovrHtml() } : {}),
       netPos: tab === 'net',
-      equips: () => B.net.nodes.map((n) => 'NET:' + n.id), trends: [[{ key: 'kw' }, { key: 'gas' }], [{ key: 'lthw.kw' }, { key: 'chw.kw' }], [{ key: 'water.flow' }]],
+      equips: () => B.net.backbone.map((n) => 'NET:' + n.id), trends: [[{ key: 'kw' }, { key: 'gas' }], [{ key: 'lthw.kw' }, { key: 'chw.kw' }], [{ key: 'ahu.qhr' }, { key: 'ahu.kwe' }], [{ key: 'avgT' }, { key: 'oat' }], [{ key: 'water.flow' }]],
       side: () => kv([
         ['Active alarms', B.sim.alarms.count(), B.sim.alarms.count() ? 'bad' : 'good'],
         ['Unacknowledged', B.sim.alarms.unacked()],
         ['Open tickets', B.sim.tickets.open.length],
         ['Devices offline', B.net.nodes.filter((n) => n.status === 'offline').length],
         ['Points in override', B.overrides().length, B.overrides().length ? 'warnc' : ''],
+        ['Changed by hand', B.handList().length, B.handList().length ? 'warnc' : ''],
+        ['Energy watch', B.energyWatch().length + ' to look at', B.energyWatch().length ? 'warnc' : 'good'],
         ['Comfort today', B.comfort == null ? '--' : f0(B.comfort) + ' %'],
       ]) + `<p class="note">This is the BMS front end. Everything you see in the building also arrives here as points, alarms and trends.</p>`,
     };
@@ -885,5 +1054,5 @@
     x.setLineDash([]);
   }
 
-  OS.VIEWS = { energy, ahu, floor: floorView, chw, lv, water, sump, lifts, fire, head, bench: benchView };
+  OS.VIEWS = { energy, ahu, wing: wingView, core: coreView, chw, lv, water, sump, lifts, fire, head, bench: benchView };
 })(typeof window !== 'undefined' ? window : globalThis);

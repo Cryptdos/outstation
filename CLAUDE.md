@@ -17,6 +17,10 @@ A 2D BMS training game: a cutaway office building (Halcyon House) where every ro
 - Equipment extends `Equip` (or `Part` for pieces of a bigger unit). Each provides `points()`, `status()`, `actions()` and `findings()`, and keeps its faults as flags in `faults`. `OS.FAULT_INFO[flag]` gives the inspection finding and the repair text. Overrides live in `eq.ovr[tag]` and are read with `eq.o(tag, value)`.
 - Views (`js/views.js`) return SVG with `data-t`, `data-c`, `data-w`, `data-lvl`, `data-rot`, `data-op`, `data-fill`, `data-show` and `data-tr` attributes. `UI.makeBinder` updates these from the getters in each view's `G` object. `data-eq="ID"` makes an element open that equipment's sheet.
 - Scenarios define `setup` (runs before the prewarm), `start` (after it), `goals` with `check(B, st)`, and `hints`. The UI sets `st['open:<type>']`, `st['insp:<id>']` and `st.traced`.
+- Each floor is three cells: `Ln-n` and `Ln-s` (view `wing`, five FCUs `FCU-n-N1..N5` / `S1..S5`) and `Ln-c` (view `core`, the floor panel `FCP-n` and riser). Every FCU is a `Zone`; `OS.SZ` scales zone sizes.
+- Network: the head end polls the backbone (`HEAD`, `SW-01`, `OS-01..04`, `RTR-01`, `FC-1..8`) and, through each floor controller, its two MS/TP trunks (`L{n}N`, `L{n}S`). `nd.status` is the head end's view and only affects what the operator sees: stale points, comms alarms, and alarms from devices it cannot reach staying frozen (`Alarms.seen`). Control uses `net.localOK(fcu)` (the floor controller's own view of its trunk, `nd.lstatus`) and `net.peerOK(fc)` (outside temperature and fire signal over the riser). The controllers run the building, not the head end.
+- Hands-on: `eq.hands` declares what can be done by hand (`iso`, `shut`, `pos`, `sens`, `opt`, `toggle`); the state lives in `eq.hand`. Read it with `eq.iso`, `eq.hpos(k)` or `eq.hand[k]`. `B.handList()` and `B.putBack(id, key)` drive the head end's list. Test cause and effect in `tools/test-hands.js`.
+- Energy strategies are switches in `B.eff` (optStop, standby, setback, setup, purge, heatRecovery, dcv, satReset); optimum start is `B.sched.opt`. `B.energyWatch()` finds waste; `B.effStats` adds up the savings.
 - The training room (`g-train`) runs `OS.Bench` from `js/bench.js`. It steps in real time from the UI frame loop (`bench.speed` ½×, 1×, 4×), not with the building's clock. Its view draws the rig twice, landscape and portrait, and CSS container queries pick one.
 
 ## Testing
@@ -25,10 +29,11 @@ A 2D BMS training game: a cutaway office building (Halcyon House) where every ro
 for f in js/*.js; do node --check "$f"; done
 node tools/test-scenarios.js     # every scenario should end DONE: true
 node tools/test-bench.js         # signal bench readings, faults and PID tunings
+node tools/test-hands.js         # hands-on cause and effect
 node tools/shoot.js /tmp/shots   # look at the screenshots, desktop and phone
 node tools/play.js /tmp/play     # real clicks through a scenario
 ```
 
 ## Ideas not done yet
 
-The locked rooms with hazard tape are the roadmap: changing-room AHU and trace heating, comms room critical cooling, bin store extract, and DHW plant with pasteurisation. Further ideas: a café kitchen extract with a gas interlock, a drag-and-wire sandbox for I/O, taking the bench's multimeter out into the plant rooms, BACnet/Modbus packet detail, optimum start learning, and holiday calendars.
+The locked rooms with hazard tape are the roadmap: changing-room AHU and trace heating, comms room critical cooling, bin store extract, and DHW plant with pasteurisation. Further ideas: a café kitchen extract with a gas interlock, a drag-and-wire sandbox for I/O, taking the bench's multimeter out into the plant rooms, BACnet/Modbus packet detail, a chiller lockout below a set outside temperature, time-of-use tariffs and peak demand limiting, and boiler sequencing on return temperature.
