@@ -38,4 +38,4 @@ node tools/play.js /tmp/play     # real clicks through a scenario
 
 ## Ideas not done yet
 
-The locked rooms with hazard tape are the roadmap: changing-room AHU and trace heating, the cycle store's drying room, and the bin store extract. Further ideas: a café kitchen extract with a gas interlock, a drag-and-wire sandbox for I/O, taking the bench's multimeter out into the plant rooms, BACnet/Modbus packet detail, boiler sequencing on return temperature, and pre-cooling before the red band.
+The locked rooms with hazard tape are the roadmap: changing-room AHU and trace heating, the cycle store's drying room, and the bin store extract. Further ideas: a café kitchen extract with a gas interlock, a drag-and-wire sandbox for I/O, taking the bench's multimeter out into the plant rooms, BACnet/Modbus packet detail, boiler sequencing on return temperature, and pre-cooling before the red band (tried: with the current two-node room model, 90 minutes of pre-cooling stores too little cool in the structure to help; it needs more slab mass or a longer, night-time pre-cool).
