@@ -462,28 +462,23 @@ canvas.chart { display: block; width: 100%; height: 150px; margin: 4px 0 12px; b
 .cell .wl, .cell .sl { transform-box: fill-box; transform-origin: 50% 100%; transform: scaleY(var(--lvl, 0.5)); transition: transform 1s; }
 
 /* ---------- Signal bench ---------- */
-.bench-host { container-type: inline-size; max-width: 1240px; }
+.bench-host { container: bench / inline-size; max-width: 1240px; }
 .bench { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .bench .bcol { display: contents; }
-/* Phone: HMI, rig, trend, meter, faults. */
+/* Narrow: HMI, rig, trend, meter, faults in one column. */
 .bench .hmi { order: 1; } .bench .rigwrap { order: 2; } .bench .btrend { order: 3; } .bench .dmm { order: 4; } .bench .bfault { order: 5; }
-/* Tablet: HMI and meter side by side, then the rig, trend and faults across the width. */
-@container (min-width: 560px) and (max-width: 879px) {
-  .bench { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
-  .bench .dmm { order: 2; } .bench .rigwrap { order: 3; } .bench .btrend { order: 4; }
-  .bench .rigwrap, .bench .btrend, .bench .bfault { grid-column: 1 / -1; }
-}
-/* Desktop: controls on the left, the rig on the right. */
-@container (min-width: 880px) {
-  .bench { grid-template-columns: minmax(260px, 300px) minmax(0, 1fr); align-items: start; }
+/* Wide: HMI and meter on the left, the rig beside them so you can watch it while you drive it. */
+@container bench (min-width: 700px) {
+  .bench { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); align-items: start; }
   .bench .bcol { display: grid; gap: 14px; min-width: 0; align-content: start; }
   .bench .hmi, .bench .rigwrap { order: 1; } .bench .dmm, .bench .btrend { order: 2; } .bench .bfault { order: 3; }
 }
 .bench .hmi { padding: 12px; border-radius: 12px; border: 2px solid #2b444c; background: linear-gradient(#0d1b20, #0a1418); }
-.bench .rigwrap { border: 1px solid var(--line); border-radius: 10px; background: #070c0e; overflow: hidden; }
+.bench .rigwrap { container: rig / inline-size; border: 1px solid var(--line); border-radius: 10px; background: #070c0e; overflow: hidden; }
 .bench .rig { display: block; width: 100%; height: auto; }
-.bench .rig.port { display: none; }
-@container (max-width: 560px) {
+.bench .rig.port { display: none; max-width: 560px; margin: 0 auto; }
+/* The rig is drawn twice; the portrait drawing reads better below 560 px. */
+@container rig (max-width: 559px) {
   .bench .rig.land { display: none; }
   .bench .rig.port { display: block; }
 }
