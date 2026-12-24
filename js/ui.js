@@ -337,6 +337,9 @@
       case 'g-head': { const n = B.sim.alarms.count(); info.v = n ? n + ' alarm' + (n > 1 ? 's' : '') : 'OK'; info.pips = n ? pip('r') : pip('g'); info.lit = true; break; }
       case 'b2-lv': info.v = !B.lv.mains ? (B.lv.gen === 'RUNNING' ? 'ON GEN' : 'NO POWER') : f0(B.lv.kw) + ' kW'; info.pips = pip(B.lv.mains ? 'g' : 'r') + (B.lv.gen === 'RUNNING' ? pip('l') : ''); break;
       case 'b2-water': info.lvl = B.water.level / 100; info.v = f0(B.water.level) + '%'; info.pips = pip(B.water.boosterOK ? 'g' : 'r') + (B.floors.some((f) => f.leakWet) ? pip('r') : ''); break;
+      case 'b2-bins': { const Bn = B.bins; info.pips = Bn.fan.proven ? pip('g') : Bn.failed ? pip('r') : pip(''); break; }
+      case 'b1-cycle': { const D = B.dry; info.v = f0(D.T) + '°'; info.pips = D.kw > 0 ? pip('h') : pip(''); break; }
+      case 'b1-change': { const C = B.chg; info.v = f0(C.rh) + '%'; info.pips = C.th.map((c) => (c.healthy ? pip('h') : C.thOn ? pip('r') : pip(''))).join('') + (C.frozen ? pip('r') : ''); break; }
       case 'b1-comms': { const C = B.comms; info.v = f1(C.T) + '°'; info.pips = [C.a, C.b].map((u, i) => (u.run ? pip('c') : C.fail[i] ? pip('r') : pip(''))).join('') + (C.T > 27 ? pip('r') : ''); break; }
       case 'b3-dhw': { const D = B.dhw; info.v = f0(D.Tt) + '°'; info.pips = (D.call ? pip('h') : pip('')) + (D.qsec > 0.01 ? pip('g') : pip('r')) + (D.past.active ? pip('h') : ''); break; }
       case 'b3-energy': { const L = B.lthw; info.anim = (L.b1.run && L.b1.fire > 0 ? 'f1' : '') + (L.b2.run && L.b2.fire > 0 ? ' f2' : ''); info.v = f0(L.T) + '°'; info.pips = [L.b1, L.b2].map((b) => (b.lockout ? pip('r') : b.run && b.fire > 0 ? pip('h') : pip(''))).join('') + (L.p2a.run || L.p2b.run ? pip('g') : pip('')); break; }

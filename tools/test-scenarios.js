@@ -32,6 +32,7 @@ const fixes = {
   condense: (B) => { B.visited.add('energy'); B.putBack('LTHW', 'byp'); B.eff.wcomp = true; },
   comms: (B) => { const C = B.comms; const du = C.a.faults.condFan ? C.a : C.b, sb = du === C.a ? C.b : C.a; B.st['insp:' + du.id] = true; B.putBack(sb.id, 'iso'); C.fail = [false, false]; },
   comms2: (B) => { const C = B.comms; const du = C.a.faults.condFan ? C.a : C.b; du.repair(); du.reset(); },
+  frozen: (B) => { B.st['insp:TH-2'] = true; B.putBack('TH-3', 'iso'); B.eq['TH-2'].repair(); },
   legionella: (B) => {
     B.st['open:dhw'] = true;
     for (const p of [B.dhw.sa, B.dhw.sb]) { if (p.hand.iso) B.putBack(p.id, 'iso'); }
@@ -49,6 +50,7 @@ const plans = {
   condense: { before: 900, mid: 0, after: 2 * 3600 },
   legionella: { before: 900, mid: 0, after: 3 * 3600 },
   comms: { before: 600, mid: 1800, after: 3600 },
+  frozen: { before: 600, mid: 0, after: 3 * 3600 },
 };
 const only = process.argv[2];
 for (const sc of OS.SCENARIOS) {

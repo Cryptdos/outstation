@@ -756,6 +756,63 @@
     };
   }
 
+  /* ---------- Small rooms ---------- */
+  function bins(B) {
+    const Bn = B.bins;
+    const Gt = {
+      fr: () => (Bn.fan.run ? (Bn.fan.proven ? 'run' : 'fault') : ''), af: () => (Bn.fan.proven ? 'on' : Bn.failed ? 'red' : ''),
+      door: () => (Bn.door ? 'Door OPEN' : 'Door shut'), dl: () => (Bn.door ? 'amber' : ''), runOn: () => 'run-on ' + f0(Bn.runOn / 60) + ' min',
+      air: () => (Bn.fan.proven ? 'on' : ''), smell: () => (Bn.odour > 0.6 ? 'It smells in here' : Bn.odour > 0.3 ? 'A bit whiffy' : 'Fresh enough'),
+    };
+    let s = `<rect x="40" y="110" width="920" height="380" rx="8" fill="#0a1316" stroke="#22363c"/>`;
+    [200, 330, 460, 590].forEach((x) => { s += `<path d="M${x - 50} 300h100l-8 170h-84z" fill="#1d3329" stroke="#3f6b52" stroke-width="2"/><rect x="${x - 56}" y="286" width="112" height="16" rx="3" fill="#2a4a38"/>`; });
+    s += pipe('M700 230H900V90', 'dr', 'air') + fan(760, 230, 40, 'EF-BIN', 'fr', 'EF-BIN extract fan') + T(900, 80, 'To outside', 'small', 'end');
+    s += `<g data-eq="BINS">${led(850, 300, 'af')}${T(866, 305, 'air flow switch', 'small')}${V(866, 330, 'runOn', 'small')}</g>`;
+    s += `<g data-eq="BIN-DOOR"><rect class="hit" x="44" y="180" width="60" height="200"/><rect x="48" y="190" width="40" height="190" fill="#16252a" stroke="#5f8188" stroke-width="2"/>${led(68, 172, 'dl')}${V(110, 200, 'door', 'small')}</g>`;
+    s += `<g transform="translate(110 540)">${V(0, 0, 'smell', 'lbl w')}</g>`;
+    return {
+      key: 'bins', title: 'Bin store', level: 'Basement 2 · extract', w: 1000, h: 580, svg: svgWrap(1000, 580, s), G: Gt,
+      equips: () => ['BINS', 'EF-BIN', 'BIN-DOOR'], trends: [],
+      side: () => kv([['Fan', Bn.fan.run ? (Bn.fan.proven ? 'running' : 'NO AIR FLOW') : 'off', Bn.failed ? 'bad' : ''], ['Door', Bn.door ? 'open' : 'shut'], ['Run-on left', f0(Bn.runOn / 60) + ' min']]) + `<div class="acts">${act('eq:BINS', 'Extract control')}</div><p class="note">The door switch starts the fan; it runs on for 15 minutes after the door shuts, and for 10 minutes every hour anyway. An air flow switch proves it is really moving air: a fan with a snapped belt still “runs”.</p>`,
+    };
+  }
+  function dry(B) {
+    const D = B.dry;
+    const Gt = { t: () => f1(D.T) + ' °C', h1: () => (D.kw > 0 ? 'run' : ''), hk: () => (D.kw > 0 ? 'Heaters ON · 6 kW' : 'Heaters off'), sch: () => (D.inHours ? 'In schedule' : 'Out of schedule'), glow: () => (D.kw > 0 ? 0.9 : 0) };
+    let s = `<rect x="40" y="110" width="920" height="380" rx="8" fill="#0a1316" stroke="#22363c"/><path d="M120 170H880" stroke="#5f8188" stroke-width="3"/>`;
+    [170, 260, 350, 440, 530, 620, 710, 800].forEach((x, i) => { s += `<path d="M${x} 170v20M${x - 22} 190h44l-6 ${70 + (i % 3) * 18}h-32z" fill="${['#2d4f6b', '#4a3b5e', '#3b5e46'][i % 3]}" stroke="#16252a"/>`; });
+    s += `<g data-eq="DRY">${[300, 620].map((x) => `<rect x="${x}" y="400" width="120" height="50" rx="6" fill="#1a1412" stroke="#6b4a3a" stroke-width="2"/><rect x="${x + 6}" y="406" width="108" height="38" rx="4" fill="#ff6a3c" data-op="glow" opacity="0"/>`).join('')}<rect class="hit" x="290" y="390" width="460" height="70"/></g>`;
+    s += `<g data-eq="DRY"><text class="val big" x="500" y="80" text-anchor="middle" data-t="t">--</text>${V(500, 102, 'hk', 'small', 'middle')}${V(500, 530, 'sch', 'small', 'middle')}</g>`;
+    return {
+      key: 'dry', title: 'Cycle store · drying room', level: 'Basement 1 · drying room', w: 1000, h: 560, svg: svgWrap(1000, 560, s), G: Gt,
+      equips: () => ['DRY'], trends: [[{ key: 'dry.t' }]],
+      side: () => kv([['Room', f1(D.T) + ' °C'], ['Heaters', D.kw > 0 ? 'ON' : 'off'], ['Schedule', 'weekdays 06:00–09:30, 16:00–19:30']]) + `<div class="acts">${act('eq:DRY', 'Drying room heating')}</div><p class="note">Six kilowatts of heaters to dry cyclists’ kit, only when they need it: before work and after. Left on all night, they would burn about 50 kWh for nobody.</p>`,
+    };
+  }
+  function change(B) {
+    const C = B.chg;
+    const Gt = {
+      rh: () => f0(C.rh) + ' % RH', fr: () => (C.ahuFan.run ? (C.ahuFan.proven ? 'run' : 'fault') : ''), spd: () => (C.fanSpd ? 'fans ' + C.fanSpd + ' %' + (C.fanSpd > 50 ? ' (boost)' : '') : 'AHU off'),
+      sat: () => 'supply ' + f1(C.Tsa) + ' °C', steam: () => (C.showers ? 0.8 : 0), pipe: () => f1(C.Tpm) + ' °C', pipeC: () => (C.frozen ? 'bad' : C.Tp < 2 ? '' : 'ok'),
+      th: () => (C.thOn ? 'Trace heating ON (cold outside)' : 'Trace heating off'), oat: () => 'outside ' + f1(B.oat) + ' °C',
+    };
+    C.th.forEach((c, k) => { Gt['th' + k] = () => (c.healthy ? 'on' : C.thOn ? 'red' : ''); });
+    let s = `<rect x="40" y="110" width="560" height="300" rx="8" fill="#0a1316" stroke="#22363c"/>`;
+    [120, 230, 340, 450].forEach((x) => { s += `<path d="M${x} 130v24h18M${x + 10} 156h22l-4 6h-14z" stroke="#8aa4a9" stroke-width="2" fill="#8aa4a9"/><path d="M${x + 14} 166v40M${x + 20} 166v48M${x + 26} 166v36" stroke="#3aa6c9" stroke-dasharray="3 5" data-op="steam" opacity="0"/>`; });
+    s += `<g data-eq="CHG"><text class="val big" x="320" y="300" text-anchor="middle" data-t="rh">--</text>${T(320, 322, 'humidity', 'small', 'middle')}</g>`;
+    s += `<rect x="640" y="110" width="320" height="300" rx="8" fill="#0a1316" stroke="#22363c"/>${T(656, 134, 'AHU-02', 'lbl w')}` + fan(800, 230, 46, 'AHU-02', 'fr', 'supply and extract') + `<g data-eq="CHG">${V(656, 360, 'spd', 'small')}${V(656, 380, 'sat', 'small')}</g>`;
+    // Trace heated pipework along the cold ramp wall.
+    s += `<rect x="40" y="440" width="920" height="150" rx="8" fill="#070d10" stroke="#22363c"/>${T(56, 464, 'Ramp wall void: water pipes with trace heating', 'lbl w')}${V(56, 484, 'oat', 'small')}`;
+    s += pipe('M60 540H940', 'cw', '');
+    C.th.forEach((c, k) => { const x = 100 + k * 290; s += `<g data-eq="TH-${k + 1}"><rect class="hit" x="${x - 10}" y="500" width="250" height="70"/><path d="M${x} 530q20-14 40 0t40 0t40 0t40 0t40 0" fill="none" stroke="#ff8a5c" stroke-width="2" opacity=".7"/>${led(x + 220, 512, 'th' + k)}${T(x, 516, 'Circuit ' + (k + 1), 'small')}</g>`; });
+    s += `<g data-eq="TT-PIPE">${T(700, 470, 'pipe', 'small')}<text class="val" x="740" y="470" data-t="pipe" data-c="pipeC">--</text></g><g data-eq="CHG">${V(56, 582, 'th', 'small')}</g>`;
+    return {
+      key: 'change', title: 'Changing rooms', level: 'Basement 1 · AHU and trace heating', w: 1000, h: 610, svg: svgWrap(1000, 610, s), G: Gt,
+      equips: () => ['CHG', 'AHU-02', 'TH-1', 'TH-2', 'TH-3', 'TT-PIPE'], trends: [[{ key: 'chg.rh' }], [{ key: 'chg.tp' }]],
+      side: () => kv([['Humidity', f0(C.rh) + ' %'], ['AHU', C.fanSpd ? C.fanSpd + ' %' : 'off'], ['Trace heating', C.thOn ? 'on' : 'off'], ['Pipe', f1(C.Tp) + ' °C' + (C.frozen ? ' FROZEN' : ''), C.Tp < 2 ? 'bad' : '']]) + `<div class="acts">${act('eq:CHG', 'Changing rooms control')}</div><p class="note">When the showers steam the place up, a humidistat boosts the extract. Pipes in the cold ramp wall have trace heating: an ambient stat turns it on below 3 °C, and each circuit reports “healthy”. Lose a circuit in a cold snap and its pipe freezes.</p>`,
+    };
+  }
+
   /* ---------- Lifts ---------- */
   function lifts(B) {
     const Lf = B.lifts;
@@ -1175,5 +1232,5 @@
     x.setLineDash([]);
   }
 
-  OS.VIEWS = { energy, ahu, wing: wingView, core: coreView, chw, lv, water, sump, dhw, comms, lifts, fire, head, bench: benchView };
+  OS.VIEWS = { energy, ahu, wing: wingView, core: coreView, chw, lv, water, sump, dhw, comms, bins, dry, change, lifts, fire, head, bench: benchView };
 })(typeof window !== 'undefined' ? window : globalThis);

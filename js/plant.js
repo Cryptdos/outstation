@@ -2103,6 +2103,168 @@
   }
   OS.Comms = Comms;
 
+  /* ---------- Small rooms: bin store extract, drying room, changing rooms with trace heating ---------- */
+  // A simple fan with an isolator and an airflow switch to prove it.
+  const smallFan = (B, id, name, loc, node) => {
+    const f = new Part(B, id, name, 'fan', loc, node, {
+      status: () => [['Fan', f.iso ? 'Isolated' : f.run ? (f.proven ? 'Running, air flow proved' : 'Running, NO air flow') : 'Off']],
+    });
+    f.hands = { iso: { kind: 'iso', label: 'Fan isolator' } };
+    f.run = false; f.flowT = 0; f.proven = false;
+    f.step = (dt, want, power) => {
+      f.run = want && power && !f.iso && !f.faults.seized;
+      f.flowT = f.run && !f.faults.belt ? f.flowT + dt : 0;
+      f.proven = f.flowT > 5;
+    };
+    return f;
+  };
+
+  class BinStore extends Equip {
+    constructor(B) {
+      const L = 'b2-bins', N = 'OS-02';
+      super(B, 'BINS', 'Bin store extract control', 'bins', L, N);
+      Object.assign(this, { door: false, runOn: 0, failT: 0, failed: false, odour: 0 });
+      this.fan = smallFan(B, 'EF-BIN', 'Bin store extract fan', L, N);
+      this.doorEq = new Part(B, 'BIN-DOOR', 'Bin store door', 'door', L, N, {
+        points: () => [P('DOOR', 'Door open switch', 'DI', () => this.door, '', () => OS.wire.contact(!this.door) + ' (opens with the door)')],
+        status: () => [['Door', this.door ? 'Open' : 'Shut']],
+      });
+      this.doorEq.hands = { wedge: { kind: 'toggle', label: 'Door wedged open', note: 'The door has been wedged open.' } };
+    }
+    update(dt) {
+      const B = this.B, h = this.sim.hour;
+      // Cleaners and the café bring bins down at lunchtime and in the evening.
+      const busy = (h >= 12 && h < 14) || (h >= 18 && h < 20);
+      if (!this.door && B.workday && busy && this.sim.rng() < dt / 900) { this.door = true; this.doorT = 40 + this.sim.rng() * 80; }
+      if (this.door && !this.doorEq.hand.wedge) { this.doorT -= dt; if (this.doorT <= 0) this.door = false; }
+      if (this.doorEq.hand.wedge) this.door = true;
+      // Door opens: fan on. It runs on for 15 minutes after the door shuts, and for 10 minutes every hour anyway.
+      if (this.door) this.runOn = 900;
+      else this.runOn = Math.max(0, this.runOn - dt);
+      const purge = (this.sim.t % 3600) < 600;
+      this.want = !!this.o('EN', this.runOn > 0 || purge);
+      this.fan.step(dt, this.want, B.lv.ok('ess'));
+      this.failT = this.want && !this.fan.proven && B.lv.ok('ess') ? this.failT + dt : 0;
+      // Latched: the fail alarm stays until the fan next proves air flow.
+      if (this.failT > 30) this.failed = true;
+      if (this.fan.proven) this.failed = false;
+      // Smells build up when the fan is not extracting, and clear when it is.
+      this.odour = clamp(this.odour + dt * (this.fan.proven ? -1 / 600 : 1 / 21600), 0, 1);
+    }
+    alarms() { this.sim.alarms.set('bins:fail', this.failed, { text: 'Bin store extract fan failed (no air flow)', pri: 3, loc: this.loc }); }
+    points() {
+      return [
+        P('EN', 'Fan enable', 'DO', () => this.want, '', () => OS.wire.relay(this.want), { ovr: 'bool' }),
+        P('AF', 'Air flow switch', 'DI', () => this.fan.proven, '', () => OS.wire.contact(this.fan.proven)),
+        P('RUNON', 'Run-on timer', 'AV', () => this.runOn / 60, 'min', OS.wire.soft),
+      ];
+    }
+    status() { return [['Fan', this.fan.run ? (this.fan.proven ? 'Running, air flow proved' : 'Running, NO air flow') : 'Off'], ['Door', this.door ? 'Open' : 'Shut'], ['Run-on left', OS.f0(this.runOn / 60) + ' min']]; }
+  }
+  OS.BinStore = BinStore;
+
+  class DryingRoom extends Equip {
+    constructor(B) {
+      const L = 'b1-cycle', N = 'OS-02';
+      super(B, 'DRY', 'Drying room heating', 'dryroom', L, N);
+      Object.assign(this, { T: 22, sp: 28, on: false, kw: 0, sched: [[6, 9.5], [16, 19.5]] });
+      this.hands = { iso: { kind: 'iso', label: 'Heater isolator' } };
+    }
+    get inHours() { const h = this.sim.hour; return this.B.workday && this.sched.some(([a, b]) => h >= a && h < b); }
+    update(dt) {
+      const B = this.B;
+      // Heaters on a time schedule, with a thermostat. A stuck thermostat contact keeps them on whatever.
+      const want = this.inHours || this.faults.sched24;
+      if (this.T < this.sp - 1) this.on = true;
+      if (this.T > this.sp) this.on = false;
+      const heat = (want && this.on) || this.faults.statStuck;
+      this.kw = heat && !this.iso && B.lv.ok('nonEss') ? 6 : 0;
+      this.T += ((this.kw - 0.25 * (this.T - 18)) * dt) / 400;
+    }
+    alarms() { this.sim.alarms.set('dry:hot', this.T > 38, { text: 'Drying room over temperature', pri: 3, loc: this.loc }); }
+    points() {
+      return [
+        P('T', 'Drying room temperature', 'AI', () => this.T, '°C', () => OS.wire.ntc(this.T)),
+        P('EN', 'Heaters enable', 'DO', () => this.kw > 0, '', () => OS.wire.relay(this.kw > 0)),
+        P('SCH', 'Time schedule', 'BV', () => this.inHours, '', OS.wire.soft),
+      ];
+    }
+    status() { return [['Room', OS.f1(this.T) + ' °C (stat ' + this.sp + ' °C)'], ['Heaters', this.kw > 0 ? 'ON, 6 kW' : 'Off'], ['Schedule', 'weekdays 06:00–09:30 and 16:00–19:30']]; }
+  }
+  OS.DryingRoom = DryingRoom;
+
+  class ChangingRooms extends Equip {
+    constructor(B) {
+      const L = 'b1-change', N = 'OS-02';
+      super(B, 'CHG', 'Changing rooms AHU and trace heating', 'changing', L, N);
+      Object.assign(this, { rh: 55, Tsa: 20, heat: 0, fanSpd: 0, showers: 0, Tp: 6, frozenT: 0, frozen: false, thOn: false });
+      this.ahuFan = smallFan(B, 'AHU-02', 'Changing rooms AHU (supply and extract)', L, N);
+      // Trace heating on the water pipes that run along the cold ramp wall.
+      this.th = [1, 2, 3].map((k) => {
+        const c = new Part(B, 'TH-' + k, 'Trace heating circuit ' + k, 'trace', L, N, {
+          points: () => [P('OK', 'Circuit healthy', 'DI', () => c.healthy, '', () => OS.wire.contact(c.healthy))],
+          status: () => [['Circuit', c.iso ? 'Switched off at its breaker' : c.faults.thTrip ? 'RCD TRIPPED' : this.thOn ? 'Heating' : 'Off (warm enough)']],
+        });
+        c.hands = { iso: { kind: 'iso', label: 'Circuit breaker' } };
+        return c;
+      });
+      this.pipe = new Part(B, 'TT-PIPE', 'Pipe surface sensor', 'sensor', L, N, {
+        points: () => [P('T', 'Pipe temperature', 'AI', () => this.Tpm, '°C', () => OS.wire.ntc(this.Tpm))],
+        status: () => [['Reads', OS.f1(this.Tpm) + ' °C'], ['Actual', OS.f1(this.Tp) + ' °C']],
+      });
+      this.pipe.hands = { sens: { kind: 'sens', label: 'Sensor wires' } };
+    }
+    get Tpm() { const h = this.pipe.hand.sens; return h === 'open' ? -40 : h === 'short' ? 150 : this.Tp; }
+    update(dt) {
+      const B = this.B, s = this.sim, h = s.hour, oat = B.oatSensor;
+      // Cyclists shower in the morning and evening; the AHU boosts its extract when the humidity climbs.
+      this.showers = B.workday && ((h >= 7.5 && h < 9.5) || (h >= 17 && h < 18.5)) ? 1 : 0;
+      const sched = h >= 6.5 && h < 20.5;
+      const boost = this.rh > 70;
+      const run = !!this.o('EN', sched || boost);
+      this.ahuFan.step(dt, run, B.lv.ok('nonEss'));
+      this.fanSpd = this.ahuFan.proven ? (boost ? 100 : 50) : 0;
+      this.rh = clamp(this.rh + dt * (this.showers * 0.04 - (this.fanSpd / 100) * 0.05 * (this.rh - 45) / 25 - 0.002 * (this.rh - 50) / 10), 35, 99);
+      this.heat = this.ahuFan.proven ? clamp((20 - B.oat) * 5, 0, 100) : 0;
+      this.Tsa = this.ahuFan.proven ? Math.max(B.oat, 20 - (this.ahuFan.faults.heater ? 15 : 0)) : B.oat;
+      // Trace heating: on below 3 °C outside (an ambient thermostat). Each healthy circuit keeps its pipes above freezing.
+      this.thOn = (oat < 3 || this.Tpm < 3) && !this.faults.statStuck;
+      for (const c of this.th) c.healthy = this.thOn && !c.iso && !c.faults.thTrip;
+      const lost = this.th.filter((c) => !c.healthy).length;
+      const heatK = this.thOn ? 9 * (1 - lost / 3) : 0;
+      // The pipes sit in a cold void: they follow the outside air slowly, lifted by the trace heating.
+      this.Tp = approach(this.Tp, B.oat + 2 + heatK, dt, 1800);
+      this.frozenT = this.Tp < 0.5 ? this.frozenT + dt : Math.max(0, this.frozenT - dt * 4);
+      if (this.frozenT > 1800) this.frozen = true;
+      if (this.Tp > 3) this.frozen = false;
+    }
+    alarms() {
+      const A = this.sim.alarms, L = this.loc;
+      for (const c of this.th) A.set(c.id + ':fail', this.thOn && !c.healthy, { text: `Trace heating circuit ${c.id.slice(3)} fault`, pri: 2, loc: L });
+      A.set('chg:pipe', this.Tp < 2, { text: 'Changing room pipework near freezing', pri: 2, loc: L });
+      A.set('chg:frozen', this.frozen, { text: 'Changing room water pipe frozen', pri: 1, loc: L });
+      A.set('chg:rh', this.rh > 85, { text: 'Changing rooms humidity high', pri: 3, loc: L });
+    }
+    points() {
+      return [
+        P('RH', 'Room humidity', 'AI', () => this.rh, '%', () => OS.wire.ma(this.rh, 0, 100)),
+        P('SAT', 'Supply air temperature', 'AI', () => this.Tsa, '°C', () => OS.wire.ntc(this.Tsa)),
+        P('EN', 'AHU enable', 'DO', () => this.ahuFan.run, '', () => OS.wire.relay(this.ahuFan.run), { ovr: 'bool' }),
+        P('AF', 'AHU air flow', 'DI', () => this.ahuFan.proven, '', () => OS.wire.contact(this.ahuFan.proven)),
+        P('TH-EN', 'Trace heating enable', 'DO', () => this.thOn, '', () => OS.wire.relay(this.thOn)),
+      ];
+    }
+    status() {
+      return [
+        ['Humidity', OS.f0(this.rh) + ' %' + (this.rh > 70 ? ' — extract boosted' : '')],
+        ['AHU', this.ahuFan.proven ? 'Running ' + this.fanSpd + ' %' : this.ahuFan.run ? 'Running, NO air flow' : 'Off'],
+        ['Trace heating', this.thOn ? 'Enabled (cold outside)' : 'Off'],
+        ['Pipe temperature', OS.f1(this.Tp) + ' °C' + (this.frozen ? ' — FROZEN' : '')],
+      ];
+    }
+  }
+  OS.ChangingRooms = ChangingRooms;
+
   /* ---------- Fire alarm interface ---------- */
   class Fire extends Equip {
     constructor(B) {

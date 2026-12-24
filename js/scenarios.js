@@ -361,6 +361,23 @@
       ],
     },
     {
+      id: 'frozen', blurb: 'Minus eight overnight, and the showers have stopped.', title: 'Frozen pipes', kicker: 'Trace heating', level: 2,
+      season: 'winter', day: 1, hour: 6.5, pre: 8 * H, oatOffset: -9,
+      brief: 'It went down to minus eight last night. The first cyclists in say the showers are dead. Before the pipe in the ramp wall splits, find out why the trace heating did not protect it, get it working, and get the pipe back above freezing. The electrician was round on Friday testing circuits.',
+      setup: (B) => { B.chg.th[1].faults.thTrip = true; B.chg.th[2].hand.iso = true; },
+      goals: [
+        { text: 'Find out which trace heating circuits are down', check: (B, st) => st['insp:TH-2'] || st['insp:TH-3'] || st['open:changing'] },
+        { text: 'Get every circuit healthy', check: (B) => B.chg.th.every((c) => c.healthy) },
+        { text: 'Pipe back above 3 °C', check: (B) => B.chg.Tp > 3 },
+        { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Open the changing rooms in basement 1. Which trace heating circuits report healthy?',
+        'One circuit is just switched off at its breaker. The other one has tripped for a reason.',
+        'A tripped RCD on trace heating usually means water in a junction box. Inspect it before you call anyone.',
+      ],
+    },
+    {
       id: 'heatwave', blurb: 'A heatwave, a warm building at 20:00, and night cooling switched off.', title: 'Heatwave', kicker: 'Energy', level: 2,
       season: 'summer', day: 1, hour: 20.0, pre: 10 * H, oatOffset: 3,
       brief: 'Third day of a heatwave. A chiller was out of action this afternoon, the offices hit 26 °C, and the concrete is still holding all that heat. Night cooling has been switched off since someone complained about fan noise. Use the cool night air to get ahead of tomorrow, so the chillers are not pre-cooling before the tenants even arrive.',

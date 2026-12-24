@@ -223,6 +223,21 @@ B.eq.LV.hand.iso = true;
 run(B, 600);
 check('power cut: comms cooling back on the generator after the restart timer', B.lv.gen === 'RUNNING' && (B.comms.a.run || B.comms.b.run) && B.comms.T < 27, OS.f1(B.comms.T) + ' °C');
 
+// Small rooms.
+B = fresh();
+B.eq['EF-BIN'].faults.belt = true;
+run(B, 5 * 3600);
+check('bin store fan belt snapped: the BMS sees no air flow', alarm(B, 'Bin store extract fan failed'));
+check('bin store fan belt snapped: the smell builds up', B.bins.odour > 0.6, OS.f2(B.bins.odour));
+B = fresh();
+B.eq.DRY.faults.statStuck = true;
+run(B, 3 * 3600);
+check('drying room thermostat stuck on: the room overheats and the energy watch says so', B.dry.T > 38 && B.energyWatch().some((x) => /drying room heaters/i.test(x.text)), OS.f1(B.dry.T) + ' °C');
+const cold = (fn) => { const C = new OS.Building({ season: 'winter', day: 2, hour: 0, seed: 5, oatOffset: -8 }); C.prewarm(6 * 3600); if (fn) fn(C); run(C, 8 * 3600); return C; };
+const cOk = cold(), cBad = cold((C) => { C.eq['TH-1'].hand.iso = true; C.eq['TH-2'].hand.iso = true; });
+check('trace heating healthy in a cold snap: pipes stay above freezing', cOk.chg.Tp > 1 && !cOk.chg.frozen, OS.f1(cOk.chg.Tp) + ' °C');
+check('two trace heating circuits off in a cold snap: the pipe freezes', cBad.chg.frozen && alarm(cBad, 'pipe frozen'), OS.f1(cBad.chg.Tp) + ' °C');
+
 // Hot water: switch off both secondary pumps and the loop goes cold.
 B = fresh();
 B.eq.P5A.hand.iso = true; B.eq.P5B.hand.iso = true;

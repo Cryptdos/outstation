@@ -35,8 +35,8 @@
     },
     {
       lv: 'B1', name: 'Basement 1', below: true, cells: [
-        { id: 'b1-cycle', title: 'Cycle store', sub: 'Lockers · drying room', locked: true, icon: 'cycle' },
-        { id: 'b1-change', title: 'Changing rooms', sub: 'AHU · trace heating', locked: true, icon: 'shower' },
+        { id: 'b1-cycle', title: 'Cycle store', sub: 'Lockers · drying room', view: 'dry', icon: 'cycle' },
+        { id: 'b1-change', title: 'Changing rooms', sub: 'AHU · trace heating', view: 'change', icon: 'shower' },
         { id: 'b1-comms', title: 'Comms room', sub: 'Critical cooling', view: 'comms', icon: 'rack' },
       ],
     },
@@ -44,7 +44,7 @@
       lv: 'B2', name: 'Basement 2', below: true, cells: [
         { id: 'b2-lv', title: 'LV switchroom', sub: 'Incomer · generator', view: 'lv', icon: 'lv' },
         { id: 'b2-water', title: 'Water services', sub: 'Tanks · booster set', view: 'water', icon: 'water' },
-        { id: 'b2-bins', title: 'Bin store', sub: 'Extract fan', locked: true, icon: 'bins' },
+        { id: 'b2-bins', title: 'Bin store', sub: 'Extract fan', view: 'bins', icon: 'bins' },
       ],
     },
     {
@@ -97,6 +97,9 @@
       this.sump = new OS.Sump(this);
       this.dhw = new OS.DHW(this);
       this.comms = new OS.Comms(this);
+      this.bins = new OS.BinStore(this);
+      this.dry = new OS.DryingRoom(this);
+      this.chg = new OS.ChangingRooms(this);
       this.lifts = new OS.Lifts(this);
       this.bench = OS.Bench ? new OS.Bench() : null;
       this.zones = [];
@@ -183,6 +186,8 @@
       }
       if (this.shed.stage) add(`Demand limiting is shedding load (stage ${this.shed.stage}): ${this.shed.stage >= 2 ? 'the lag chiller is held off and the FCUs cool 1 K later' : 'the lag chiller is held off'}.`, 'g-head', 3);
       if (this.peak.redKw > this.eff.kwLimit) add(`Demand reached ${OS.f0(this.peak.redKw)} kW in the red band today, over the ${OS.f0(this.eff.kwLimit)} kW limit.`, 'g-head');
+      if (this.dry.kw > 0 && !this.dry.inHours) add('The drying room heaters are on outside their schedule: 6 kW for nobody.', 'b1-cycle');
+      if (this.bins.doorEq.hand.wedge) add('The bin store door is wedged open: the extract fan runs all day.', 'b2-bins', 3);
       const Cm = this.comms;
       if (Cm.o('SP', Cm.sp) < 22) add(`The comms room is held at ${OS.f1(Cm.o('SP', Cm.sp))} °C. Servers are fine at 24–27 °C, and every degree cooler costs about 3 % more cooling power.`, 'b1-comms', 3);
       if (Cm.a.run && Cm.b.run && !Cm.assist && !Cm.sensorBad && !(Cm.overlap > 0)) add('Both comms room cooling units are running. Is the duty unit short of capacity?', 'b1-comms', 3);
@@ -300,6 +305,9 @@
       this.water.update(dt);
       this.sump.update(dt);
       this.comms.control(dt);
+      this.bins.update(dt);
+      this.dry.update(dt);
+      this.chg.update(dt);
       this.lthw.hydraulics(dt);
       this.chw.hydraulics(dt);
       this.ahu.physics(dt);
@@ -391,7 +399,8 @@
       const pumps = [L.p1a, L.p1b, L.p2a, L.p2b, C.pa, C.pb, W.bp1, W.bp2, S.pa, S.pb, D.pp, D.sa, D.sb, D.dp].reduce((s, p) => s + p.elecKw, 0);
       const boilers = (L.b1.run ? 0.4 : 0) + (L.b2.run ? 0.4 : 0);
       const lifts = this.lifts.cars.reduce((s, c) => s + (c.state === 'IN SERVICE' || c.state === 'FIRE RECALL' ? (Math.abs(c.pos - c.target) > 0.02 ? 7 : 0.5) : 0.1), 0);
-      this.mechKw = pumps + boilers + C.c1.kwe + C.c2.kwe + A.kwe + lifts + this.comms.a.kwe + this.comms.b.kwe + this.comms.it;
+      this.mechKw = pumps + boilers + C.c1.kwe + C.c2.kwe + A.kwe + lifts + this.comms.a.kwe + this.comms.b.kwe + this.comms.it
+        + this.dry.kw + (this.bins.fan.run ? 0.37 : 0) + (this.chg.ahuFan.run ? 0.75 + (this.chg.fanSpd > 50 ? 0.6 : 0) + this.chg.heat * 0.12 : 0) + this.chg.th.filter((c) => c.healthy).length * 0.8;
       const floors = this.floors.reduce((s, f) => s + f.kw, 0);
       this.kw = this.mechKw + floors; // the comms room (IT load and cooling) is most of the old base load
       this.lv.meter(dt, this.kw);
@@ -452,7 +461,7 @@
       const A = this.sim.alarms;
       // Plant alarms travel from the outstations to the head end. One it cannot reach stays as it was.
       A.seen = (node) => this.net.commsOK(node);
-      for (const eq of [this.lthw, this.chw, this.ahu, ...this.floors, this.lv, this.water, this.sump, this.dhw, this.comms, this.fire, this.lifts]) {
+      for (const eq of [this.lthw, this.chw, this.ahu, ...this.floors, this.lv, this.water, this.sump, this.dhw, this.comms, this.bins, this.dry, this.chg, this.fire, this.lifts]) {
         A.src = eq.node || null;
         eq.alarms();
       }
@@ -502,6 +511,8 @@
           test: () => f.leakFlow > 2,
         });
       }
+      T.rule({ id: 'binsmell', loc: 'b2-bins', from: 'Café', persist: 600, title: 'Smell from the bin store', text: '"The bin store stinks, and it is coming into the loading bay."', test: () => this.bins.odour > 0.6 });
+      T.rule({ id: 'showers', loc: 'b1-change', from: 'Cyclists', persist: 300, title: 'No water in the showers', text: '"The showers in the changing rooms are not working at all."', test: () => this.chg.frozen && this.sim.hour > 6 && this.sim.hour < 21 });
       T.rule({ id: 'nowater', loc: 'b2-water', from: 'Cleaners', persist: 300, title: 'No water in the toilets', text: '"None of the taps or toilets work on any floor."', test: () => !this.water.boosterOK && this.sim.hour > 6 && this.sim.hour < 21 });
       T.rule({ id: 'flood', loc: 'b3-sump', from: 'Facilities', persist: 120, title: 'Water on the plant room floor', text: '"There is water across the floor of the basement 3 plant room."', test: () => this.sump.level >= 99 });
       T.rule({ id: 'lift', loc: 'rf-lifts', from: 'Reception', persist: 300, title: 'Lift out of service', text: '"One of the lifts has stopped working and people are queuing."', test: () => this.lifts.cars.some((c) => c.fault) });
@@ -548,6 +559,9 @@
       T.add('dhw.tb', 'Calorifier bottom', '°C', () => this.dhw.Tb);
       T.add('dhw.tr', 'HWS return', '°C', () => this.dhw.Tr);
       T.add('comms.t', 'Comms room', '°C', () => this.comms.T);
+      T.add('chg.rh', 'Changing rooms humidity', '%', () => this.chg.rh);
+      T.add('chg.tp', 'Trace heated pipe', '°C', () => this.chg.Tp);
+      T.add('dry.t', 'Drying room', '°C', () => this.dry.T);
       T.add('comms.q', 'Comms cooling', 'kW', () => this.comms.a.Q + this.comms.b.Q);
       for (const z of this.zones) {
         T.add(`${z.id}.T`, `${z.label} room`, '°C', () => z.T);
