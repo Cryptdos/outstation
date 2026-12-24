@@ -65,7 +65,7 @@ B = fresh();
 B.eq['OAT-01'].hand.sens = 'open';
 run(B, 60);
 check('outside sensor unplugged: reads −40 °C', B.oatSensor === -40);
-check('outside sensor unplugged: weather compensation goes to maximum', B.lthw.comp >= 79.9, OS.f1(B.lthw.comp));
+check('outside sensor unplugged: weather compensation goes to maximum', B.lthw.comp >= 74.9, OS.f1(B.lthw.comp));
 
 B = fresh();
 B.zone('FCU-5-N3').hand.net = 'unplug';
@@ -178,6 +178,21 @@ B.floor(2).zones.forEach((q) => { q.hand.iso = true; });
 run(B, 120);
 check('meter Modbus cable off: the BMS reading is frozen', B.floor(2).emSeen.kw === kw0 && B.floor(2).kw < kw0, OS.f1(kw0) + ' kW held, real ' + OS.f1(B.floor(2).kw));
 check('meter Modbus cable off: the floor controller reports no reply', alarm(B, 'Level 2 electricity meter not replying'));
+
+// A bypass wound fully open short-circuits hot flow to the return: the boilers stop condensing.
+B = fresh();
+run(B, 600);
+const tr0 = B.lthw.Tr, eta0 = B.boilerEta;
+B.eq.LTHW.hand.byp = 100;
+run(B, 900);
+check('LTHW bypass wound fully open: the return gets hotter', B.lthw.Tr > tr0 + 3, OS.f1(tr0) + ' → ' + OS.f1(B.lthw.Tr) + ' °C');
+check('LTHW bypass wound fully open: boiler efficiency drops', B.boilerEta < eta0, OS.f0(eta0 * 100) + ' → ' + OS.f0(B.boilerEta * 100) + ' %');
+
+B = fresh();
+B.eff.wcomp = false;
+run(B, 600);
+check('weather compensation off: 80 °C flow on a mild day', B.lthw.sp === 80 || !B.lthw.demand, OS.f0(B.lthw.sp) + ' °C');
+check('weather compensation off: the energy watch says so', B.energyWatch().some((x) => /Weather compensation is off/.test(x.text)));
 
 B = fresh();
 B.eq['GSV-01'].hand.shut = true;

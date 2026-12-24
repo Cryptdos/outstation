@@ -585,3 +585,8 @@ b.ok { color: var(--green); }
 .he-banner { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--red); border-radius: 8px; background: rgba(240, 82, 64, 0.12); color: #ffd9d3; font: 400 14px/1.4 var(--body); }
 .he-banner b { color: #fff; }
 .he-banner button { margin-left: 6px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--red); background: transparent; color: #fff; font: 600 13px var(--cond); cursor: pointer; }
+.ctl2 { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 720px) {
+  .sched .row.two { grid-template-columns: minmax(0, 1fr); }
+  .sched .row.two .ctl2 { justify-content: flex-start; }
+}

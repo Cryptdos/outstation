@@ -107,15 +107,18 @@
       press: () => f2(L.pu.P) + ' bar', puled: () => (L.pu.pump ? 'amber' : ''), pumpT: () => (L.pu.pump ? 'make-up pump ON' : 'make-up pump off'),
       bypass: () => 100 * OS.clamp(B.lthw.bypassC / (B.lthwConductance() + B.lthw.bypassC + 1e-6), 0, 1),
       oat: () => f1(B.oatSensor) + ' °C outside',
-      compDot: () => `translate(${30 + ((OS.clamp(B.oatSensor, -5, 20) + 5) / 25) * 220} ${116 - ((OS.clamp(L.sp, 40, 85) - 40) / 45) * 82})`,
+      compDot: () => `translate(${30 + ((OS.clamp(B.oatSensor, -5, 20) + 5) / 25) * 220} ${116 - ((OS.clamp(L.sp, 30, 85) - 30) / 55) * 82})`,
+      compRet: () => `translate(${30 + ((OS.clamp(B.oatSensor, -5, 20) + 5) / 25) * 220} ${116 - ((OS.clamp(L.Tr, 30, 85) - 30) / 55) * 82})`,
       enable: () => (L.enable ? (L.demand ? 'HEAT DEMAND' : 'FROST PROTECTION') : 'PLANT OFF'),
       gasled: () => (B.gasOK ? 'on' : 'red'),
     };
-    // Weather compensation inset: −3 °C → 80 °C, 18 °C → 50 °C.
-    const cx = (o) => 30 + ((o + 5) / 25) * 220, cy = (t) => 116 - ((t - 40) / 45) * 82;
+    // Weather compensation inset: −3 °C → 75 °C, 18 °C → 40 °C, and the 55 °C line below which the boilers condense.
+    const cx = (o) => 30 + ((o + 5) / 25) * 220, cy = (t) => 116 - ((t - 30) / 55) * 82;
     const comp = `<g transform="translate(14 10)"><rect x="0" y="0" width="270" height="140" rx="6" fill="#0a1316" stroke="#22363c"/>${T(12, 22, 'WEATHER COMPENSATION', 'small')}
-      <path d="M30 116H250M30 116V30" stroke="#33494f"/><path d="M${cx(-5)} ${cy(80)}H${cx(-3)}L${cx(18)} ${cy(50)}H${cx(20)}" stroke="#ff7b3f" stroke-width="2.5" fill="none"/>
-      ${T(30, 132, '−5', 'small', 'middle')}${T(250, 132, '20 °C outside', 'small', 'end')}${T(26, 34, '85', 'small', 'end')}${T(26, 118, '40', 'small', 'end')}
+      <path d="M30 116H250M30 116V30" stroke="#33494f"/><path d="M30 ${cy(55)}H250" stroke="#48e3c9" stroke-dasharray="3 4" opacity="0.6"/>${T(36, cy(55) + 14, 'return below this line: condensing', 'tiny')}
+      <path d="M${cx(-5)} ${cy(75)}H${cx(-3)}L${cx(18)} ${cy(40)}H${cx(20)}" stroke="#ff7b3f" stroke-width="2.5" fill="none"/>
+      ${T(30, 132, '−5', 'small', 'middle')}${T(250, 132, '20 °C outside', 'small', 'end')}${T(26, 34, '85', 'small', 'end')}${T(26, 118, '30', 'small', 'end')}
+      <g data-tr="compRet"><circle r="4.5" fill="none" stroke="#48e3c9" stroke-width="2"/></g>
       <g data-tr="compDot"><circle r="6" fill="#f6b73c"/></g>${V(258, 40, 'oat', 'small', 'end')}</g>`;
     const boilerBox = (x, id, k) => `<g data-eq="${id}"><rect class="hit" x="${x - 6}" y="326" width="142" height="162"/>
       <rect class="box" x="${x}" y="332" width="130" height="150" rx="6"/>${T(x + 12, 356, id, 'ttl')}${led(x + 112, 350, k + 'led')}
@@ -733,7 +736,7 @@
       const watch = B.energyWatch();
       return `<div class="grid2">
         <div class="tile"><small>Electricity now</small><b>${f0(B.lv.kw)} kW</b><span>${f0(st.kwh)} kWh since you arrived</span></div>
-        <div class="tile"><small>Gas now</small><b>${f0(B.gasKw)} kW</b><span>${f0(st.gasKwh)} kWh since you arrived</span></div>
+        <div class="tile"><small>Gas now</small><b>${f0(B.gasKw)} kW</b><span>${f0(st.gasKwh)} kWh since you arrived${B.gasKw > 1 ? ' · boilers ' + f0(B.boilerEta * 100) + ' %' : ''}</span></div>
         <div class="tile"><small>Cost since you arrived</small><b>£${f0(cost)}</b><span>${f0(co2)} kg CO₂ · 25p/kWh elec, 7p/kWh gas</span></div>
         <div class="tile"><small>Heat meter</small><b>${f0(B.lthw.hm.kw)} kW</b><span>${f0(B.lthw.hm.today)} kWh today</span></div>
         <div class="tile"><small>Cooling meter</small><b>${f0(B.chw.hm.kw)} kW</b><span>${f0(B.chw.hm.today)} kWh today</span></div>
@@ -746,16 +749,18 @@
         <div class="bar"><span>Heat recovery</span><i style="width:${Math.min(100, E.hrKwh / 15)}%"></i><em>${f0(E.hrKwh)} kWh</em></div>
         <div class="bar"><span>Night cooling</span><i style="width:${Math.min(100, E.purgeKwh / 5)}%"></i><em>${f0(E.purgeKwh)} kWh</em></div>
         <div class="bar"><span>CO₂ fresh air</span><i style="width:${Math.min(100, E.dcvKwh * 2)}%"></i><em>${f0(E.dcvKwh)} kWh</em></div>
+        <div class="bar"><span>Condensing</span><i style="width:${Math.min(100, E.condKwh / 5)}%"></i><em>${f0(E.condKwh)} kWh gas</em></div>
+        <div class="bar"><span>Chiller lockout</span><i style="width:${Math.min(100, E.chLockKwh * 2)}%"></i><em>${f0(E.chLockKwh)} kWh</em></div>
         <div class="bar warnbar"><span>FCUs fighting</span><i style="width:${Math.min(100, E.fightKwh * 4)}%"></i><em>${f1(E.fightKwh)} kWh lost</em></div>
       </div>
-      <p class="legend-note">Heat recovery: heat the wheel gave the fresh air for free (now ${f0(Math.max(0, A.Qhr))} kW). Night cooling: heat flushed out of the offices with night air. CO₂ fresh air: fan energy saved against running the AHU at full air all day.</p>
+      <p class="legend-note">Heat recovery: heat the wheel gave the fresh air for free (now ${f0(Math.max(0, A.Qhr))} kW). Night cooling: heat flushed out of the offices with night air. CO₂ fresh air: fan energy saved against running the AHU at full air all day. Condensing: gas saved by keeping the boiler return cool enough to condense (now ${f0(B.boilerEta * 100)} % efficient). Chiller lockout: chiller and pump power not used while a lone warm zone was asking.</p>
       <h3 class="sec">Floor sub-meters</h3><div class="bars">${B.floors.slice().reverse().map((f) => !B.net.commsOK(f.node) ? `<div class="bar"><span>Level ${f.n}</span><i style="width:0"></i><em class="bad">no comms</em></div>` : `<div class="bar"><span>Level ${f.n}</span><i style="width:${(100 * f.emSeen.kw) / max}%"></i><em${f.em.hand.net ? ' class="bad"' : ''}>${f1(f.emSeen.kw)} kW${f.em.hand.net ? ' (frozen)' : ''}</em></div>`).join('')}</div>`;
     };
     const effHtml = () => {
       const E = B.eff, P = B.purge, A = B.ahu;
       const why = (k, ok, label) => `<span class="cond ${ok ? 'ok' : ''}">${ok ? '✓' : '✗'} ${label}</span>`;
       const c = P.cond || {};
-      const row = (title, note, ctl) => `<div class="row"><span><b>${title}</b><br><span class="legend-note">${note}</span></span>${ctl}</div>`;
+      const row = (title, note, ctl, cls = '') => `<div class="row ${cls}"><span><b>${title}</b><br><span class="legend-note">${note}</span></span>${ctl}</div>`;
       return `<p class="note">Most of the money in a building goes on heating, cooling and fans. These strategies cut it without making anyone uncomfortable. Switch one off, speed up time and watch what it costs.</p><div class="sched">
         ${row('Optimum start', 'Works out how long each floor needs to warm up (or cool down) and starts it just early enough. It learns each floor’s rate every morning.', sw(B.sched.opt, 'opt', 'Optimum start'))}
         <div class="opttable">${B.floors.filter((f) => !f.vacant).map((f) => `<div><b>L${f.n}</b><span>${f.optStart ? (f.optMode === 'cool' ? 'pre-cooling' : 'warming up') : f.optNeed > 0.05 ? 'needs ' + OS.dur(f.optNeed * 3600) : '—'}</span><span>${f1(f.rateH)} K/h</span></div>`).join('')}</div>
@@ -766,6 +771,8 @@
         ${row('Heat recovery wheel', `Takes heat from the air leaving the building and gives it to the fresh air coming in. Now: ${f0(A.wheel)} %, ${f0(A.Qhr)} kW.`, sw(E.heatRecovery, 'eff:heatRecovery', 'Heat recovery'))}
         ${row('CO₂-controlled fresh air', `Floor dampers open as CO₂ rises, and the AHU static pressure setpoint is trimmed down to match. Now: ${f0(A.dspSpNow)} Pa.`, sw(E.dcv, 'eff:dcv', 'CO₂ control'))}
         ${row('Supply air reset', `Cooler supply air when most FCUs are cooling, warmer when most are heating. Now: ${f1(A.satSpNow)} °C.`, sw(E.satReset, 'eff:satReset', 'Supply air reset'))}
+        ${row('Weather compensation', `The colder it is outside, the hotter the heating water: 75 °C at −3 °C, 40 °C at 18 °C. Cooler water means a cooler return, so the condensing boilers condense. Now: ${f0(B.lthw.sp)} °C flow, ${f0(B.lthw.Tr)} °C return, ${f0(B.boilerEta * 100)} % efficient.`, sw(E.wcomp, 'eff:wcomp', 'Weather compensation'))}
+        ${row('Chiller lockout', `Below this outside temperature the chillers stay off unless 8 or more FCUs need cooling: the fresh air cools for free. Above it, two FCUs must ask before a chiller starts. Now: ${B.coolCalls} FCU${B.coolCalls === 1 ? '' : 's'} asking.`, `<span class="ctl2">${sw(E.chLock, 'eff:chLock', 'Chiller lockout')}${step('chlt', f0(E.chLockT) + ' °C', 'lockout temperature')}</span>`, 'two')}
         ${row('Night cooling', `After a hot day, flush the building with cool night air (AHU plus motorised vents) so tomorrow starts cooler. ${P.active ? '<b class="ok">Running now.</b>' : ''}`, sw(E.purge, 'eff:purge', 'Night cooling'))}
         <div class="conds">${why('enabled', c.enabled, 'switched on')}${why('night', c.night, 'between 22:00 and opening')}${why('hotDay', c.hotDay, 'hot day (over 23 °C)')}${why('warm', c.warm, 'offices warm')}${why('cooler', c.cooler, 'outside 3 K cooler')}${why('notCold', c.notCold, 'outside above 12 °C')}${why('empty', c.empty, 'building empty')}</div>
       </div>`;

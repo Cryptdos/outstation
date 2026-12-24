@@ -2,6 +2,9 @@
 (function (G) {
   const OS = (G.OS = G.OS || {});
 
+  // Condensing boiler efficiency (net) from the return water temperature: the flue gas only
+  // condenses, giving up its latent heat, when the return is below about 55 °C.
+  OS.condEff = (tr) => Math.min(0.97, Math.max(0.86, 0.97 - 0.004 * Math.max(0, tr - 30)));
   OS.clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
   OS.lerp = (a, b, t) => a + (b - a) * t;
   // Map x from [x0,x1] to [y0,y1], clamped by default.

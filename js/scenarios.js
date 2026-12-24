@@ -306,6 +306,24 @@
       ],
     },
     {
+      id: 'condense', blurb: 'The new condensing boilers are no better than the old ones.', title: 'Not condensing', kicker: 'Energy', level: 2,
+      season: 'spring', day: 1, hour: 6.0, pre: 6 * H,
+      brief: 'Last summer the old boilers were swapped for condensing boilers, sold as 10 % cheaper to run. The gas bills have not moved. The boiler engineer says the boilers are fine: “they only condense if you send them cool water back.” The commissioning engineer was in last week balancing the heating. Find out why the return is so hot.',
+      setup: (B) => { B.eff.wcomp = false; },
+      start: (B) => { B.eq.LTHW.hand.byp = 100; },
+      goals: [
+        { text: 'Find the LTHW flow and return temperatures', check: (B, st) => st['open:lthw'] || B.visited.has('energy') },
+        { text: 'Close the bypass the engineer left open', check: (B) => (B.eq.LTHW.hpos('byp') ?? 25) <= 25 },
+        { text: 'Turn weather compensation back on', check: (B) => B.eff.wcomp },
+        { text: 'Boilers condensing: return below 55 °C', check: (B) => B.eff.wcomp && B.lthw.Tr < 55 },
+      ],
+      hints: [
+        'Open the energy centre. Compare the flow and return temperatures: a condensing boiler wants its return below about 55 °C.',
+        'The head end’s Overrides tab lists things changed by hand on site. Anything on the heating?',
+        'Look at the head end’s Strategies tab. How hot is the heating water on a mild morning?',
+      ],
+    },
+    {
       id: 'heatwave', blurb: 'A heatwave, a warm building at 20:00, and night cooling switched off.', title: 'Heatwave', kicker: 'Energy', level: 2,
       season: 'summer', day: 1, hour: 20.0, pre: 10 * H, oatOffset: 3,
       brief: 'Third day of a heatwave. A chiller was out of action this afternoon, the offices hit 26 °C, and the concrete is still holding all that heat. Night cooling has been switched off since someone complained about fan noise. Use the cool night air to get ahead of tomorrow, so the chillers are not pre-cooling before the tenants even arrive.',

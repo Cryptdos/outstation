@@ -68,9 +68,11 @@
       this.sched = { ahu: { on: 7, off: 19, days: wk() }, fcu: { on: 7, off: 19, days: wk() }, lights: { on: 7, off: 20, days: wk() }, opt: true };
       this.holidays = new Set(); // day numbers (sim days since the start) when the building stays shut
       // Energy-saving strategies, all on in a well-commissioned building.
-      this.eff = { optStop: true, standby: true, setback: 14, setup: 28, purge: true, heatRecovery: true, dcv: true, satReset: true };
+      this.eff = { optStop: true, standby: true, setback: 14, setup: 28, purge: true, heatRecovery: true, dcv: true, satReset: true, wcomp: true, chLock: true, chLockT: 12 };
       this.purge = { active: false, day: null, dayMax: -99, prevMax: -99, cond: {}, kwh: 0 };
-      this.effStats = { hrKwh: 0, coolRecKwh: 0, purgeKwh: 0, dcvKwh: 0, fightKwh: 0 };
+      this.effStats = { hrKwh: 0, coolRecKwh: 0, purgeKwh: 0, dcvKwh: 0, fightKwh: 0, condKwh: 0, chLockKwh: 0 };
+      this.boilerEta = 0.9;
+      this.coolCalls = 0;
       this.fcuSp = 21;
       this.autoIsolate = true;
       this.alarmAcc = 0;
@@ -166,6 +168,14 @@
       if (!this.eff.dcv && A.running) add('CO₂ control is off. AHU-01 moves full air whether the floors are busy or empty.', 'g-head', 3);
       if (!this.eff.purge && this.purge.cond.hotDay && this.avgOfficeT() > 24) add('Night cooling is off, and the offices are warm after a hot day.', 'g-head');
       if (this.lthw.demand && this.chw.enable && oat > 14) add('Heating and cooling plant are both running on a mild day. Look for FCUs fighting or a passing valve.', 'b3-energy', 3);
+      const L = this.lthw, C = this.chw;
+      if ((L.b1.run || L.b2.run) && L.Tr > 55) add(`LTHW return water is ${OS.f0(L.Tr)} °C, so the condensing boilers are not condensing (${OS.f0(this.boilerEta * 100)} % efficient). Lower flow temperatures keep the return down.`, 'b3-energy', 3);
+      if (!this.eff.wcomp && L.demand) add('Weather compensation is off: the boilers make 80 °C water whatever the weather.', 'g-head');
+      if (C.enable && this.coolCalls <= 1 && this.ahu.cmd.cv <= 5) {
+        const z = this.zones.find((q) => q.cvCmd > 10);
+        add(`The chillers are running for ${z ? 'one FCU, ' + z.id : 'no FCU at all'}. One zone should not start a 250 kW chiller.`, z ? z.loc : 'rf-chw');
+      }
+      if (C.enable && oat < this.eff.chLockT) add(`The chillers are running with ${OS.f1(oat)} °C outside. Fresh air could do this cooling for free.`, 'rf-chw', 3);
       const open = this.zones.filter((z) => z.window && z.occ);
       if (open.length) add(`Windows open in occupied zones: ${open.map((z) => z.id).join(', ')}.`, open[0].loc, 3);
       const lit = this.floors.filter((f) => (h >= 21 || h < 6) && f.zones.some((z) => z.light > 0));
@@ -202,10 +212,17 @@
       for (const z of this.zones) if (z.hvCmd > th) return true;
       return false;
     }
+    // Should the chillers run? Without a lockout, one warm FCU is enough to start a 250 kW chiller.
     coolDemand() {
-      if (this.ahu.cmd.cv > 5) return true;
-      for (const z of this.zones) if (z.cvCmd > 10) return true;
-      return false;
+      let calls = 0;
+      for (const z of this.zones) if (z.cvCmd > 10) calls++;
+      this.coolCalls = calls;
+      const ahu = this.ahu.cmd.cv > 5;
+      this.coolRaw = ahu || calls > 0;
+      if (!this.eff.chLock) return this.coolRaw;
+      // Below the lockout temperature the fresh air does the cooling for free; only a big demand overrides it.
+      if (this.oatSensor < this.eff.chLockT) return calls >= 8;
+      return ahu || calls >= 2;
     }
     // Total hydraulic conductance of the open heating valves (L/s per √kPa).
     lthwConductance() {
@@ -323,7 +340,10 @@
       const floors = this.floors.reduce((s, f) => s + f.kw, 0);
       this.kw = this.mechKw + floors + 22;
       this.lv.meter(dt, this.kw);
-      this.gasKw = (L.b1.Q + L.b2.Q) / 0.9;
+      // Condensing boilers: the cooler the return water, the more heat they get from the gas.
+      const Qb = L.b1.Q + L.b2.Q;
+      this.boilerEta = OS.condEff(L.Tr);
+      this.gasKw = Qb / this.boilerEta;
       this.gasM3 += (this.gasKw * dt) / 3600 / 10.55;
       const st = this.sim.stats;
       st.kwh += (this.kw * dt) / 3600;
@@ -334,6 +354,9 @@
       if (A.Qhr > 0) E.hrKwh += (A.Qhr * dt) / 3600; else E.coolRecKwh -= (A.Qhr * dt) / 3600;
       if (this.eff.dcv && A.running && !A.purge) E.dcvKwh += (Math.max(0, A.designKw - A.kwe) * dt) / 3600;
       for (const f of this.floors) E.fightKwh += (f.kwFight * dt) / 3600;
+      E.condKwh += ((Qb / 0.86 - this.gasKw) * dt) / 3600; // gas saved against a boiler that never condenses
+      // Chiller lockout holding off a chiller (minimum load and its pump) that one warm zone would have started.
+      if (this.eff.chLock && this.coolRaw && !C.enable) E.chLockKwh += (24 * dt) / 3600;
       E.purgeKwh = this.purge.kwh;
     }
 

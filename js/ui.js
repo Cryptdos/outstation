@@ -749,6 +749,7 @@
     if (a.startsWith('eff:')) { const k = a.slice(4); B.eff[k] = !B.eff[k]; return UI.renderView(); }
     if (a.startsWith('setb:')) { B.eff.setback = OS.clamp(B.eff.setback + +a.slice(5), 8, 22); return UI.renderView(); }
     if (a.startsWith('setu:')) { B.eff.setup = OS.clamp(B.eff.setup + +a.slice(5), 22, 34); return UI.renderView(); }
+    if (a.startsWith('chlt:')) { B.eff.chLockT = OS.clamp(B.eff.chLockT + 2 * +a.slice(5), 6, 18); return UI.renderView(); }
     if (a.startsWith('day:')) { const [, k, i] = a.split(':'); const d = B.sched[k].days; d[+i] = d[+i] ? 0 : 1; return UI.renderView(); }
     if (a.startsWith('hol:')) { const d = +a.slice(4); if (B.holidays.has(d)) B.holidays.delete(d); else B.holidays.add(d); return UI.renderView(); }
     if (a.startsWith('fsch:')) {

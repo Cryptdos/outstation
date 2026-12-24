@@ -303,6 +303,7 @@
         ['State', this.lockout ? 'LOCKOUT — ' + this.reason : this.inhibit ? 'Held off — ' + this.inhibit : this.run ? (this.atTemp ? 'At temperature — burner off' : 'Firing') : 'Off'],
         ['Firing rate', OS.f0(this.fire) + ' %'],
         ['Output', OS.f0(this.Q) + ' kW of ' + this.cap],
+        ['Efficiency', this.B.lthw ? OS.f0(OS.condEff(this.B.lthw.Tr) * 100) + ' %' + (this.B.lthw.Tr < 55 ? ' (condensing)' : ' (not condensing)') : '—'],
         ['Starts today', this.starts],
       ];
     }
@@ -437,10 +438,12 @@
       this.pi.reset(30);
       this.hands = { byp: { kind: 'pos', label: 'Bypass valve' } };
     }
-    get comp() { return clamp(map(this.B.oatSensor, -3, 18, 80, 50), 45, 80); }
+    // Weather compensation: the colder it is outside, the hotter the flow. Off, the boilers make 80 °C water all year.
+    get comp() { return this.B.eff.wcomp ? clamp(map(this.B.oatSensor, -3, 18, 75, 40), 40, 75) : 80; }
     // What the outstation reads on its flow sensor.
     get Tm() { const h = this.tft.hand.sens; return h === 'open' ? -40 : h === 'short' ? 150 : this.T; }
-    get bypassC() { const h = this.hpos('byp'); return 0.02 * (h == null ? 1 : h / 100); }
+    // A small pressure-relief bypass, set a quarter open. Wind it fully open and hot flow short-circuits to the return.
+    get bypassC() { const h = this.hpos('byp'); return 0.02 * (h == null ? 0.25 : h / 100); }
     control(dt) {
       const B = this.B, oat = B.oatSensor;
       // Start on a real call for heat, then run on for 15 minutes after the last one,
@@ -542,8 +545,9 @@
     status() {
       return [
         ['Plant enabled', this.enable ? (this.demand ? 'Yes — heat demand' : 'Yes — frost protection') : 'No'],
-        ['Compensated setpoint', OS.f1(this.sp) + ' °C at ' + OS.f1(this.B.oatSensor) + ' °C outside'],
+        ['Compensated setpoint', this.B.eff.wcomp ? OS.f1(this.sp) + ' °C at ' + OS.f1(this.B.oatSensor) + ' °C outside' : OS.f1(this.sp) + ' °C — weather compensation OFF'],
         ['Flow / return', OS.f1(this.T) + ' / ' + OS.f1(this.Tr) + ' °C'],
+        ['Boilers', this.Tr < 55 ? `condensing — ${OS.f0(OS.condEff(this.Tr) * 100)} % efficient` : `not condensing (return above 55 °C) — ${OS.f0(OS.condEff(this.Tr) * 100)} %`],
         ['Heat load', OS.f0(this.loadShown) + ' kW'],
         ['Index DP', OS.f1(this.dp) + ' kPa (sp ' + this.o('DPSP', this.dpSp) + ')'],
         ['Lead boiler', this.lead === 0 ? 'B-01' : 'B-02'],
