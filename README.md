@@ -38,6 +38,7 @@ Energy efficiency has its own tab at the head end, with live cost and CO₂, sav
 - Heat recovery first in the AHU sequence · night cooling with fresh air after a hot day
 - Weather compensation, with condensing boilers whose efficiency follows the return water temperature
 - A chiller lockout, so one warm zone can't start a 250 kW chiller in winter
+- Time-of-use electricity prices, half-hourly peak demand, and demand limiting in the 16:00–19:00 red band
 - CO₂ demand-controlled ventilation with duct static pressure reset · supply air reset from zone demand
 - Time schedules with days, holidays and per-tenant hours
 

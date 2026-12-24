@@ -652,7 +652,8 @@
       else if (this.T < 8 || (lead.run && lead.load < 40)) this.lagT -= 2 * dt;
       this.lagT = clamp(this.lagT, 0, 720);
       if (this.lagT >= 600) this.lagOn = true; else if (this.lagT <= 0) this.lagOn = false;
-      lag.cmd = this.enable && proven && this.lagOn;
+      // Demand limiting holds the lag chiller off while the building is over its kW limit.
+      lag.cmd = this.enable && proven && this.lagOn && B.shed.stage < 1;
       const c = { T: this.T, flow, power: pw };
       this.c1.update(dt, c);
       this.c2.update(dt, c);
@@ -1173,7 +1174,7 @@
         const coast = comms && this.lastStop; // optimum stop: let the floor drift to closing time
         const db = coast ? 1.5 : standby ? 2 : 0.5;
         this.spH = sp - db;
-        this.spC = sp + db;
+        this.spC = sp + db + (B.shed.stage >= 2 ? 1 : 0); // demand limiting: cool 1 K later
         let h = this.hp.update(this.spH, t, dt, true);
         let c = this.cp.update(this.spC, t, dt, true);
         if (t < sp) { this.cp.reset(); c = 0; }

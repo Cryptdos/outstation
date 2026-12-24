@@ -176,7 +176,7 @@
       this.timeline = []; // scripted events [{at, fn, done}]
       this.stats = {
         ticketsRaised: 0, ticketsResolved: 0, repairs: 0, nff: 0, inspections: 0,
-        comfortOk: 0, comfortAll: 0, kwh: 0, gasKwh: 0, waterL: 0,
+        comfortOk: 0, comfortAll: 0, kwh: 0, gasKwh: 0, waterL: 0, elecCost: 0,
       };
       this.paused = false;
     }

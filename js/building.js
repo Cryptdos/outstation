@@ -68,7 +68,11 @@
       this.sched = { ahu: { on: 7, off: 19, days: wk() }, fcu: { on: 7, off: 19, days: wk() }, lights: { on: 7, off: 20, days: wk() }, opt: true };
       this.holidays = new Set(); // day numbers (sim days since the start) when the building stays shut
       // Energy-saving strategies, all on in a well-commissioned building.
-      this.eff = { optStop: true, standby: true, setback: 14, setup: 28, purge: true, heatRecovery: true, dcv: true, satReset: true, wcomp: true, chLock: true, chLockT: 12 };
+      this.eff = { optStop: true, standby: true, setback: 14, setup: 28, purge: true, heatRecovery: true, dcv: true, satReset: true, wcomp: true, chLock: true, chLockT: 12, demandLimit: true, kwLimit: 240 };
+      // Demand limiting and half-hourly peak demand (what the supplier's meter records).
+      this.shed = { stage: 0, overT: 0, underT: 0, mins: 0 };
+      this.hh = { kwh: 0, n: -1, last: 0 };
+      this.peak = { kw: 0, at: 0, red: false, redKw: 0 };
       this.purge = { active: false, day: null, dayMax: -99, prevMax: -99, cond: {}, kwh: 0 };
       this.effStats = { hrKwh: 0, coolRecKwh: 0, purgeKwh: 0, dcvKwh: 0, fightKwh: 0, condKwh: 0, chLockKwh: 0 };
       this.boilerEta = 0.9;
@@ -175,6 +179,8 @@
         const z = this.zones.find((q) => q.cvCmd > 10);
         add(`The chillers are running for ${z ? 'one FCU, ' + z.id : 'no FCU at all'}. One zone should not start a 250 kW chiller.`, z ? z.loc : 'rf-chw');
       }
+      if (this.shed.stage) add(`Demand limiting is shedding load (stage ${this.shed.stage}): ${this.shed.stage >= 2 ? 'the lag chiller is held off and the FCUs cool 1 K later' : 'the lag chiller is held off'}.`, 'g-head', 3);
+      if (this.peak.redKw > this.eff.kwLimit) add(`Demand reached ${OS.f0(this.peak.redKw)} kW in the red band today, over the ${OS.f0(this.eff.kwLimit)} kW limit.`, 'g-head');
       if (C.enable && oat < this.eff.chLockT) add(`The chillers are running with ${OS.f1(oat)} °C outside. Fresh air could do this cooling for free.`, 'rf-chw', 3);
       const open = this.zones.filter((z) => z.window && z.occ);
       if (open.length) add(`Windows open in occupied zones: ${open.map((z) => z.id).join(', ')}.`, open[0].loc, 3);
@@ -279,6 +285,7 @@
       this.evac = OS.ramp(this.evac || 0, this.fire.active ? 1 : 0, dt / (this.fire.active ? 300 : 1200));
       this.lv.update(dt);
       this.net.update(dt);
+      this.demandUpdate(dt);
       this.purgeUpdate(dt);
       for (const f of this.floors) f.control(dt);
       this.ahu.control(dt);
@@ -331,7 +338,45 @@
       if (P.active && A.running) P.kwh += (1.206 * A.Q * Math.max(0, A.Teat - A.Tsa) * dt) / 3600;
     }
 
+    // Electricity price now: cheaper at night, dearest in the 16:00–19:00 weekday red band.
+    get tariff() {
+      const h = this.sim.hour;
+      if (h >= 23 || h < 7) return { p: 0.15, band: 'night' };
+      if (this.workday && h >= 16 && h < 19) return { p: 0.45, band: 'red band' };
+      return { p: 0.25, band: 'day' };
+    }
+    // Demand limiting in the red band: if the building's load stays over the limit, shed in two stages —
+    // first hold the lag chiller off, then let the FCUs drift 1 K warmer before they cool.
+    // Comfort comes first: if the offices get too warm, it gives the load back.
+    demandUpdate(dt) {
+      const S = this.shed, E = this.eff;
+      this.kw1 = this.kw1 === undefined ? this.kw || 0 : this.kw1 + ((this.kw || 0) - this.kw1) * Math.min(1, dt / 60);
+      S.tooWarm = this.avgOfficeT() > this.fcuSp + 1.5;
+      if (!E.demandLimit || this.tariff.band !== 'red band' || S.tooWarm) { S.stage = 0; S.overT = S.underT = 0; return; }
+      // Only bring load back when there is room for it, or it trips straight back over.
+      const room = S.stage === 1 ? 45 : 20;
+      if (this.kw1 > E.kwLimit) { S.overT += dt; S.underT = 0; }
+      else if (this.kw1 < E.kwLimit - room) { S.underT += dt; S.overT = 0; }
+      else { S.overT = 0; S.underT = 0; }
+      if (S.overT > 120 && S.stage < 2) { S.stage++; S.overT = 0; }
+      if (S.underT > 600 && S.stage > 0) { S.stage--; S.underT = 0; }
+      if (S.stage) S.mins += dt / 60;
+    }
+    // "Today" counters roll over at midnight, like the meters' daily registers.
+    newDay() {
+      this.peak = { kw: 0, at: 0, red: false, redKw: 0 };
+      this.shed.mins = 0;
+      this.floors.forEach((f) => { f.today = 0; });
+      this.lv.today = 0;
+      this.water.today = 0;
+      this.water.bmsToday = 0;
+      this.lthw.hm.today = 0;
+      this.chw.hm.today = 0;
+      this.lthw.b1.starts = this.lthw.b2.starts = 0;
+    }
     meters(dt) {
+      if (this.lastDay !== undefined && this.today !== this.lastDay) this.newDay();
+      this.lastDay = this.today;
       const L = this.lthw, C = this.chw, A = this.ahu, W = this.water, S = this.sump;
       const pumps = [L.p1a, L.p1b, L.p2a, L.p2b, C.pa, C.pb, W.bp1, W.bp2, S.pa, S.pb].reduce((s, p) => s + p.elecKw, 0);
       const boilers = (L.b1.run ? 0.4 : 0) + (L.b2.run ? 0.4 : 0);
@@ -340,6 +385,20 @@
       const floors = this.floors.reduce((s, f) => s + f.kw, 0);
       this.kw = this.mechKw + floors + 22;
       this.lv.meter(dt, this.kw);
+      // Half-hourly demand: the average kW over each half hour. The day's highest sets the peak.
+      const hn = Math.floor(this.sim.t / 1800);
+      if (hn !== this.hh.n) {
+        if (this.hh.n >= 0) {
+          const kw = this.hh.kwh * 2;
+          this.hh.last = kw;
+          const h = ((this.hh.n * 1800) % 86400) / 3600, red = this.workday && h >= 16 && h < 19;
+          if (kw > this.peak.kw) Object.assign(this.peak, { kw, at: this.hh.n * 1800, red });
+          if (red && kw > this.peak.redKw) this.peak.redKw = kw;
+        }
+        this.hh.n = hn;
+        this.hh.kwh = 0;
+      }
+      this.hh.kwh += (this.kw * dt) / 3600;
       // Condensing boilers: the cooler the return water, the more heat they get from the gas.
       const Qb = L.b1.Q + L.b2.Q;
       this.boilerEta = OS.condEff(L.Tr);
@@ -347,6 +406,7 @@
       this.gasM3 += (this.gasKw * dt) / 3600 / 10.55;
       const st = this.sim.stats;
       st.kwh += (this.kw * dt) / 3600;
+      st.elecCost += (this.kw * dt * this.tariff.p) / 3600;
       st.gasKwh += (this.gasKw * dt) / 3600;
       st.waterL += (W.flow * dt) / 60;
       // What the energy strategies are doing.

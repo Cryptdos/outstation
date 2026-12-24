@@ -194,6 +194,12 @@ run(B, 600);
 check('weather compensation off: 80 °C flow on a mild day', B.lthw.sp === 80 || !B.lthw.demand, OS.f0(B.lthw.sp) + ' °C');
 check('weather compensation off: the energy watch says so', B.energyWatch().some((x) => /Weather compensation is off/.test(x.text)));
 
+// Demand limiting on a hot weekday: the red band half hours stay under the limit.
+const hot = (dl) => { const H = new OS.Building({ season: 'summer', day: 2, hour: 12, seed: 5, oatOffset: 3 }); H.eff.demandLimit = dl; H.prewarm(6 * 3600); run(H, 7 * 3600); return H; };
+const Hon = hot(true), Hoff = hot(false);
+check('demand limiting off: the red band peak goes over the limit', Hoff.peak.redKw > Hoff.eff.kwLimit, OS.f0(Hoff.peak.redKw) + ' kW');
+check('demand limiting on: the red band peak stays near the limit', Hon.peak.redKw < Hon.eff.kwLimit + 8 && Hon.peak.redKw < Hoff.peak.redKw, OS.f0(Hon.peak.redKw) + ' kW, limit ' + Hon.eff.kwLimit);
+
 B = fresh();
 B.eq['GSV-01'].hand.shut = true;
 B.zone('FCU-1-N1').hand.iso = true;

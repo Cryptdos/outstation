@@ -590,3 +590,5 @@ b.ok { color: var(--green); }
   .sched .row.two { grid-template-columns: minmax(0, 1fr); }
   .sched .row.two .ctl2 { justify-content: flex-start; }
 }
+b.warn { color: var(--amber); }
+.tile b.bad { color: var(--red); }

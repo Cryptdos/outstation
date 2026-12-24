@@ -731,13 +731,14 @@
     };
     const energyHtml = () => {
       const st = B.sim.stats, E = B.effStats, A = B.ahu;
-      const cost = st.kwh * 0.25 + st.gasKwh * 0.07, co2 = st.kwh * 0.207 + st.gasKwh * 0.183;
+      const cost = st.elecCost + st.gasKwh * 0.07, co2 = st.kwh * 0.207 + st.gasKwh * 0.183, tar = B.tariff;
       const max = Math.max(10, ...B.floors.map((f) => f.kw));
       const watch = B.energyWatch();
       return `<div class="grid2">
         <div class="tile"><small>Electricity now</small><b>${f0(B.lv.kw)} kW</b><span>${f0(st.kwh)} kWh since you arrived</span></div>
         <div class="tile"><small>Gas now</small><b>${f0(B.gasKw)} kW</b><span>${f0(st.gasKwh)} kWh since you arrived${B.gasKw > 1 ? ' · boilers ' + f0(B.boilerEta * 100) + ' %' : ''}</span></div>
-        <div class="tile"><small>Cost since you arrived</small><b>£${f0(cost)}</b><span>${f0(co2)} kg CO₂ · 25p/kWh elec, 7p/kWh gas</span></div>
+        <div class="tile"><small>Cost since you arrived</small><b>£${f0(cost)}</b><span>${f0(co2)} kg CO₂ · electricity now ${f0(tar.p * 100)}p/kWh (${tar.band}), gas 7p</span></div>
+        <div class="tile"><small>Peak demand today</small><b${B.peak.kw > B.eff.kwLimit ? ' class="bad"' : ''}>${f0(B.peak.kw)} kW</b><span>${B.peak.kw ? 'half hour from ' + OS.hhmm(B.peak.at) : 'no full half hour yet'} · red band peak ${B.peak.redKw ? f0(B.peak.redKw) + ' kW' : '—'} (limit ${f0(B.eff.kwLimit)})${B.shed.stage ? ' · <b class="warn">shedding</b>' : ''}</span></div>
         <div class="tile"><small>Heat meter</small><b>${f0(B.lthw.hm.kw)} kW</b><span>${f0(B.lthw.hm.today)} kWh today</span></div>
         <div class="tile"><small>Cooling meter</small><b>${f0(B.chw.hm.kw)} kW</b><span>${f0(B.chw.hm.today)} kWh today</span></div>
         <div class="tile"><small>Water</small><b>${f1(B.water.bmsFlow)} L/min</b><span>${f1(B.water.bmsToday / 1000)} m³ today</span></div>
@@ -773,6 +774,7 @@
         ${row('Supply air reset', `Cooler supply air when most FCUs are cooling, warmer when most are heating. Now: ${f1(A.satSpNow)} °C.`, sw(E.satReset, 'eff:satReset', 'Supply air reset'))}
         ${row('Weather compensation', `The colder it is outside, the hotter the heating water: 75 °C at −3 °C, 40 °C at 18 °C. Cooler water means a cooler return, so the condensing boilers condense. Now: ${f0(B.lthw.sp)} °C flow, ${f0(B.lthw.Tr)} °C return, ${f0(B.boilerEta * 100)} % efficient.`, sw(E.wcomp, 'eff:wcomp', 'Weather compensation'))}
         ${row('Chiller lockout', `Below this outside temperature the chillers stay off unless 8 or more FCUs need cooling: the fresh air cools for free. Above it, two FCUs must ask before a chiller starts. Now: ${B.coolCalls} FCU${B.coolCalls === 1 ? '' : 's'} asking.`, `<span class="ctl2">${sw(E.chLock, 'eff:chLock', 'Chiller lockout')}${step('chlt', f0(E.chLockT) + ' °C', 'lockout temperature')}</span>`, 'two')}
+        ${row('Demand limiting', `In the 16:00–19:00 red band, when electricity costs most and the peak half hour is charged for, keep the building under a kW limit. Over it for 2 minutes: hold the lag chiller off, then let the FCUs drift 1 K warmer before they cool. If the offices get too warm, it gives the load back. Now: ${f0(B.kw1 || B.kw)} kW${B.shed.stage ? `, <b class="warn">shedding stage ${B.shed.stage}</b>` : B.shed.tooWarm && B.tariff.band === 'red band' ? ', not shedding: offices too warm' : ''}.`, `<span class="ctl2">${sw(E.demandLimit, 'eff:demandLimit', 'Demand limiting')}<span class="stepper"><button data-act="kwl:-10" aria-label="Lower the kW limit">−</button><b>${f0(E.kwLimit)} kW</b><button data-act="kwl:10" aria-label="Raise the kW limit">+</button></span></span>`, 'two')}
         ${row('Night cooling', `After a hot day, flush the building with cool night air (AHU plus motorised vents) so tomorrow starts cooler. ${P.active ? '<b class="ok">Running now.</b>' : ''}`, sw(E.purge, 'eff:purge', 'Night cooling'))}
         <div class="conds">${why('enabled', c.enabled, 'switched on')}${why('night', c.night, 'between 22:00 and opening')}${why('hotDay', c.hotDay, 'hot day (over 23 °C)')}${why('warm', c.warm, 'offices warm')}${why('cooler', c.cooler, 'outside 3 K cooler')}${why('notCold', c.notCold, 'outside above 12 °C')}${why('empty', c.empty, 'building empty')}</div>
       </div>`;

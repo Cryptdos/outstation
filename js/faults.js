@@ -120,6 +120,7 @@
     { group: 'Energy', id: 'nopurge', name: 'Night cooling switched off', apply: (B) => { B.eff.purge = false; } },
     { group: 'Energy', id: 'nowc', name: 'Weather compensation switched off (80 °C all year)', apply: (B) => { B.eff.wcomp = false; } },
     { group: 'Energy', id: 'nochl', name: 'Chiller lockout switched off', apply: (B) => { B.eff.chLock = false; } },
+    { group: 'Energy', id: 'nodl', name: 'Demand limiting switched off', apply: (B) => { B.eff.demandLimit = false; } },
     { group: 'Life safety', id: 'mains', name: 'Mains power cut', apply: (B) => { B.lv.faults.mainsFail = true; } },
     { group: 'Life safety', id: 'gen', name: 'Generator batteries go flat', apply: (B) => { B.eq['GEN-01'].faults.noStart = true; } },
     { group: 'Life safety', id: 'fire', lvl: true, name: 'Fire alarm on a floor', apply: (B, n) => { B.fire.trigger('L' + n); } },
