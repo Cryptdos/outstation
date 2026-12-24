@@ -861,11 +861,18 @@
         ${row('FCU fans stop', st(fcuOff, 20), offline.length ? `BMS broadcast — cannot reach ${lost.length} FCUs on ${offline.join(', ')}` : 'BMS broadcast')}
         ${row('Lifts return to ground', st(liftsHome, 60), 'lift controllers')}
         ${row('Plant room gas valve closes', Fi.zone === 'B3' ? st(!Fi.gasOK, 5) : 'na', 'plant room fires only')}
+        ${row('Café kitchen gas closes', B.kit.gas ? st(false, 5) : 'ok', 'kitchen interlock panel')}
         ${row('Everyone leaves the building', B.evac > 0.97 ? 'ok' : 'wip', f0(B.evac * 100) + ' % out')}
       </tbody></table>`;
     };
+    const kit = () => {
+      const K = B.kit, lamp = (on, cls, label, eq) => `<button class="klamp ${on ? cls : ''}" data-eq="${eq}"><i></i>${label}</button>`;
+      return `<div class="kpanel">${lamp(K.ef.proven || K.ef.faults.psStuck, 'g', 'Extract proved', 'KEF')}${lamp(K.sf.proven, 'g', 'Supply proved', 'KSF')}${lamp(K.gas, 'g', 'Gas on', 'KGV')}${lamp(!!K.trip, 'r', 'Tripped', 'KIT')}${lamp(K.co2 > 2800, 'a', 'CO₂ ' + f0(K.co2), 'KIT')}</div>
+        <p class="legend-note">${K.gas ? 'Gas on.' : K.proving > 0 ? 'Proving the pipework… ' + f0(K.proving) + ' s' : K.trip ? 'Tripped: ' + K.trip + '.' : 'Gas off.'}</p>
+        <div class="acts">${K.gas ? '' : act('kit-reset', 'Press the gas reset button', K.trip ? 'warn' : '')}${act('eq:KIT', 'Interlock panel')}</div>`;
+    };
     return {
-      key: 'fire', title: 'Reception', level: 'Ground · fire alarm panel', html: true,
+      key: 'fire', title: 'Reception', level: 'Ground · fire panel and café', html: true,
       render: () => `<div class="html-view">
         <h3 class="sec">Fire alarm panel</h3>
         <div class="firepanel">${zones.map((z) => `<div class="fz ${Fi.active && Fi.zone === z ? 'on' : ''}"><i></i>${z}</div>`).join('')}</div>
@@ -875,15 +882,19 @@
         <h3 class="sec">Cause &amp; effect</h3>
         <div id="ce-live">${ce()}</div>
         <p class="note">The fire panel tells the building what to do. The BMS input is fail-safe: the contact opens on fire, so a broken wire also looks like a fire.</p>
+        <h3 class="sec">Café kitchen · gas interlock</h3>
+        <div id="kit-live">${kit()}</div>
+        <p class="note">Gas only flows with the canopy extract and the supply fan both proved by their pressure switches. Any trip — a fan, the red knock-off button, high CO₂, a fire alarm — shuts the gas and stays shut until someone presses reset. Before it opens, the panel checks the pipework holds pressure: an appliance tap left on fails that test.</p>
       </div>`,
-      live: () => ({ '#ce-live': ce() }),
-      equips: () => ['FIRE', 'GSV-01', ...B.floors.map((f) => 'FD-' + f.n)], trends: [],
+      live: () => ({ '#ce-live': ce(), '#kit-live': kit() }),
+      equips: () => ['FIRE', 'GSV-01', 'KIT', 'KEF', 'KSF', 'KGV', ...B.floors.map((f) => 'FD-' + f.n)], trends: [],
       side: () => kv([
         ['Panel', Fi.active ? 'FIRE — zone ' + Fi.zone : 'Normal', Fi.active ? 'bad' : 'good'],
         ['Sounders', Fi.active ? (Fi.silenced ? 'Silenced' : 'SOUNDING') : 'Off'],
         ['Evacuation', B.evac > 0.05 ? f0(B.evac * 100) + ' % out' : 'Building normal'],
-        ['Gas valve', B.gasOK ? 'Open' : 'CLOSED', B.gasOK ? '' : 'bad'],
-      ]) + `<p class="note">After a reset, check that everything really came back: AHU, floor dampers and the gas valve if the fire was in the plant room.</p>`,
+        ['Plant room gas', B.gasOK ? 'Open' : 'CLOSED', B.gasOK ? '' : 'bad'],
+        ['Café kitchen gas', B.kit.gas ? 'On' : B.kit.trip ? 'TRIPPED' : 'Off', B.kit.trip ? 'bad' : ''],
+      ]) + `<p class="note">After a reset, check that everything really came back: AHU, floor dampers, the plant room gas valve if the fire was in the plant room, and the café gas, which always needs its own reset.</p>`,
     };
   }
 

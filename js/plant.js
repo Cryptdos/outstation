@@ -2286,6 +2286,101 @@
   }
   OS.ChangingRooms = ChangingRooms;
 
+  /* ---------- Café kitchen: ventilation and gas interlock (as in commercial kitchens) ---------- */
+  // The gas solenoid only opens with the extract and supply fans proved by their pressure switches, after a
+  // short pressure-proving test that catches an appliance tap left open. Any trip latches: a fan failure, the
+  // emergency knock-off button, high CO₂ or the fire alarm. Someone has to press reset before gas comes back.
+  class Kitchen extends Equip {
+    constructor(B) {
+      const L = 'g-fire', N = 'OS-04';
+      super(B, 'KIT', 'Café kitchen gas interlock panel', 'kitchen', L, N);
+      Object.assign(this, { gas: false, trip: '', proving: 0, co2: 450, cooking: false, opened: -1 });
+      this.ef = smallFan(B, 'KEF', 'Kitchen canopy extract fan', L, N);
+      this.sf = smallFan(B, 'KSF', 'Kitchen supply fan', L, N);
+      this.valve = new Part(B, 'KGV', 'Kitchen gas solenoid valve', 'kgasvalve', L, N, {
+        points: () => [P('OPEN', 'Kitchen gas valve open', 'DI', () => this.gas, '', () => OS.wire.contact(this.gas))],
+        status: () => [['Valve', this.gas ? 'Open' : this.proving > 0 ? 'Proving…' : 'Closed' + (this.trip ? ' — ' + this.trip : '')]],
+      });
+      this.hands = {
+        estop: { kind: 'toggle', label: 'Emergency gas knock-off button', note: 'The emergency knock-off button has been pressed (twist to release).' },
+        tap: { kind: 'toggle', label: 'Hob tap left on', note: 'A hob tap has been left on.' },
+      };
+    }
+    get proved() { return (this.ef.proven || this.ef.faults.psStuck) && this.sf.proven; }
+    pressReset() {
+      if (this.gas) return 'Gas is already on.';
+      const why = this.blocker();
+      if (why) return 'Reset refused: ' + why + '.';
+      this.trip = '';
+      this.proving = 30;
+      return 'Reset pressed. The panel proves the gas pipework holds pressure for 30 seconds, then opens the valve.';
+    }
+    blocker() {
+      if (this.hand.estop) return 'the emergency knock-off button is still pressed';
+      if (this.B.fire.active) return 'the fire alarm is active';
+      if (!this.ef.proven && !this.ef.faults.psStuck) return 'the extract fan is not proved';
+      if (!this.sf.proven) return 'the supply fan is not proved';
+      if (this.co2 > 2800) return 'CO₂ is still high';
+      return '';
+    }
+    update(dt) {
+      const B = this.B, h = this.sim.hour;
+      const hours = B.workday && h >= 7 && h < 15.5;
+      this.cooking = hours && h >= 7.5 && h < 14.5;
+      const pw = B.lv.ok('nonEss');
+      this.ef.step(dt, !!this.o('EN', hours), pw);
+      this.sf.step(dt, !!this.o('EN', hours), pw);
+      // The chef presses "gas on" when they start in the morning, if the panel lets them.
+      if (this.cooking && !this.gas && !this.proving && !this.trip && this.opened !== B.today && !this.blocker()) { this.opened = B.today; this.proving = 30; }
+      if (this.proving > 0) {
+        this.proving -= dt;
+        if (this.blocker()) { this.proving = 0; }
+        else if (this.proving <= 0) {
+          if (this.hand.tap) { this.trip = 'gas proving failed: pressure dropped, an appliance is open'; }
+          else this.gas = true;
+        }
+      }
+      // Trips, latched until someone resets.
+      if (this.gas) {
+        let why = '';
+        if (this.hand.estop) why = 'emergency knock-off pressed';
+        else if (B.fire.active) why = 'fire alarm';
+        else if (!this.proved) why = !this.sf.proven ? 'supply fan failed' : 'extract fan failed';
+        else if (this.co2 > 5000) why = 'CO₂ over 5,000 ppm';
+        if (why) { this.gas = false; this.trip = why; }
+      }
+      if (!hours && this.gas) { this.gas = false; } // switched off at the end of the day
+      // CO₂ from the gas burners builds up if the canopy is not really extracting (greasy filters, a stuck pressure switch).
+      const burning = this.gas && this.cooking;
+      const extract = this.ef.run && !this.ef.faults.belt ? (this.ef.faults.grease ? 0.25 : 1) : 0;
+      this.co2 = clamp(this.co2 + dt * ((burning ? 6 : 0) - extract * (this.co2 - 450) / 120 - (this.co2 - 450) / 3000), 420, 9000);
+    }
+    alarms() {
+      const A = this.sim.alarms, L = this.loc;
+      A.set('kit:trip', !!this.trip, { text: 'Café kitchen gas interlock tripped: ' + this.trip, pri: 2, loc: L });
+      A.set('kit:co2', this.co2 > 2800, { text: 'Café kitchen CO₂ high (' + OS.f0(this.co2) + ' ppm)', pri: this.co2 > 5000 ? 1 : 2, loc: L });
+    }
+    points() {
+      return [
+        P('EF', 'Extract fan proved (pressure switch)', 'DI', () => this.ef.proven || this.ef.faults.psStuck, '', () => OS.wire.contact(this.ef.proven || !!this.ef.faults.psStuck)),
+        P('SF', 'Supply fan proved (pressure switch)', 'DI', () => this.sf.proven, '', () => OS.wire.contact(this.sf.proven)),
+        P('GAS', 'Gas valve open', 'DI', () => this.gas, '', () => OS.wire.contact(this.gas)),
+        P('CO2', 'Kitchen CO₂', 'AI', () => this.co2, 'ppm', () => OS.wire.ma(this.co2, 0, 10000)),
+        P('EN', 'Kitchen fans enable', 'DO', () => this.ef.run, '', () => OS.wire.relay(this.ef.run)),
+      ];
+    }
+    status() {
+      return [
+        ['Gas', this.gas ? 'ON' : this.proving > 0 ? 'Proving (' + OS.f0(this.proving) + ' s)' : 'OFF' + (this.trip ? ' — tripped: ' + this.trip : '')],
+        ['Extract fan', this.ef.proven ? 'Proved' : this.ef.run ? 'Running, not proved' : 'Off'],
+        ['Supply fan', this.sf.proven ? 'Proved' : this.sf.run ? 'Running, not proved' : 'Off'],
+        ['CO₂', OS.f0(this.co2) + ' ppm (warning 2,800, gas off 5,000)'],
+      ];
+    }
+    actions() { return [{ label: 'Press the gas reset button', fn: () => this.pressReset(), show: !this.gas }]; }
+  }
+  OS.Kitchen = Kitchen;
+
   /* ---------- Fire alarm interface ---------- */
   class Fire extends Equip {
     constructor(B) {

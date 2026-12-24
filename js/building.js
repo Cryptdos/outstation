@@ -28,7 +28,7 @@
   LAYOUT.push(
     {
       lv: 'G', name: 'Ground', cells: [
-        { id: 'g-fire', title: 'Reception', sub: 'Fire alarm panel', view: 'fire', icon: 'reception' },
+        { id: 'g-fire', title: 'Reception', sub: 'Fire panel · café gas', view: 'fire', icon: 'reception' },
         { id: 'g-head', title: 'Security office', sub: 'BMS head end', view: 'head', icon: 'headend' },
         { id: 'g-train', title: 'Training room', sub: 'Signal bench', view: 'bench', icon: 'bench' },
       ],
@@ -100,6 +100,7 @@
       this.bins = new OS.BinStore(this);
       this.dry = new OS.DryingRoom(this);
       this.chg = new OS.ChangingRooms(this);
+      this.kit = new OS.Kitchen(this);
       this.lifts = new OS.Lifts(this);
       this.bench = OS.Bench ? new OS.Bench() : null;
       this.zones = [];
@@ -309,6 +310,7 @@
       this.bins.update(dt);
       this.dry.update(dt);
       this.chg.update(dt);
+      this.kit.update(dt);
       this.lthw.hydraulics(dt);
       this.chw.hydraulics(dt);
       this.ahu.physics(dt);
@@ -462,7 +464,7 @@
       const A = this.sim.alarms;
       // Plant alarms travel from the outstations to the head end. One it cannot reach stays as it was.
       A.seen = (node) => this.net.commsOK(node);
-      for (const eq of [this.lthw, this.chw, this.ahu, ...this.floors, this.lv, this.water, this.sump, this.dhw, this.comms, this.bins, this.dry, this.chg, this.fire, this.lifts]) {
+      for (const eq of [this.lthw, this.chw, this.ahu, ...this.floors, this.lv, this.water, this.sump, this.dhw, this.comms, this.bins, this.dry, this.chg, this.kit, this.fire, this.lifts]) {
         A.src = eq.node || null;
         eq.alarms();
       }
@@ -512,6 +514,7 @@
           test: () => f.leakFlow > 2,
         });
       }
+      T.rule({ id: 'nogas', loc: 'g-fire', from: 'Café', persist: 600, title: 'No gas in the café kitchen', text: '"The hobs won’t light and the gas panel has a red light on."', test: () => this.kit.cooking && !this.kit.gas });
       T.rule({ id: 'binsmell', loc: 'b2-bins', from: 'Café', persist: 600, title: 'Smell from the bin store', text: '"The bin store stinks, and it is coming into the loading bay."', test: () => this.bins.odour > 0.6 });
       T.rule({ id: 'showers', loc: 'b1-change', from: 'Cyclists', persist: 300, title: 'No water in the showers', text: '"The showers in the changing rooms are not working at all."', test: () => this.chg.frozen && this.sim.hour > 6 && this.sim.hour < 21 });
       T.rule({ id: 'nowater', loc: 'b2-water', from: 'Cleaners', persist: 300, title: 'No water in the toilets', text: '"None of the taps or toilets work on any floor."', test: () => !this.water.boosterOK && this.sim.hour > 6 && this.sim.hour < 21 });

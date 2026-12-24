@@ -32,6 +32,8 @@ const fixes = {
   condense: (B) => { B.visited.add('energy'); B.putBack('LTHW', 'byp'); B.eff.wcomp = true; },
   comms: (B) => { const C = B.comms; const du = C.a.faults.condFan ? C.a : C.b, sb = du === C.a ? C.b : C.a; B.st['insp:' + du.id] = true; B.putBack(sb.id, 'iso'); C.fail = [false, false]; },
   comms2: (B) => { const C = B.comms; const du = C.a.faults.condFan ? C.a : C.b; du.repair(); du.reset(); },
+  kitchen: (B) => { B.st['open:kitchen'] = true; B.eq.KEF.repair(); delete B.kit.hand.tap; },
+  kitchen2: (B) => { B.kit.pressReset(); },
   meter: (B) => { B.st['open:sensor'] = true; B.st['meter:TT-COMMS|T:ohm:lift'] = true; B.eq['TT-COMMS'].repair(); },
   frozen: (B) => { B.st['insp:TH-2'] = true; B.putBack('TH-3', 'iso'); B.eq['TH-2'].repair(); },
   legionella: (B) => {
@@ -53,6 +55,7 @@ const plans = {
   comms: { before: 600, mid: 1800, after: 3600 },
   frozen: { before: 600, mid: 0, after: 3 * 3600 },
   meter: { before: 600, mid: 0, after: 3600 },
+  kitchen: { before: 600, mid: 120, after: 900 },
 };
 const only = process.argv[2];
 for (const sc of OS.SCENARIOS) {

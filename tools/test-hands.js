@@ -252,6 +252,24 @@ B.eq['EM-6'].faults.mbAddr = true;
 run(B, 30);
 check('meter on the wrong Modbus address: not replying alarm', alarm(B, 'Level 6 electricity meter not replying'));
 
+// Café kitchen gas interlock.
+const kit = (fn, h = 11) => { const K = new OS.Building({ season: 'spring', day: 2, hour: h, seed: 5 }); K.prewarm(5 * 3600); if (fn) fn(K); return K; };
+B = kit();
+check('café gas is on at lunchtime with both fans proved', B.kit.gas);
+B.kit.hand.estop = true; run(B, 5);
+check('emergency knock-off: gas off and latched', !B.kit.gas && /knock-off/.test(B.kit.trip));
+delete B.kit.hand.estop; run(B, 60);
+check('knock-off released: gas stays off until reset', !B.kit.gas);
+B.kit.hand.tap = true; B.kit.pressReset(); run(B, 40);
+check('reset with a hob tap left on: the gas proving fails', !B.kit.gas && /proving failed/.test(B.kit.trip), B.kit.trip);
+delete B.kit.hand.tap; B.kit.pressReset(); run(B, 40);
+check('tap off and reset: gas back on', B.kit.gas);
+B.fire.trigger('G'); run(B, 5);
+check('fire alarm: café gas closes', !B.kit.gas && B.kit.trip === 'fire alarm');
+B = kit((K) => { K.kit.ef.faults.psStuck = true; K.kit.ef.faults.belt = true; });
+run(B, 1800);
+check('extract dead but its pressure switch stuck made: gas stays on and CO₂ climbs to a shutdown', B.kit.co2 > 2800 || /CO₂/.test(B.kit.trip), OS.f0(B.kit.co2) + ' ppm, ' + (B.kit.trip || 'gas on'));
+
 // Hot water: switch off both secondary pumps and the loop goes cold.
 B = fresh();
 B.eq.P5A.hand.iso = true; B.eq.P5B.hand.iso = true;

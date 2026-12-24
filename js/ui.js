@@ -785,6 +785,7 @@
       case 'fire-reset': msg = B.fire.reset(); break;
       case 'fire-test': { const z = $('#fire-zone'); msg = B.fire.trigger(z ? z.value : 'L2'); break; }
       case 'dhw-past': msg = B.dhw.startPast(); break;
+      case 'kit-reset': msg = B.kit.pressReset(); break;
     }
     if (msg) UI.toast(msg);
     if (UI.view && UI.view.html) UI.renderView(); else UI.renderSide();

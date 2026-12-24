@@ -397,6 +397,23 @@
       ],
     },
     {
+      id: 'kitchen', blurb: 'Lunchtime, and the café has no gas.', title: 'No gas in the café', kicker: 'Gas interlock', level: 1,
+      season: 'spring', day: 2, hour: 11.2, pre: 5 * H,
+      brief: 'The café manager is at reception: the hobs went out mid-morning and the gas panel has a red light. Lunch starts at twelve. Get the gas back on safely — the panel is there for a reason, so don’t try to get round it.',
+      start: (B) => { B.kit.ef.faults.belt = true; B.kit.hand.tap = true; },
+      goals: [
+        { text: 'Find out why the gas tripped', check: (B, st) => st['open:kitchen'] || st['insp:KEF'] },
+        { text: 'Get the extract fan proved again', check: (B) => B.kit.ef.proven },
+        { text: 'Gas back on', check: (B) => B.kit.gas },
+        { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Open the reception and look at the café kitchen panel. Which lamp is out?',
+        'The extract fan runs but its pressure switch never proves. Inspect the fan.',
+        'If the reset is refused or the proving fails, something is still wrong. A hob tap left on makes the pipework lose pressure.',
+      ],
+    },
+    {
       id: 'heatwave', blurb: 'A heatwave, a warm building at 20:00, and night cooling switched off.', title: 'Heatwave', kicker: 'Energy', level: 2,
       season: 'summer', day: 1, hour: 20.0, pre: 10 * H, oatOffset: 3,
       brief: 'Third day of a heatwave. A chiller was out of action this afternoon, the offices hit 26 °C, and the concrete is still holding all that heat. Night cooling has been switched off since someone complained about fan noise. Use the cool night air to get ahead of tomorrow, so the chillers are not pre-cooling before the tenants even arrive.',
