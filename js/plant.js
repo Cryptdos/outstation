@@ -1217,7 +1217,8 @@
       // In words, for the head end.
       if (off) {
         this.state = 'Off';
-        this.mode = this.iso ? 'Off — isolator switched off' : V[x[16]] !== 0 ? 'Off — window open' : V[x[17]] !== 0 ? 'Off — fire alarm' : this.faults.ctrlDead ? 'Controller dead' : 'Off — no power';
+        // Why the program has it off: what actually feeds its OFF block (a fault in the program shows here too).
+        this.mode = this.iso ? 'Off — isolator switched off' : S.inVal('OFF', 'a') !== 0 ? 'Off — window open' : S.inVal('OFF', 'b') !== 0 ? 'Off — fire alarm' : this.faults.ctrlDead ? 'Controller dead' : 'Off — no power';
       } else if (occ) {
         const standby = V[x[18]] !== 0, coast = V[x[19]] !== 0, h = V[x[20]], c = V[x[21]];
         const what = h > 0 ? 'heating' : c > 0 ? 'cooling' : 'deadband';

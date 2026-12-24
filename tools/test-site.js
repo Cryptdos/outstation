@@ -143,6 +143,37 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     await page.waitForTimeout(4000);
     check('the FCU comes back on and heats', await page.evaluate(() => { const z = OS.B.zone('FCU-6-S5'); return z.state !== 'Off' && z.hv > 5; }), await page.evaluate(() => OS.B.zone('FCU-6-S5').mode));
     await page.screenshot({ path: `${out}/${name}-3-wincontact.png` });
+    await page.evaluate(() => OS.Scene.close());
+
+    // 4. "Wrong way round": a heating PI set to direct acting, found in the FCU's program on the laptop.
+    await scenario('wrongway');
+    await speed(10);
+    await page.evaluate(() => OS.UI.goLoc('L3-n'));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => OS.UI.openEq('FCU-3-N2'));
+    await page.waitForTimeout(400);
+    await tapSel('#sheet [data-act="panel:FCU-3-N2"]');
+    await door();
+    await tapSel('[data-tool="laptop"]');
+    await page.waitForTimeout(400);
+    await tapSel('.lt-tabs [data-app="prog"]');
+    await page.waitForTimeout(700);
+    check('the laptop shows the FCU’s program', await page.evaluate(() => !!document.querySelector('.fbsvg') && OS.B.st['prog:FCU-3-N2']));
+    // Tap the heating valve output, then follow its inputs back to the PI.
+    const ao1 = await page.evaluate(() => { const r = document.querySelector('[data-fb="AO1"] .fb-b').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + 10 }; });
+    await tap(ao1.x, ao1.y);
+    await page.waitForTimeout(300);
+    check('tap AO1: its card opens', await page.evaluate(() => OS.Program.sel === 'AO1'));
+    await tapSel('#pg-foot [data-fbgo="HVM"]');
+    await tapSel('#pg-foot [data-fbgo="HPI"]');
+    check('follow the inputs back to the heating PI', await page.evaluate(() => OS.Program.sel === 'HPI'));
+    await tapSel('#pg-foot [data-pset="HPI:act:rev"]');
+    check('set it back to reverse acting', await page.evaluate(() => OS.B.zone('FCU-3-N2').strat.by.HPI.p.act === 'rev'));
+    await speed(60);
+    await page.waitForTimeout(3000);
+    check('the heating valve opens', await page.evaluate(() => OS.B.zone('FCU-3-N2').hvCmd > 20), await page.evaluate(() => OS.f0(OS.B.zone('FCU-3-N2').hvCmd) + ' %'));
+    check('…and you are still at the controller box', await page.evaluate(() => OS.Scene.open && OS.Scene.id === 'FCU-3-N2'));
+    await page.screenshot({ path: `${out}/${name}-4-program.png` });
     await ctx.close();
   }
   console.log(errs.length ? errs.join('\n') : 'No page errors');

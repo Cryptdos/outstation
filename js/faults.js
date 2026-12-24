@@ -147,6 +147,13 @@
     { group: 'Network', id: 'baud', lvl: true, name: 'New FCU controller left at the wrong baud rate', apply: (B, n) => { pick(B, n).faults.baud = true; } },
     { group: 'Network', id: 'mac', lvl: true, name: 'Two FCU controllers share an address', apply: (B, n) => { pickWing(B, n)[1 + Math.floor(B.sim.rng() * 4)].faults.macDup = true; } },
     { group: 'Network', id: 'fterm', lvl: true, name: 'Terminator missing at the end of a floor trunk', apply: (B, n) => { pickWing(B, n)[4].faults.noTerm = true; } },
+    // Faults in an FCU controller's program: find them on the laptop, in the Program tab.
+    { group: 'FCU program', id: 'pact', lvl: true, name: 'Heating PI set to direct acting', apply: (B, n) => { pick(B, n).strat.setParam('HPI', 'act', 'dir'); } },
+    { group: 'FCU program', id: 'pknob', lvl: true, name: 'Setpoint knob not linked into the setpoint', apply: (B, n) => { pick(B, n).strat.unlink('ADD1', 'b'); } },
+    { group: 'FCU program', id: 'pdb', lvl: true, name: 'Comfort dead band set to 0 K', apply: (B, n) => { pick(B, n).strat.link('DBS', 'b', 0); } },
+    { group: 'FCU program', id: 'pstb', lvl: true, name: 'Standby delay set to 0 seconds', apply: (B, n) => { pick(B, n).strat.link('T20', 'b', 0); } },
+    { group: 'FCU program', id: 'pswap', lvl: true, name: 'Heating and cooling outputs swapped in the program', apply: (B, n) => { const z = pick(B, n); z.strat.link('AO1', 'a', 'CVM'); z.strat.link('AO2', 'a', 'HVM'); } },
+    { group: 'FCU program', id: 'pwin', lvl: true, name: 'Window contact inverted in the program', apply: (B, n) => { pick(B, n).strat.link('OFF', 'a', '!WIN'); } },
     { group: 'Energy', id: 'hrb', name: 'Heat recovery wheel belt snaps', apply: (B) => { B.eq['AHU-01.HR'].faults.hrBelt = true; } },
     { group: 'Energy', id: 'hrr', name: 'Wheel belt snaps and its rotation sensor sticks', apply: (B) => { B.eq['AHU-01.HR'].faults.hrBelt = true; B.eq['AHU-01.HR'].faults.rotStuck = true; } },
     { group: 'Energy', id: 'cold', lvl: true, name: 'Room sensor fitted on a cold wall', apply: (B, n) => { pick(B, n).faults.sensorCold = true; } },

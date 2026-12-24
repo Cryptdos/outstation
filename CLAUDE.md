@@ -35,6 +35,7 @@ A 2D BMS training game: a cutaway office building (Halcyon House) where every ro
 - The multimeter (`js/meter.js`, `OS.Meter`): `setMode('vac'|'vdc'|'ohm'|'ma')`, `place('red'|'black', pin)`, `read()` gives the display. Inputs are built as real ones are (10 kΩ pull-up to 5 V, 24 V wetting through 4.7 kΩ, 250 Ω for 4–20 mA). Ohms on a powered circuit reads LIVE; on mA the meter is a near short: across an input it shorts it, between a loose core and its terminal it closes the loop (`io.via`), and across a supply it blows its 440 mA fuse. It records `st['meter:CID:MODE(:lift)']` for scenarios. Test with `tools/test-meter.js`.
 - On site (`js/scene.js`, `OS.Scene`): `openPanel(ctlId, { focus, tool, probe, mode, laptop })` draws the inside of any controller's panel from its terminals (door, breaker F1, transformer, fuse F2, DIN rails, modules, cores with ferrules, trunking) with pan and zoom. Tools: hand (switches, select), screwdriver (pull, carry and land cores), jumper lead, meter (dial and two probes drawn in screen space), laptop. Hit-testing is nearest-pin in scene coordinates, so it works with a finger at any zoom.
 - The laptop (`js/laptop.js`, `OS.Laptop`): a flyout available everywhere. Plugged into a panel (`connect(id, 'service')`) it shows that controller's I/O live with overrides and moving a point to a spare; through a floor controller it reaches the FCUs on its trunks; over the network it is the head end (alarms, live graphics pages rendered from `OS.VIEWS`). Tabs: I/O, Network, Events (`B.trail`, js/trail.js: after anything done by hand, `trail.act(text, {eq, loc})` follows the knock-on effects anywhere), Head end.
+- The FCU program (`js/program.js`, `OS.Program`, the laptop's Program tab for an FCU): the zone's `strat` (`OS.Strategy` from js/logic.js, definition `OS.STRATS.fcu`) drawn as a function-block diagram with live values on the links, pan and zoom; tap a block for a card with its inputs (tap one to go upstream) and its settings. Edits go through `strat.setParam(id, k, v)`, `strat.link(id, pin, to)` (a block id, `'!ID'` inverted, or a constant), `strat.unlink`, and `strat.standard()` downloads the standard strategy (cold restart). `strat.changed` counts edits; `strat.inVal(id, pin)` is what feeds a pin now. Program faults are in Break it (group 'FCU program') and the scenario `wrongway`. Test with `tools/test-program.js`.
 
 ## Testing
 
@@ -46,6 +47,7 @@ node tools/test-hands.js         # hands-on cause and effect
 node tools/test-wiring.js        # wiring bench readings and checks
 node tools/test-io.js            # controller terminals and wiring cause and effect
 node tools/test-meter.js         # multimeter readings, cores, jumpers, damage, fuses, re-mapping
+node tools/test-program.js       # FCU program faults and fixes
 node tools/test-site.js /tmp/site # on site by real clicks: tools, laptop, wiring scenarios solved by hand
 node tools/shoot.js /tmp/shots   # look at the screenshots, desktop and phone
 node tools/play.js /tmp/play     # real clicks through a scenario

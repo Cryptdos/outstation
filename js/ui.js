@@ -1317,6 +1317,9 @@
     B.fire.gasOK = true;
     B.lifts.cars.forEach((c) => (c.fault = false));
     if (B.lv.gen === 'FAULT') B.lv.gen = 'STANDBY';
+    // Every FCU back on the standard strategy, and the wiring as drawn.
+    B.zones.forEach((z) => { if (z.strat && z.strat.changed) z.strat.standard(); });
+    if (B.io) { for (const c of B.io.changes()) if (c.state !== 'dead') B.io.asDrawn(c.key); }
   }
 
   UI.guideModal = () => {

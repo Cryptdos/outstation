@@ -34,6 +34,7 @@ const fixes = {
   comms2: (B) => { const C = B.comms; const du = C.a.faults.condFan ? C.a : C.b; du.repair(); du.reset(); },
   kitchen: (B) => { B.st['open:kitchen'] = true; B.eq.KEF.repair(); delete B.kit.hand.tap; },
   kitchen2: (B) => { B.kit.pressReset(); },
+  wrongway: (B) => { B.st['prog:FCU-3-N2'] = true; B.zone('FCU-3-N2').strat.standard(); },
   meter: (B) => { B.st['open:sensor'] = true; B.st['meter:TT-COMMS|T:ohm:lift'] = true; B.eq['TT-COMMS'].repair(); },
   pumpwire: (B) => { B.st['wires:P2B'] = true; B.putBack('P2B', 'wire:' + B.io.at('P2B|RUN').key); B.lthw.ds2.resetFails(); },
   wincontact: (B) => { B.st['wires:FCU-6-S5'] = true; B.putBack('FCU-6-S5', 'wire:' + B.io.at('FCU-6-S5|WIN').key); },
@@ -74,6 +75,7 @@ const plans = {
   pumpwire: { before: 600, mid: 0, after: 900 },
   wincontact: { before: 600, mid: 0, after: 2 * 3600 },
   crossed: { before: 900, mid: 0, after: 900 },
+  wrongway: { before: 900, mid: 0, after: 2 * 3600 },
 };
 const only = process.argv[2];
 for (const sc of OS.SCENARIOS) {

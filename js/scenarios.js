@@ -434,6 +434,24 @@
       ],
     },
     {
+      id: 'wrongway', blurb: 'A new FCU controller went in on Level 3. Now the room gets colder when it should heat.', title: 'Wrong way round', kicker: 'Program', level: 2,
+      season: 'winter', day: 2, hour: 7.5, pre: 8 * H,
+      brief: 'The controls contractor swapped the controller on FCU-3-N2 last week and loaded its program from a laptop. Since then the corner is freezing first thing, warms up only slowly as the floor fills, and turning the knob up makes no difference. The valve and its actuator were checked yesterday and both work. The tenant is in at eight. Find out what the controller is doing, and why.',
+      setup: (B) => { B.zone('FCU-3-N2').strat.setParam('HPI', 'act', 'dir'); },
+      start: (B) => { const z = B.zone('FCU-3-N2'); z.T = 16.8; z.Ts = 16.4; },
+      goals: [
+        { text: 'Open FCU-3-N2\u2019s program on your laptop', check: (B, st) => st['prog:FCU-3-N2'] },
+        { text: 'Get its heating loop acting the right way', check: (B) => B.zone('FCU-3-N2').strat.by.HPI.p.act === 'rev' },
+        { text: 'The corner warm again', check: (B) => { const z = B.zone('FCU-3-N2'); return z.strat.by.HPI.p.act === 'rev' && z.T > z.sp - 0.7; } },
+        { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Open Level 3 north and tap FCU N2. The room is well below setpoint, yet its heating valve is shut. The valve is fine: meter AO1 in its controller box and you get the 0 V the controller is sending.',
+        'Open the laptop’s Program tab while you are plugged into the controller box. Follow AO1 back: Heating valve: off, day or night, then the Heating PI. The room is several degrees below the PI’s setpoint, and it outputs 0 %.',
+        'Tap the Heating PI block. Its action is Direct: it opens the valve as the room gets warmer. Set it to Reverse, or download the standard strategy.',
+      ],
+    },
+    {
       id: 'wincontact', blurb: 'The corner FCU on Level 6 has not come on all week. The windows are shut.', title: 'Always off', kicker: 'Wiring', level: 1,
       season: 'winter', day: 2, hour: 9.5, pre: 8 * H,
       brief: 'The tenant in the south-east corner of Level 6 is wearing a coat at her desk. Her FCU has been off since the ceiling contractors were in on Monday, and the head end says “Off — window open”. She says the windows have not been opened all week. Get her heat back.',

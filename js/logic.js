@@ -232,6 +232,13 @@
       const at = b.j * 4 + q, s = this.src[at];
       return { src: s >= 0 ? this.blocks[s].id : null, neg: !!this.neg[at], k: this.k[at], linked: b.linked[q] };
     }
+    // The value going into a pin now (after any inversion), as a number.
+    inVal(id, pin) {
+      const b = this.by[id], q = b ? b.L.pins.indexOf(pin) : -1;
+      if (q < 0) return 0;
+      const at = b.j * 4 + q, s = this.src[at];
+      return s < 0 ? this.k[at] : this.neg[at] ? 1 - this.v[s] : this.v[s];
+    }
     stdPin(id, pin) { const d = this.def.blocks.find((x) => x.id === id); return d && d.in ? d.in[pin] : undefined; }
   }
   OS.Strategy = Strategy;

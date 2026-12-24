@@ -22,12 +22,13 @@
     a.hidden = true;
     a.setAttribute('aria-label', 'Laptop');
     a.innerHTML = `<div class="lt-screen">
-        <div class="lt-bar"><i class="lt-led"></i><b>BMS tool</b><span id="lt-conn" class="lt-conn"></span><button class="lt-x" id="lt-close" aria-label="Close the laptop"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <div class="lt-bar"><i class="lt-led"></i><b>BMS tool</b><span id="lt-conn" class="lt-conn"></span><button class="lt-x" id="lt-wide" aria-label="Make the laptop bigger"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button class="lt-x" id="lt-close" aria-label="Close the laptop"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
         <div class="lt-tabs" id="lt-tabs" role="tablist"></div>
         <div class="lt-body" id="lt-body"></div>
       </div><div class="lt-base"><i></i></div>`;
     $('#app').appendChild(a);
     $('#lt-close').onclick = () => LT.close();
+    $('#lt-wide').onclick = () => { document.body.classList.toggle('lt-wide'); relayout(); if (LT.app === 'prog') { LT.key = ''; render(); } };
     a.addEventListener('click', onClick);
     a.addEventListener('input', onInput);
     a.addEventListener('change', onInput);
@@ -128,6 +129,7 @@
     $('#lt-tabs').innerHTML = apps.map(([k, l]) => `<button role="tab" data-app="${k}" class="${LT.app === k ? 'on' : ''}">${l}</button>`).join('');
     $('#lt-conn').innerHTML = tg ? `${tg.via === 'trunk' ? '<svg viewBox="0 0 24 24"><path d="M4 12h6M14 12h6M10 9v6h4V9z"/></svg> via ' + esc(tg.from) : tg.via === 'service' ? '<svg viewBox="0 0 24 24"><path d="M4 12h6M14 12h6M10 9v6h4V9z"/></svg> service port' : '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M12 12L5 17M12 12l7 5"/></svg> network'} · ${esc(tg.id)}` : '';
     const body = $('#lt-body');
+    body.classList.toggle('prog', LT.app === 'prog');
     const top = body.scrollTop;
     if (LT.app === 'io') body.innerHTML = ioHtml(B, tg);
     else if (LT.app === 'prog') body.innerHTML = OS.Program.html(B, tg.id);
@@ -268,9 +270,13 @@
   LT.frame = (dt) => {
     if (!LT.isOpen) return;
     LT.acc += dt || 0.1;
-    // Events and the head end redraw once a second; the I/O every frame.
+    const B = Bd();
+    if (!B) return;
+    const tg = target();
+    if (keyOf(B, tg) !== LT.key) { render(); return; }
+    // Events and the head end redraw once a second; the I/O and the program every frame.
     if (LT.app === 'io') update(false);
-    else if (LT.app === 'prog' && OS.Program) OS.Program.update(Bd(), target().id);
+    else if (LT.app === 'prog' && OS.Program) OS.Program.update(B, tg.id);
     else if (LT.acc > 1) { LT.acc = 0; LT.key = ''; render(); }
     if (LT.app === 'head' && LT.binder) LT.binder();
   };
