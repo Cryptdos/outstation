@@ -5,7 +5,7 @@ A 2D BMS training game: a cutaway office building (Halcyon House) where every ro
 ## Rules
 
 - No build step and no bundling. Use plain classic `<script>` files on a global `OS` namespace, so the game runs from `file://`, on itch.io and on GitHub Pages.
-- Keep the simulation files (`util`, `sim`, `plant`, `building`, `faults`, `scenarios`, `bench`) free of DOM code. They must run headless in Node.
+- Keep the simulation files (`util`, `sim`, `plant`, `building`, `faults`, `scenarios`, `bench`, `wiring`) free of DOM code. They must run headless in Node.
 - Fonts are bundled in `fonts/`. Don't add links to font or script CDNs: the game has to work offline and inside sandboxed frames.
 - The building is fictional. Never commit real site drawings, client names, addresses, IPs or drawing numbers. Real as-built drawings were used only as a reference for what plant a 10-storey office has.
 - It must work on a phone (390 px wide) as well as a desktop. Check both with `tools/shoot.js`.
@@ -26,6 +26,7 @@ A 2D BMS training game: a cutaway office building (Halcyon House) where every ro
 - Network: the head end polls the backbone (`HEAD`, `SW-01`, `OS-01..04`, `RTR-01`, `FC-1..8`) and, through each floor controller, its two MS/TP trunks (`L{n}N`, `L{n}S`). `nd.status` is the head end's view and only affects what the operator sees: stale points, comms alarms, and alarms from devices it cannot reach staying frozen (`Alarms.seen`). Control uses `net.localOK(fcu)` (the floor controller's own view of its trunk, `nd.lstatus`) and `net.peerOK(fc)` (outside temperature and fire signal over the riser). The controllers run the building, not the head end.
 - Hands-on: `eq.hands` declares what can be done by hand (`iso`, `shut`, `pos`, `sens`, `opt`, `toggle`); the state lives in `eq.hand`. Read it with `eq.iso`, `eq.hpos(k)` or `eq.hand[k]`. `B.handList()` and `B.putBack(id, key)` drive the head end's list. Test cause and effect in `tools/test-hands.js`.
 - Energy strategies are switches in `B.eff` (optStop, standby, setback, setup, purge, heatRecovery, dcv, satReset, wcomp, chLock/chLockT, demandLimit/kwLimit); optimum start is `B.sched.opt`. Boiler efficiency follows the LTHW return (`OS.condEff`). `B.tariff`, `B.peak` and `B.shed` hold prices, the half-hourly peak and demand limiting. `B.energyWatch()` finds waste; `B.effStats` adds up the savings.
+- The training room's second tab (`UI.benchTab = 'wire'`) is the wiring bench, `OS.Wiring` in `js/wiring.js` (`B.wiring`): wires join terminals into nets (the M terminals are joined to G0 inside, and the relay joins C1 to NO1 or NC1); `readUI` works out what each input reads for its wiring and set-up, `checkAll` ticks the point-to-point checks, `measure(a, b)` is the meter across two live terminals, `problems()` lists what you would notice at the rig, and `zapped` remembers 24 V landed on an input. Devices are labelled as the real ones: actuator 1 ⊥, 2 ~, 3 Y, 5 U; air flow switch C/NC/NO. The scenario is `firstfix` (Point to point). Test with `tools/test-wiring.js`.
 - The training room (`g-train`) runs `OS.Bench` from `js/bench.js`. It steps in real time from the UI frame loop (`bench.speed` ½×, 1×, 4×), not with the building's clock. Its view draws the rig twice, landscape and portrait, and CSS container queries pick one.
 
 ## Testing
@@ -35,10 +36,11 @@ for f in js/*.js; do node --check "$f"; done
 node tools/test-scenarios.js     # every scenario should end DONE: true
 node tools/test-bench.js         # signal bench readings, faults and PID tunings
 node tools/test-hands.js         # hands-on cause and effect
+node tools/test-wiring.js        # wiring bench readings and checks
 node tools/shoot.js /tmp/shots   # look at the screenshots, desktop and phone
 node tools/play.js /tmp/play     # real clicks through a scenario
 ```
 
 ## Ideas not done yet
 
-Every room is open now. Ideas: a drag-and-wire sandbox for I/O, and pre-cooling before the red band (tried: with the current two-node room model, 90 minutes of pre-cooling stores too little cool in the structure to help; it needs more slab mass or a longer, night-time pre-cool). Parallel boiler firing was tried too: with a part-load efficiency bonus it saved under 0.5 % of gas and gave twenty times the boiler starts, so it was left out. In this model the return temperature matters far more than the firing rate.
+Every room is open now. Ideas: more devices on the wiring bench (a 0–10 V humidity sensor, a VSD with its own run and fault relays), a multimeter on the wiring bench's terminals, and pre-cooling before the red band (tried: with the current two-node room model, 90 minutes of pre-cooling stores too little cool in the structure to help; it needs more slab mass or a longer, night-time pre-cool). Parallel boiler firing was tried too: with a part-load efficiency bonus it saved under 0.5 % of gas and gave twenty times the boiler starts, so it was left out. In this model the return temperature matters far more than the firing rate.

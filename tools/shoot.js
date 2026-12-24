@@ -37,6 +37,13 @@ const srv = http.createServer((req, res) => {
       await page.waitForTimeout(700);
       await page.screenshot({ path: `${out}/${name}-room-${id}.png` });
     }
+    // The training room's wiring bench.
+    await page.evaluate(() => OS.UI.goLoc('g-train'));
+    await page.waitForTimeout(500);
+    await page.click('[data-act="btab:wire"]');
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${out}/${name}-room-g-train-wire.png` });
+    await page.click('[data-act="btab:signal"]');
     // Equipment sheet.
     await page.evaluate(() => OS.UI.goLoc('b3-energy'));
     await page.waitForTimeout(500);

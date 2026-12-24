@@ -1165,7 +1165,83 @@
     return `<svg class="sv rig port" viewBox="0 0 400 486" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Wiring of the signal bench">${g}</svg>`;
   }
 
+  /* ---------- Training room: the wiring bench ---------- */
+  function wiringView(B, ui) {
+    const W = B.wiring, WC = OS.Wiring;
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const short = { G: 'G 24V~', G0: 'G0 0V', DC: '+24V DC' };
+    const CW = 420, cx = 96, dx = 300;
+    const pos = {};
+    let s = '';
+    // Outstation terminal strip.
+    s += `<rect x="6" y="10" width="${cx + 6}" height="${WC.CTRL.length * 34 + 30}" rx="8" fill="#0d1a1e" stroke="#3a5258"/>${T(14, 28, 'OUTSTATION', 'small')}`;
+    WC.CTRL.forEach(([id, name], i) => {
+      const y = 50 + i * 34;
+      pos[id] = [cx, y];
+      s += `<g class="wterm ${ui.wSel === id || ui.wProbe === id ? 'sel' : ''}" data-act="wt:${id}"><rect class="hit" x="8" y="${y - 15}" width="${cx + 14}" height="30"/>${T(14, y + 4, short[id] || id, 'lbl w')}<circle cx="${cx}" cy="${y}" r="9"/><title>${name}</title></g>`;
+    });
+    // Field devices.
+    let y = 24;
+    const devName = { TS: 'Temp sensor', PT: 'Pressure transmitter', VA: 'Valve actuator', FS: 'Fan starter', AF: 'Air flow switch' };
+    WC.DEVICES.forEach((d) => {
+      const h = 30 + d.terms.length * 30;
+      s += `<rect x="${dx - 6}" y="${y - 6}" width="${CW - dx}" height="${h}" rx="8" fill="#0d1a1e" stroke="#3a5258"/>${T(dx + 14, y + 12, devName[d.id], 'small')}`;
+      d.terms.forEach(([id, lab], k) => {
+        const ty = y + 36 + k * 30;
+        pos[id] = [dx, ty];
+        s += `<g class="wterm ${ui.wSel === id || ui.wProbe === id ? 'sel' : ''}" data-act="wt:${id}"><rect class="hit" x="${dx - 14}" y="${ty - 14}" width="${CW - dx + 8}" height="28"/><circle cx="${dx}" cy="${ty}" r="9"/>${T(dx + 16, ty + 4, lab, 'lbl w')}<title>${d.name}</title></g>`;
+      });
+      y += h + 12;
+    });
+    // Wires, coloured by what is on them.
+    const f = W.nets();
+    const col = (t) => (f(t) === f('G') ? '#ff6a5c' : f(t) === f('G0') ? '#5aa0ff' : f(t) === f('DC') ? '#f6b73c' : '#d9e3e5');
+    W.wires.forEach(([a, b], i) => {
+      const [x1, y1] = pos[a], [x2, y2] = pos[b];
+      const bend = x1 === x2 ? (x1 === cx ? 70 : -70) : 0;
+      const d = bend ? `M${x1} ${y1}C${x1 + bend} ${y1} ${x2 + bend} ${y2} ${x2} ${y2}` : `M${x1} ${y1}C${x1 + 100} ${y1} ${x2 - 100} ${y2} ${x2} ${y2}`;
+      s += `<g class="wire" data-act="ww:${i}"><path d="${d}" stroke="transparent" stroke-width="16" fill="none"/><path d="${d}" stroke="${col(a)}" stroke-width="3.5" fill="none"/></g>`;
+    });
+    const H = Math.max(WC.CTRL.length * 34 + 50, y + 4);
+    const svg = `<svg class="sv wsvg" viewBox="0 0 ${CW} ${H}" xmlns="http://www.w3.org/2000/svg">${s}</svg>`;
+    const Gt = {
+      fan: () => (W.fanRun ? 'Fan RUNNING' : 'Fan stopped'), stroke: () => 'Actuator at ' + f0(W.pos * 100) + ' %' + (W.vaPower || W.vaReversed ? '' : ' (no power)'),
+      duct: () => 'Thermometer in the duct: ' + f1(W.ductT) + ' °C', gauge: () => 'Gauge on the duct: ' + f0(W.duP || 0) + ' Pa',
+      done: () => (W.allDone ? 'Commissioned: every point checked.' : Object.keys(W.done).filter((k) => W.done[k]).length + ' of 6 points checked'),
+      probs: () => W.problems().join(' '),
+      mread: () => (ui.wLast ? W.measure(ui.wLast[0], ui.wLast[1]).text : '--'),
+    };
+    const rows = WC.SCHEDULE.map((p) => {
+      const isUI = /^UI/.test(p.pt);
+      Gt['r:' + p.pt] = () => (isUI ? W.read[p.pt] ? W.read[p.pt].text : '—' : p.pt === 'AO1' ? f0(W.ao) + ' % = ' + (W.ao / 10).toFixed(1) + ' V' : W.do1 ? 'relay ON' : 'relay off');
+      Gt['k:' + p.pt] = () => (W.done[p.pt] ? 'ok' : '');
+      const c = W.cfg[p.pt];
+      const types = isUI ? `<div class="seg wseg">${Object.entries(WC.UI_TYPES).map(([k, l]) => `<button data-act="wcfg:${p.pt}:${k}" class="${c.type === k ? 'on' : ''}">${l}</button>`).join('')}</div>` + (c.type === 'v' || c.type === 'ma' ? `<div class="seg wseg sm">${[[0, 100], [0, 500], [0, 1000]].map(([lo, hi]) => `<button data-act="wsc:${p.pt}:${lo}:${hi}" class="${c.lo === lo && c.hi === hi ? 'on' : ''}">scale ${lo}–${hi}</button>`).join('')}</div>` : '') : '';
+      return `<div class="wrow"><div><b>${p.pt}</b> ${p.desc}<br><span class="legend-note">should be: ${p.want === 'ntc' ? '10k NTC' : p.want === 'v' ? '0–10 V, 0–100 %' : p.want === 'ma' ? '4–20 mA, 0–500 Pa' : p.want === 'di' ? 'digital' : p.want === 'ao' ? '0–10 V out' : 'relay'}</span></div>${types}<div class="wread"><span data-t="r:${p.pt}">--</span><i class="wtick" data-c="k:${p.pt}">✓</i></div></div>`;
+    }).join('');
+    const ctl = ui.wSel && WC.CTRL.find((c) => c[0] === ui.wSel);
+    const dev = ui.wSel && !ctl && WC.DEVICES.find((d) => d.terms.some((t) => t[0] === ui.wSel));
+    const selName = ctl ? `${ctl[0]} (${ctl[1]})` : dev ? `${dev.name}, terminal ${dev.terms.find((t) => t[0] === ui.wSel)[1]}` : '';
+    return {
+      key: 'bench', sub: 'wiring', title: 'Training room', level: 'Ground · wiring bench', html: true, G: Gt,
+      render: () => `<div class="html-view"><div class="he-tabs"><button data-act="btab:signal">Signal bench</button><button data-act="btab:wire" class="on">Wiring bench</button></div>
+        <p class="note">${ui.wMeter ? 'Meter on. Tap a terminal for the red probe, then another for the black. The wires stay as they are.' : `Wire this little air handling unit to the outstation, set up each input, then commission it point by point. Tap a terminal, then another, to run a wire; tap a wire to take it off. ${ui.wSel ? `<b class="warn">Picked ${esc(selName)} — tap where it goes.</b>` : ''}`}</p>
+        <div class="wbench"><div class="wdiag">${svg}<div class="wstate"><span data-t="fan">--</span><span data-t="stroke">--</span><span data-t="duct">--</span><span data-t="gauge">--</span></div></div>
+        <div class="wside"><h3 class="sec">Test it</h3><div class="seg wseg">${[0, 50, 100].map((v) => `<button data-act="wao:${v}" class="${W.ao === v ? 'on' : ''}">AO1 ${v} %</button>`).join('')}</div>
+          <div class="seg wseg"><button data-act="wdo:0" class="${!W.do1 ? 'on' : ''}">Relay 1 off</button><button data-act="wdo:1" class="${W.do1 ? 'on' : ''}">Relay 1 on</button></div>
+          <div class="seg wseg"><button data-act="wmode:wire" class="${ui.wMeter ? '' : 'on'}">Tap to wire</button><button data-act="wmode:meter" class="${ui.wMeter ? 'on' : ''}">Tap to measure</button></div>
+          ${ui.wMeter ? `<div class="meter"><div class="mdisp" data-t="mread">--</div><div class="mnote">${ui.wProbe ? 'Red probe on ' + esc(ui.wProbe) + '. Tap where the black probe goes.' : ui.wLast ? 'Across ' + esc(ui.wLast[0]) + ' and ' + esc(ui.wLast[1]) + '.' : 'Tap a terminal for the red probe, then another for the black.'}</div></div>` : ''}
+          <h3 class="sec">Point-to-point checks</h3>${rows}<p class="legend-note"><b data-t="done">--</b></p><p class="bad wprob" data-t="probs"></p>
+          <div class="acts">${act('wreset', 'Start again', 'warn')}</div></div></div></div>`,
+      live: () => ({}),
+      equips: () => [], trends: [],
+      side: () => `<h3 class="sec">The wiring bench</h3><p class="note">A point-to-point check is how a commissioning engineer proves every point: the BMS reading matches what is really there, and every output does what it says. Here the I/O schedule says what each terminal should be. The outstation has been set up wrong on purpose in places — find them.</p>
+        <h3 class="sec">Good to know</h3><ul class="wtips"><li>A 2-wire 4–20 mA transmitter needs loop power: + to the 24 V DC, − to the input.</li><li>The actuator is numbered like most: 1 is 0 V (⊥), 2 is 24 V AC (~), 3 is the 0–10 V signal in, 5 is the feedback out. Keep the 24 V AC the same way round on every device on one transformer: G to ~, G0 to ⊥.</li><li>The air flow switch is a changeover: C to NO makes when the air is proved. Wire it to NC and it says air flow when there is none.</li><li>The relay is volt-free: it switches the 24 V AC to the starter coil. Normally open, or the fan runs when the BMS says off.</li><li>Red wires carry 24 V AC, blue 0 V, orange 24 V DC.</li><li>Meter across an open relay contact and you read the full 24 V AC: the coil carries the 0 V through to the far side. Across a closed contact you read 0 V.</li></ul>`,
+    };
+  }
+
   function benchView(B, ui) {
+    if (ui.benchTab === 'wire' && B.wiring) return wiringView(B, ui);
     const b = B.bench;
     const Gt = {
       aoV: () => b.aoV.toFixed(2) + ' V', aoPct: () => f0(b.aoPct) + ' %', fbV: () => b.fbV.toFixed(2) + ' V', fbPct: () => f0(b.fbPct) + ' %',
@@ -1229,7 +1305,7 @@
     const trend = `<section class="btrend"><h3 class="sec">Trend</h3><canvas class="chart" id="bench-trend"></canvas><p class="legend-note"><i class="sw" style="background:#ff7b3f"></i>valve command <i class="sw" style="background:#48e3c9"></i>feedback <i class="sw" style="background:#f6b73c"></i>duct temperature <i class="sw dash"></i>setpoint</p></section>`;
     return {
       key: 'bench', title: 'Training room', level: 'Ground · signal bench', html: true, G: Gt,
-      render: () => `<div class="html-view bench-host"><div class="bench"><div class="bcol l">${hmi}${dmm}</div><div class="bcol r">${rig}${trend}${fault}</div></div></div>`,
+      render: () => `<div class="html-view bench-host">${B.wiring ? '<div class="he-tabs"><button data-act="btab:signal" class="on">Signal bench</button><button data-act="btab:wire">Wiring bench</button></div>' : ''}<div class="bench"><div class="bcol l">${hmi}${dmm}</div><div class="bcol r">${rig}${trend}${fault}</div></div></div>`,
       live: () => ({}),
       afterLive: () => drawBenchTrend(b),
       equips: () => [], trends: [],

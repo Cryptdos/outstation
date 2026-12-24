@@ -103,6 +103,7 @@
       this.kit = new OS.Kitchen(this);
       this.lifts = new OS.Lifts(this);
       this.bench = OS.Bench ? new OS.Bench() : null;
+      this.wiring = OS.Wiring ? new OS.Wiring() : null;
       this.zones = [];
       this.floors.forEach((f) => f.zones.forEach((z) => this.zones.push(z)));
       this.setupTickets();

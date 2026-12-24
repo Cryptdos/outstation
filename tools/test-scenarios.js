@@ -1,6 +1,6 @@
 // Plays each scenario headless: first leaving the fault, then applying the intended fix.
 const path = require('path');
-for (const f of ['util', 'sim', 'plant', 'building', 'faults', 'scenarios', 'bench']) require(path.join(__dirname, '..', 'js', f + '.js'));
+for (const f of ['util', 'sim', 'plant', 'building', 'faults', 'scenarios', 'bench', 'wiring']) require(path.join(__dirname, '..', 'js', f + '.js'));
 const OS = globalThis.OS;
 const run = (B, sec) => { for (let i = 0; i < sec; i++) { B.step(1); if (i % 5 === 0) OS.checkGoals(B); } };
 const goals = (B) => B.scenario.goals.map((g, i) => (B.st.goals[i] ? '✔' : '·') + ' ' + g.text).join('\n   ');
@@ -35,6 +35,17 @@ const fixes = {
   kitchen: (B) => { B.st['open:kitchen'] = true; B.eq.KEF.repair(); delete B.kit.hand.tap; },
   kitchen2: (B) => { B.kit.pressReset(); },
   meter: (B) => { B.st['open:sensor'] = true; B.st['meter:TT-COMMS|T:ohm:lift'] = true; B.eq['TT-COMMS'].repair(); },
+  firstfix: (B) => {
+    // What a player does: visit the bench, prove the supply, wire to the schedule, set up the inputs, then test.
+    B.visited.add('wiring'); B.st['wmeter:G|G0'] = true;
+    const W = B.wiring;
+    [['TS.1', 'UI1'], ['TS.2', 'M1'], ['PT.+', 'DC'], ['PT.-', 'UI2'], ['VA.2', 'G'], ['VA.1', 'G0'], ['VA.3', 'AO1'], ['VA.5', 'UI3'],
+      ['G', 'C1'], ['NO1', 'FS.A1'], ['FS.A2', 'G0'], ['AF.C', 'M4'], ['AF.NO', 'UI4']].forEach(([a, b]) => W.connect(a, b));
+    Object.assign(W.cfg, { UI2: { type: 'ma', lo: 0, hi: 500 }, UI3: { type: 'v', lo: 0, hi: 100 }, UI4: { type: 'di' } });
+    W.do1 = true; W.ao = 50;
+    for (let i = 0; i < 60; i++) W.step(1);
+    W.do1 = false; for (let i = 0; i < 5; i++) W.step(1);
+  },
   frozen: (B) => { B.st['insp:TH-2'] = true; B.putBack('TH-3', 'iso'); B.eq['TH-2'].repair(); },
   legionella: (B) => {
     B.st['open:dhw'] = true;
@@ -56,6 +67,7 @@ const plans = {
   frozen: { before: 600, mid: 0, after: 3 * 3600 },
   meter: { before: 600, mid: 0, after: 3600 },
   kitchen: { before: 600, mid: 120, after: 900 },
+  firstfix: { before: 60, mid: 0, after: 60 },
 };
 const only = process.argv[2];
 for (const sc of OS.SCENARIOS) {

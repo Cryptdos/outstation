@@ -57,9 +57,23 @@ New to controls? Start in the training room on the ground floor. It's one outsta
 - Switch to Auto and try three PID tunings: sluggish, good and too aggressive. The trend shows the hunting.
 - Switch on faults (broken feedback wire, open or shorted sensor, broken 4–20 mA loop, tripped overload, open contactor coil, snapped belt, 2–10 V or reverse-acting DIP switches), or let the bench hide one and find it with the meter.
 
+## The wiring bench
+
+The training room has a second bench: a little air handling unit to wire to an outstation yourself. Tap a terminal, then another, to run a wire. Set each universal input to 10k NTC, 0–10 V, 4–20 mA or digital, and its scaling. Then do the point-to-point checks against the I/O schedule: the temperature matches a thermometer in the duct, the pressure matches a gauge, the valve goes where it is told and its feedback agrees, the fan starts on the relay and the air flow switch proves it. Common mistakes behave as they do on site:
+
+- a 4–20 mA transmitter without loop power, or wired the wrong way round, reads a loop fault (and the meter across it reads −24 V);
+- the wrong scaling reads double;
+- a transmitter on an input set to 0–10 V reads over range, because there is no 250 Ω for the loop;
+- a valve feedback left set as a thermistor can read a believable but made-up temperature;
+- a starter on the normally closed contact runs the fan when the BMS says off;
+- an air flow switch on NC says air flow when the fan is stopped;
+- an actuator without its 24 V AC never moves, and one with its supply the wrong way round (24 V AC on ⊥) drives open whatever it is told and puts 24 V AC on its feedback input.
+
+Switch to *Tap to measure* to put a multimeter across any two terminals with everything live: 24 V AC across G and G0, the 0–10 V on an output, 1–5 V across an input's 250 Ω, and the full 24 V AC across an open relay contact (0 V when it closes). The *Point to point* scenario walks through it.
+
 ## Scenarios
 
-Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Hot comms room · Freezing comms room · Frozen pipes · No gas in the café · Heatwave · Out of hours · Fighting FCUs · Free play.
+Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Hot comms room · Freezing comms room · Point to point · Frozen pipes · No gas in the café · Heatwave · Out of hours · Fighting FCUs · Free play.
 
 Free play has a **Break it** menu with over 80 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, swapped trunk polarity, a water valve left in manual, a generator with flat batteries, a slipping heat wheel belt, a scaled calorifier coil, a tripped trace heating circuit, a comms room unit with a dead condenser fan, schedules left on 24/7, and plenty more.
 
@@ -93,6 +107,7 @@ Plain HTML, CSS and JavaScript in classic scripts, so it also runs straight from
 | `js/faults.js` | Fault catalogue, inspection findings, and the "What is this?" text for each kind of kit |
 | `js/scenarios.js` | Scenarios, goals and hints |
 | `js/bench.js` | The training room's signal bench: actuator, sensor, transmitter, fan starter, PID and the multimeter |
+| `js/wiring.js` | The wiring bench: terminals, wires and nets, how each input reads what is wired to it, and the point-to-point checks |
 | `js/views.js` | The live SVG schematic for each room |
 | `js/ui.js`, `js/art.js`, `js/chart.js`, `js/main.js` | Interface, cell art, trend charts and the main loop |
 
@@ -103,6 +118,7 @@ node tools/headless.js winter 5 14      # one day of the building, printed every
 node tools/test-scenarios.js            # plays every scenario with and without the fix
 node tools/test-bench.js                # checks the signal bench's readings, faults and PID tunings
 node tools/test-hands.js                # cause and effect: hands-on changes and how the building reacts
+node tools/test-wiring.js               # the wiring bench: right wiring passes every check, mistakes misbehave
 node tools/shoot.js /tmp/shots          # browser screenshots (needs Playwright and Chrome)
 node tools/play.js /tmp/play            # clicks through a scenario in a real browser
 ```

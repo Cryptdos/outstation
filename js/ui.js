@@ -441,7 +441,7 @@
     UI.uiAcc += dt;
     UI.slowAcc += dt;
     // The bench runs in real time, and only while its room is open.
-    if (B.bench && UI.cell && UI.view && UI.view.key === 'bench') B.bench.step(Math.min(dt, 0.25));
+    if (B.bench && UI.cell && UI.view && UI.view.key === 'bench') { B.bench.step(Math.min(dt, 0.25)); if (B.wiring) B.wiring.step(Math.min(dt, 0.25) * 4); }
     // Lift cars move every frame for smoothness.
     if (UI.cars && UI.cars.length && UI.liftRows && !UI.cell) {
       for (let i = 0; i < 2; i++) {
@@ -500,6 +500,7 @@
       requestAnimationFrame(() => requestAnimationFrame(() => room.classList.remove('enter')));
       if (!UI.view.html) fit();
       UI.B.visited.add(UI.view.key);
+      if (UI.view.sub) UI.B.visited.add(UI.view.sub);
       setHash(id);
     };
     const reduce = G.matchMedia && G.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -756,6 +757,27 @@
     if (a.startsWith('eff:')) { const k = a.slice(4); B.eff[k] = !B.eff[k]; return UI.renderView(); }
     if (a.startsWith('setb:')) { B.eff.setback = OS.clamp(B.eff.setback + +a.slice(5), 8, 22); return UI.renderView(); }
     if (a.startsWith('setu:')) { B.eff.setup = OS.clamp(B.eff.setup + +a.slice(5), 22, 34); return UI.renderView(); }
+    if (a.startsWith('btab:')) { UI.benchTab = a.slice(5); UI.wSel = null; UI.wProbe = null; if (UI.benchTab === 'wire') B.visited.add('wiring'); return UI.renderView(); }
+    if (a.startsWith('wmode:')) { UI.wMeter = a.slice(6) === 'meter'; UI.wSel = null; UI.wProbe = null; return UI.renderView(); }
+    if (a.startsWith('wt:') && UI.wMeter) {
+      const id = a.slice(3);
+      if (!UI.wProbe) UI.wProbe = id;
+      else { UI.wLast = [UI.wProbe, id]; UI.wProbe = null; if (B.st) B.st['wmeter:' + UI.wLast.join('|')] = true; }
+      return UI.renderView();
+    }
+    if (a.startsWith('wt:')) {
+      const id = a.slice(3), W = B.wiring;
+      if (!UI.wSel) UI.wSel = id;
+      else if (UI.wSel === id) UI.wSel = null;
+      else { if (W.connect(UI.wSel, id)) UI.toast(`Wired ${UI.wSel} to ${id}.`, 'green'); UI.wSel = null; }
+      return UI.renderView();
+    }
+    if (a.startsWith('ww:')) { const W = B.wiring, w = W.wires[+a.slice(3)]; if (w) { W.remove(+a.slice(3)); UI.toast(`Took off the wire from ${w[0]} to ${w[1]}.`, 'amber'); } return UI.renderView(); }
+    if (a.startsWith('wcfg:')) { const [, u, t] = a.split(':'); B.wiring.cfg[u] = Object.assign({}, B.wiring.cfg[u], { type: t }); return UI.renderView(); }
+    if (a.startsWith('wsc:')) { const [, u, lo, hi] = a.split(':'); Object.assign(B.wiring.cfg[u], { lo: +lo, hi: +hi }); return UI.renderView(); }
+    if (a.startsWith('wao:')) { B.wiring.ao = +a.slice(4); return UI.renderView(); }
+    if (a.startsWith('wdo:')) { B.wiring.do1 = a.slice(4) === '1'; return UI.renderView(); }
+    if (a === 'wreset') { B.wiring.reset(); UI.wSel = null; UI.toast('Bench cleared: all wires off.', 'amber'); return UI.renderView(); }
     if (a.startsWith('crsp:')) { B.comms.sp = OS.clamp(B.comms.sp + +a.slice(5), 18, 27); return UI.renderView(); }
     if (a.startsWith('kwl:')) { B.eff.kwLimit = OS.clamp(B.eff.kwLimit + +a.slice(4), 150, 400); return UI.renderView(); }
     if (a.startsWith('chlt:')) { B.eff.chLockT = OS.clamp(B.eff.chLockT + 2 * +a.slice(5), 6, 18); return UI.renderView(); }
@@ -1189,7 +1211,7 @@
     } catch (e) { /* storage may be blocked */ }
     const late = B.deadline && st.tDone > B.deadline;
     UI.modal(`<div class="kick">Scenario complete</div><h2>${esc(sc.title)}</h2>
-      <p>${late ? 'Done — but after the deadline.' : 'Nicely done.'} ${s.nff ? 'Some callouts found nothing wrong, so try diagnosing before replacing parts.' : 'No wasted callouts.'}</p>
+      <p>${late ? 'Done — but after the deadline.' : 'Nicely done.'} ${esc(sc.debrief ? sc.debrief(B, st) : s.nff ? 'Some callouts found nothing wrong, so try diagnosing before replacing parts.' : 'No wasted callouts.')}</p>
       <div class="stats3">
         <div class="tile"><small>Time taken</small><b>${OS.dur(st.tDone - st.t0)}</b></div>
         <div class="tile"><small>Repairs</small><b>${s.repairs}</b></div>

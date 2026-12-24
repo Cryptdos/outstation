@@ -397,6 +397,26 @@
       ],
     },
     {
+      id: 'firstfix', blurb: 'The training rig is back from the sparkies half-wired. Wire it and prove every point.', title: 'Point to point', kicker: 'Wiring', level: 1,
+      season: 'spring', day: 1, hour: 9.0, pre: 2 * H,
+      brief: 'The little air handling unit in the ground floor training room has come back from the electricians with nothing landed, and whoever set up the outstation was in a hurry. Wire the field devices to the I/O schedule, set up each input, then do a proper point-to-point check: every reading proved against something real, every output proved to do what it says. Prove your supply before you land anything, and don’t put 24 V on an input.',
+      goals: [
+        { text: 'Open the wiring bench in the training room', check: (B) => B.visited.has('wiring') },
+        { text: 'Meter the 24 V AC supply across G and G0', check: (B, st) => st['wmeter:G|G0'] || st['wmeter:G0|G'] },
+        { text: 'Prove the four inputs: temperature, pressure, valve feedback, air flow', check: (B) => B.wiring && ['UI1', 'UI2', 'UI3', 'UI4'].every((k) => B.wiring.done[k]) },
+        { text: 'Prove the two outputs: the valve follows AO1, the fan starts on relay 1', check: (B) => B.wiring && B.wiring.done.AO1 && B.wiring.done.DO1 && !B.wiring.inverted },
+        { text: 'Signed off with no 24 V landed on an input', final: true, check: (B) => B.wiring && B.wiring.allDone && !B.wiring.zapped },
+      ],
+      debrief: (B) => (B.wiring && B.wiring.zapped
+        ? 'Every point proved — but an input had 24 V on it along the way. On a real job that input could be dead now, so check before you land a wire.'
+        : 'Every point proved against something real, and nothing landed where it shouldn’t. That is a check sheet you can put your name to.'),
+      hints: [
+        'The training room is on the ground floor. Open it and pick the Wiring bench tab. Tap to measure, then tap G and G0: you should read 24 V AC.',
+        'Read the I/O schedule against how each input is set up. Three of them are wrong: the pressure scaling, the valve feedback type and the air flow switch type.',
+        'The transmitter is loop powered: + goes to the 24 V DC, − to the input. The fan starter coil goes on the relay’s normally open contact, and the actuator’s 2 (~) on G, 1 (⊥) on G0.',
+      ],
+    },
+    {
       id: 'kitchen', blurb: 'Lunchtime, and the café has no gas.', title: 'No gas in the café', kicker: 'Gas interlock', level: 1,
       season: 'spring', day: 2, hour: 11.2, pre: 5 * H,
       brief: 'The café manager is at reception: the hobs went out mid-morning and the gas panel has a red light. Lunch starts at twelve. Get the gas back on safely — the panel is there for a reason, so don’t try to get round it.',

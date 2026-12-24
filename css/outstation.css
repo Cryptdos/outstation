@@ -614,3 +614,22 @@ b.warn { color: var(--amber); }
 .klamp.g i { background: var(--green); box-shadow: 0 0 8px var(--green); }
 .klamp.r i { background: var(--red); box-shadow: 0 0 8px var(--red); }
 .klamp.a i { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.wbench { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.wdiag { min-width: 0; }
+.wsvg { width: 100%; height: auto; display: block; }
+.wsvg .wterm circle { fill: #071013; stroke: #8aa4a9; stroke-width: 2.5; cursor: pointer; }
+.wsvg .wterm.sel circle { stroke: var(--amber); stroke-width: 4; fill: #3a2a08; }
+.wsvg .wterm .hit, .wsvg .wire { cursor: pointer; }
+.wstate { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; font: 600 14px var(--cond); color: var(--ink); }
+.wrow { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); margin-bottom: 6px; }
+.wread { display: flex; justify-content: space-between; align-items: center; font: 600 14px var(--cond); color: var(--amber); }
+.wtick { font-style: normal; color: #2a3639; font-size: 18px; }
+.wtick.ok { color: var(--green); }
+.wseg { display: flex; flex-wrap: wrap; }
+.wseg button { flex: 1 1 auto; }
+.wseg.sm button { font-size: 12px; padding: 4px 6px; }
+@media (max-width: 900px) { .wbench { grid-template-columns: minmax(0, 1fr); } }
+.wtips { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.wtips li { margin-bottom: 6px; }
+.wprob:empty { display: none; }
+.wprob { margin: 4px 0 8px; font-size: 14px; line-height: 1.4; }
