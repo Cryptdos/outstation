@@ -36,36 +36,43 @@ const log = (...a) => console.log('·', ...a);
   await page.click('.cell[data-cell="b3-energy"]');
   await page.waitForTimeout(900);
   await page.screenshot({ path: out + '/2-energy.png' });
-  // Open P2B by clicking its symbol, switch to AUTO.
+  // Tap P2B: you are standing in front of it. Turn its hand/off/auto switch to AUTO.
+  const clickAct = async (act) => { const p = await page.evaluate((a) => OS.Scene.screenOfAct(a), act); if (p) await page.mouse.click(p.x, p.y); await page.waitForTimeout(250); return !!p; };
   await page.click('.sv [data-eq="P2B"] .body', { force: true });
-  await page.waitForTimeout(300);
-  await page.click('#sheet [data-s="hoa:AUTO"]');
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(500);
+  log('at P2B', await page.evaluate(() => OS.Scene.open && OS.Scene.eqId));
+  await clickAct('hoa:AUTO');
+  log('P2B switch', await page.evaluate(() => OS.B.eq.P2B.hoa));
   await page.screenshot({ path: out + '/3-p2b-auto.png' });
-  // Open P2A: inspect, reset overload.
+  await page.click('#sc-back');
+  await page.waitForTimeout(500);
+  // P2A: look it over, then press its reset if it has one.
   await page.click('.sv [data-eq="P2A"] .body', { force: true });
-  await page.waitForTimeout(200);
-  await page.click('#sheet [data-s="inspect"]');
-  log('inspect P2A:', await page.textContent('#sh-result'));
-  const acts = await page.$$eval('#sheet [data-s^="act:"]', (b) => b.map((x) => x.textContent));
-  log('P2A actions', acts.join(', '));
-  if (acts.length) await page.click('#sheet [data-s="act:0"]');
-  // Reset the DS fail latches via its chip.
+  await page.waitForTimeout(500);
+  await page.click('#sc-head-tools [data-kit="inspect"]');
+  log('inspect P2A:', await page.textContent('#sc-card'));
+  const acts = await page.evaluate(() => OS.Scene.kitActs());
+  log('P2A buttons', acts.map((a) => a.label).join(', '));
+  if (acts.length) await clickAct(acts[0].act);
+  await page.click('#sc-back');
+  await page.waitForTimeout(500);
+  // Duty/standby is software: it opens on the laptop. Reset the fail latches from there.
   await page.click('.sv [data-eq="DS-P2"] .chipbox', { force: true });
-  await page.waitForTimeout(200);
-  const dsActs = await page.$$eval('#sheet [data-s^="act:"]', (b) => b.map((x) => x.textContent));
-  log('DS actions', dsActs.join(', '));
-  await page.click('#sheet [data-s="act:0"]');
-  await page.waitForTimeout(200);
-  log('result', await page.textContent('#sh-result'));
-  // Try an override on the DP setpoint through the LTHW strategy chip.
-  await page.click('.sv [data-eq="LTHW"] .chipbox', { force: true });
-  await page.waitForTimeout(200);
-  await page.click('#sheet [data-ovr="LTHW|DPSP"]');
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(500);
+  const dsActs = await page.$$eval('#lt-body [data-cmd]', (b) => b.map((x) => x.textContent));
+  log('DS commands', dsActs.join(', '));
+  await page.click('#lt-body [data-cmd]');
+  await page.waitForTimeout(300);
+  log('DS fails', await page.evaluate(() => JSON.stringify(OS.B.lthw.ds2.fail)));
+  // Override the DP setpoint on the head end, and release it.
+  await page.evaluate(() => OS.Laptop.showEq('LTHW'));
+  await page.waitForTimeout(400);
+  await page.click('#lt-body [data-pov="LTHW|DPSP|m"]');
+  await page.waitForTimeout(300);
+  log('DPSP override', await page.evaluate(() => JSON.stringify(OS.B.eq.LTHW.ovr)));
   await page.screenshot({ path: out + '/4-override.png' });
-  await page.click('#sheet [data-ovrrel="LTHW|DPSP"]');
-  await page.click('#sheet [data-s="close"]');
+  await page.click('#lt-body [data-pov="LTHW|DPSP|a"]');
+  await page.evaluate(() => OS.Laptop.close());
   // Run on to 07:30 and check the AHU.
   await page.selectOption('#speed', '300');
   await page.waitForFunction(() => OS.B.sim.hour > 7.4, null, { timeout: 60000 });

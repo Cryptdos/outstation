@@ -450,7 +450,7 @@
     ['laptop', 'Laptop', '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>'],
   ];
   function drawTray() {
-    $('#sc-tray').innerHTML = TOOLS.map(([k, l, ico]) => `<button class="tool ${k === 'laptop' ? (OS.Laptop && OS.Laptop.isOpen ? 'on' : '') : S.tool === k ? 'on' : ''}" data-tool="${k}" aria-label="${l}"><svg viewBox="0 0 24 24">${ico}</svg><span>${l}</span></button>`).join('');
+    $('#sc-tray').innerHTML = TOOLS.filter(([k]) => S.kind !== 'kit' || k === 'hand' || k === 'laptop').map(([k, l, ico]) => `<button class="tool ${k === 'laptop' ? (OS.Laptop && OS.Laptop.isOpen ? 'on' : '') : S.tool === k ? 'on' : ''}" data-tool="${k}" aria-label="${l}"><svg viewBox="0 0 24 24">${ico}</svg><span>${l}</span></button>`).join('');
     for (const b of $('#sc-tray').children) b.onclick = () => pickTool(b.dataset.tool);
   }
   function pickTool(k) {
@@ -482,8 +482,11 @@
     S.sel = opts.focus || null;
     S.carry = null;
     S.leadA = null;
-    S.backTo = OS.UI.cell ? OS.UI.cell.id : null;
+    S.backTo = opts.back !== undefined ? opts.back : OS.UI.cell ? OS.UI.cell.id : S.backTo;
     S.ver = -1;
+    S.eqId = null;
+    $('#sc-head-tools').innerHTML = '';
+    hideCard();
     $('#sc-title').textContent = nd.kind === 'fcu' ? `${id} controller box` : nd.kind === 'fc' ? `Floor control panel FCP-${nd.floor}` : nd.name.replace('Outstation ', '');
     $('#sc-where').textContent = nd.kind === 'fcu' ? `Above the ceiling · Level ${nd.floor} ${nd.trunk.wing === 'N' ? 'north' : 'south'}` : `${id} · control panel`;
     $('#overview').hidden = true;
@@ -508,6 +511,83 @@
     if (OS.Laptop) OS.Laptop.connect(id, 'service');
     if (OS.Laptop && opts.laptop) OS.Laptop.open(opts.laptop);
   };
+  // Stand in front of a piece of kit: its own switches, levers and lamps (js/kit.js).
+  S.openKit = (id) => {
+    const B = OS.UI.B, eq = B && B.eq[id];
+    if (!eq || !OS.Kit) return;
+    els();
+    S.B = B;
+    if (!S.meter || S.meter.B !== B) S.meter = new OS.Meter(B);
+    S.open = true;
+    S.kind = 'kit';
+    S.eqId = id;
+    S.id = eq.node && B.io && B.io.ctl[eq.node] ? eq.node : null;
+    S.sel = null;
+    S.carry = null;
+    S.leadA = null;
+    if (!$('#scene').hidden && S.backTo) { /* keep where we came from */ } else S.backTo = OS.UI.cell ? OS.UI.cell.id : null;
+    S.ver = -1;
+    S.key = '';
+    const info = (OS.INFO && OS.INFO[eq.type]) || {};
+    $('#sc-title').textContent = eq.name;
+    $('#sc-where').textContent = (info.title || eq.type) + (eq.node ? ' · wired to ' + eq.node : '');
+    $('#overview').hidden = true;
+    $('#room').hidden = true;
+    $('#scene').hidden = false;
+    $('#sc-door').hidden = true;
+    $('#sc-meter').hidden = true;
+    document.body.classList.add('in-scene');
+    if (OS.UI.closeSheet) OS.UI.closeSheet();
+    if (B.st) B.st['open:' + eq.type] = true;
+    S.tool = 'hand';
+    $('#sc-wrap').dataset.tool = 'hand';
+    drawKitHead(eq);
+    drawTray();
+    render(true);
+    fit(false);
+    hideCard();
+    if (OS.Laptop) { OS.Laptop.connect(null); OS.Laptop.showEq(id, true); }
+    hint('Tap a switch, lever or handwheel to work it by hand. Tap the kit itself to look it over.');
+  };
+  function drawKitHead(eq) {
+    const B = S.B, hasPanel = !!(B.io && B.io.termsOf(eq.id).length);
+    $('#sc-head-tools').innerHTML = `${hasPanel ? `<button class="btn small" data-kit="panel">${eq.type === 'fcu' ? 'Controller box' : 'Its panel'}</button>` : ''}<button class="btn small" data-kit="inspect">Look it over</button><button class="btn small warn" data-kit="repair">${eq.type === 'filter' ? 'Change the filters' : eq.type === 'lifts' ? 'Call the lift engineer' : 'Call a specialist'}</button><button class="btn small icon" data-kit="info" aria-label="What is this?">?</button>`;
+    for (const b of $('#sc-head-tools').querySelectorAll('[data-kit]')) b.onclick = () => kitAct(b.dataset.kit);
+  }
+  function kitAct(a) {
+    const B = S.B, eq = B.eq[S.eqId];
+    if (!eq) return;
+    if (a === 'panel') {
+      const ts = B.io.termsOf(eq.id);
+      if (ts.length) S.openPanel(ts[0].ctl, { focus: ts[0].key, back: S.backTo });
+      return;
+    }
+    if (a === 'inspect') {
+      if (B.st) B.st['insp:' + eq.id] = true;
+      showCard(`<b>You look ${eq.name} over</b><ul>${eq.inspect().map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`);
+      return;
+    }
+    if (a === 'repair') {
+      if (B.trail) B.trail.act(`Called a specialist out to ${eq.id}`, { eq: eq.id });
+      const r = eq.repair();
+      showCard(`<b>${r.ok ? 'Fixed' : 'No fault found'}</b><p>${esc(r.text)}</p>`, !r.ok);
+      render(true);
+      return;
+    }
+    if (a === 'info') {
+      const info = (OS.INFO && OS.INFO[eq.type]) || {};
+      showCard(info.what ? `<b>${esc(info.title || eq.type)}</b><p>${esc(info.what)}</p><p><b>On the BMS:</b> ${esc(info.bms)}</p><p class="tip">${esc(info.tip)}</p>` : `<b>${esc(eq.name)}</b>`);
+    }
+  }
+  function showCard(html, bad) {
+    let c = $('#sc-card');
+    if (!c) { c = document.createElement('div'); c.id = 'sc-card'; $('#sc-wrap').appendChild(c); c.addEventListener('click', (e) => { if (e.target.closest('[data-x]')) hideCard(); }); }
+    c.className = bad ? 'bad' : '';
+    c.innerHTML = `<button class="btn icon x" data-x="1" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>${html}`;
+    c.hidden = false;
+  }
+  function hideCard() { const c = $('#sc-card'); if (c) c.hidden = true; }
+  S.kitAct = (a) => kitAct(a);
   function openDoor() {
     const door = $('#sc-door');
     door.classList.add('open');
@@ -522,6 +602,8 @@
     document.body.classList.remove('in-scene');
     $('#sc-meter').hidden = true;
     if (OS.Laptop) OS.Laptop.connect(null);
+    hideCard();
+    S.kind = null;
     if (silent) return;
     const back = S.backTo;
     if (back) { OS.UI.cell = null; OS.UI.openCell(back, false); }
@@ -533,6 +615,23 @@
   function render(force) {
     if (!S.open) return;
     const B = S.B, io = B.io;
+    if (S.kind === 'kit') {
+      const eq = B.eq[S.eqId], portrait = $('#sc-wrap').getBoundingClientRect().width < 620;
+      const k2 = [JSON.stringify(eq.hand), eq.hoa, portrait, (eq.actions ? eq.actions() : []).filter((a) => a.show !== false).map((a) => a.label).join(), S.sel].join('|');
+      if (!force && k2 === S.key) return;
+      S.key = k2;
+      const D = OS.Kit.draw(B, eq, portrait);
+      S.L = { w: D.w, h: D.h, pins: {}, chan: {}, hits: D.hits, parts: {} };
+      const st = $('#sc-stage');
+      st.innerHTML = D.svg;
+      st.style.width = D.w + 'px';
+      st.style.height = D.h + 'px';
+      S.binder = OS.UI.makeBinder(st, B, D.G);
+      S.binder();
+      applyZ();
+      drawOver();
+      return;
+    }
     const key = io.ver + '|' + S.sel + '|' + S.carry + '|' + (powerEq(B, S.id).hand.iso ? 1 : 0) + '|' + JSON.stringify(B.net.node(S.id).eq.hand.net || '') + '|' + (io.fuse[S.id] ? 1 : 0);
     if (!force && key === S.key) return;
     S.key = key;
@@ -589,6 +688,9 @@
   S.screenOf = (pin) => { const P = S.L && S.L.pins[pin]; if (!P) return null; const r = $('#sc-wrap').getBoundingClientRect(), q = toScreen(P.x, P.y); return { x: r.left + q.x, y: r.top + q.y }; };
   S.screenOfHit = (kind) => { const h = S.L && S.L.hits.find((x) => x.kind === kind); if (!h) return null; const r = $('#sc-wrap').getBoundingClientRect(), q = toScreen(h.x + h.w / 2, h.y + h.h / 2); return { x: r.left + q.x, y: r.top + q.y }; };
   S.pickTool = (k) => pickTool(k);
+  // A kit control on the screen, and the kit's own buttons (for tests).
+  S.screenOfAct = (act) => { const h = S.L && S.L.hits.find((x) => x.act === act); if (!h) return null; const r = $('#sc-wrap').getBoundingClientRect(), q = toScreen(h.x + h.w / 2, h.y + h.h / 2); return { x: r.left + q.x, y: r.top + q.y }; };
+  S.kitActs = () => { const eq = S.B && S.B.eq[S.eqId]; if (!eq || !S.L) return []; const acts = eq.actions(); return S.L.hits.filter((h) => /^act:/.test(h.act || '')).map((h) => ({ act: h.act, label: (acts[+h.act.slice(4)] || {}).label })); };
   const toScene = (cx, cy) => { const r = $('#sc-wrap').getBoundingClientRect(); return { x: (cx - r.left - S.Z.x) / S.Z.s, y: (cy - r.top - S.Z.y) / S.Z.s }; };
   const toScreen = (x, y) => ({ x: S.Z.x + x * S.Z.s, y: S.Z.y + y * S.Z.s });
 
@@ -737,6 +839,21 @@
 
   function tap(h, cx, cy) {
     const B = S.B, io = B.io, tool = S.tool;
+    if (S.kind === 'kit') {
+      if (!h || h.kind !== 'kit') return;
+      const eq = B.eq[S.eqId];
+      if (h.act === 'body') return kitAct('inspect');
+      if (h.act === 'panel') return kitAct('panel');
+      const before = JSON.stringify([eq.hand, eq.hoa]);
+      let text = '';
+      if (B.trail) B.trail.act('…', { eq: eq.id, loc: eq.loc });
+      try { text = OS.Kit.act(B, eq, h.act); } catch (e) { text = ''; }
+      if (B.trail && B.trail.cur) B.trail.cur.text = text || 'Worked ' + eq.id + ' by hand';
+      if (B.st && JSON.stringify([eq.hand, eq.hoa]) !== before) B.st['hand:' + eq.id] = true;
+      if (text && /— /.test(text)) hint(text.split('— ').pop());
+      render(true);
+      return;
+    }
     // Switches and plugs work with your hand whatever tool you are holding.
     if (h && h.kind === 'probe') { S.meter.place(h.probe, null); drawMeter(); drawOver(); return; }
     if (h && ['mcb', 'spur', 'fuse', 'plug', 'term', 'swap'].includes(h.kind) && !(h.kind === 'swap' && tool !== 'driver')) { operate(h); return; }

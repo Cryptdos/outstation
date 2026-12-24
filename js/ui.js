@@ -879,8 +879,23 @@
     UI.openCell(loc, false);
   };
 
-  /* ---------- Equipment sheet ---------- */
+  /* ---------- Equipment: physical kit opens close up, software objects on the laptop ---------- */
   UI.openEq = (id) => {
+    const B = UI.B, eq = B.eq[id];
+    if (!eq) return;
+    const headNet = UI.view && UI.view.key === 'head' && UI.headTab === 'net';
+    if (!headNet && OS.Kit && OS.Scene) {
+      if (B.st) B.st['open:' + eq.type] = true;
+      // A floor panel or an outstation is a controller panel: open the panel itself.
+      const ctl = eq.type === 'fcp' ? 'FC-' + eq.id.split('-')[1] : eq.type === 'netnode' && B.io && B.io.ctl[eq.id.slice(4)] ? eq.id.slice(4) : null;
+      if (ctl) return OS.Scene.openPanel(ctl);
+      if (OS.Kit.physical(eq)) return OS.Scene.openKit(id);
+      if (OS.Laptop) return OS.Laptop.showEq(id);
+    }
+    UI.openSheet(id);
+  };
+  // The old equipment sheet: everything about one item in words.
+  UI.openSheet = (id) => {
     const B = UI.B, eq = B.eq[id];
     if (!eq) return;
     // Tapping a device on the head end's network diagram also picks it for the decoded poll.

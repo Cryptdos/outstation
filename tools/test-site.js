@@ -130,8 +130,9 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     await page.waitForTimeout(400);
     await page.evaluate(() => OS.UI.openEq('FCU-6-S5'));
     await page.waitForTimeout(400);
-    await tapSel('#sheet [data-act="panel:FCU-6-S5"]');
-    check('the FCU sheet opens its controller box', await page.evaluate(() => OS.Scene.open && OS.Scene.id === 'FCU-6-S5'));
+    check('tapping the FCU puts you in front of it', await page.evaluate(() => OS.Scene.open && OS.Scene.kind === 'kit' && OS.Scene.eqId === 'FCU-6-S5'));
+    await tapSel('#sc-head-tools [data-kit="panel"]');
+    check('from there, its controller box', await page.evaluate(() => OS.Scene.open && OS.Scene.id === 'FCU-6-S5'));
     await door();
     await page.evaluate(() => OS.Scene.focus('FCU-6-S5:UI4'));
     await page.waitForTimeout(600);
@@ -152,7 +153,7 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     await page.waitForTimeout(400);
     await page.evaluate(() => OS.UI.openEq('FCU-3-N2'));
     await page.waitForTimeout(400);
-    await tapSel('#sheet [data-act="panel:FCU-3-N2"]');
+    await tapSel('#sc-head-tools [data-kit="panel"]');
     await door();
     await tapSel('[data-tool="laptop"]');
     await page.waitForTimeout(400);

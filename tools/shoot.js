@@ -59,8 +59,11 @@ const srv = http.createServer((req, res) => {
     await page.waitForTimeout(500);
     await page.evaluate(() => OS.UI.openEq('P2A'));
     await page.waitForTimeout(500);
-    await page.screenshot({ path: `${out}/${name}-sheet-P2A.png` });
-    await page.evaluate(() => { OS.UI.closeSheet(); OS.UI.sideTab = 'points'; OS.UI.renderSide(); });
+    await page.screenshot({ path: `${out}/${name}-kit-P2A.png` });
+    await page.evaluate(() => OS.UI.openEq('FCU-4-N2'));
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${out}/${name}-kit-FCU.png` });
+    await page.evaluate(() => { OS.Scene.close(); OS.UI.goLoc('b3-energy'); OS.UI.sideTab = 'points'; OS.UI.renderSide(); });
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${out}/${name}-points.png` });
     await page.evaluate(() => { OS.UI.sideTab = 'trend'; OS.UI.renderSide(); });

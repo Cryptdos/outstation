@@ -124,8 +124,10 @@
     if (!LT.isOpen || !B) return;
     const tg = target();
     const prog = tg && B.net.node(tg.id).kind === 'fcu' && OS.Program;
-    const apps = prog ? [APPS[0], ['prog', 'Program'], ...APPS.slice(1)] : APPS;
+    let apps = prog ? [APPS[0], ['prog', 'Program'], ...APPS.slice(1)] : APPS;
+    if (LT.eqId && B.eq[LT.eqId]) apps = [['eq', 'Points'], ...apps];
     if (LT.app === 'prog' && !prog) LT.app = 'io';
+    if (LT.app === 'eq' && !(LT.eqId && B.eq[LT.eqId])) LT.app = 'io';
     $('#lt-tabs').innerHTML = apps.map(([k, l]) => `<button role="tab" data-app="${k}" class="${LT.app === k ? 'on' : ''}">${l}</button>`).join('');
     $('#lt-conn').innerHTML = tg ? `${tg.via === 'trunk' ? '<svg viewBox="0 0 24 24"><path d="M4 12h6M14 12h6M10 9v6h4V9z"/></svg> via ' + esc(tg.from) : tg.via === 'service' ? '<svg viewBox="0 0 24 24"><path d="M4 12h6M14 12h6M10 9v6h4V9z"/></svg> service port' : '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M12 12L5 17M12 12l7 5"/></svg> network'} · ${esc(tg.id)}` : '';
     const body = $('#lt-body');
@@ -135,6 +137,7 @@
     else if (LT.app === 'prog') body.innerHTML = OS.Program.html(B, tg.id);
     else if (LT.app === 'events') body.innerHTML = eventsHtml(B);
     else if (LT.app === 'net') body.innerHTML = netHtml(B, tg);
+    else if (LT.app === 'eq') body.innerHTML = eqHtml(B, B.eq[LT.eqId]);
     else body.innerHTML = headHtml(B);
     LT.key = keyOf(B, tg);
     body.scrollTop = top;
@@ -143,7 +146,7 @@
     update(true);
     if (LT.focusKey) for (const r of $$('.lio', body)) r.classList.toggle('sel', r.dataset.k === LT.focusKey);
   }
-  const keyOf = (B, tg) => [LT.app, tg && tg.id, tg && tg.via, B.io.ver, LT.open1, LT.htab, LT.hpage, tg && reach(B, tg).ok, LT.app === 'net' ? netKey(B, tg) : ''].join('|');
+  const keyOf = (B, tg) => [LT.app, LT.eqId, tg && tg.id, tg && tg.via, B.io.ver, LT.open1, LT.htab, LT.hpage, tg && reach(B, tg).ok, LT.app === 'net' ? netKey(B, tg) : ''].join('|');
 
   // I/O: one row per channel, with a live picture of its value.
   function ioHtml(B, tg) {
@@ -276,10 +279,81 @@
     if (keyOf(B, tg) !== LT.key) { render(); return; }
     // Events and the head end redraw once a second; the I/O and the program every frame.
     if (LT.app === 'io') update(false);
+    else if (LT.app === 'eq') updEq(B);
     else if (LT.app === 'prog' && OS.Program) OS.Program.update(B, tg.id);
     else if (LT.acc > 1) { LT.acc = 0; LT.key = ''; render(); }
     if (LT.app === 'head' && LT.binder) LT.binder();
   };
+
+  /* ---------- Points: one piece of kit as the head end sees it ---------- */
+  // Show a piece of kit's points. Quiet: just get them ready for when the laptop is opened.
+  LT.showEq = (id, quiet) => {
+    LT.eqId = id;
+    LT.key = '';
+    if (!quiet) { LT.app = 'eq'; LT.open(); }
+    else if (LT.isOpen) { LT.app = 'eq'; render(); }
+    else LT.app = 'eq';
+  };
+  const ptOvr = (eq, p) => { const o = p.owner || eq, x = o.ovr[p.otag || p.tag]; return x === undefined || x === null ? undefined : x; };
+  function eqHtml(B, eq) {
+    if (!eq) return '';
+    const stale = eq.node && !B.net.commsOK(eq.node);
+    let h = `<div class="lt-hd"><div class="lt-who"><b>${esc(eq.name)}</b><small>${esc(eq.id)}${eq.node ? ' · on ' + esc(eq.node) : ''}${stale ? ' · <span class="bad">no comms</span>' : ''}</small></div></div>`;
+    const st = eq.status ? eq.status() : [];
+    if (st.length) h += `<div class="eq-st">${st.map((r) => `<div class="nrow"><span>${esc(r[0])}</span><b class="${/TRIP|LOCK|FAIL|CLOSED|LOST|WET|FIRE|OFF —|NO |DEAD/.test(String(r[1])) ? 'bad' : ''}" data-st="${esc(r[0])}">${esc(String(r[1]))}</b></div>`).join('')}</div>`;
+    const pts = eq.points();
+    if (pts.length) {
+      h += '<div class="lt-sec">BMS points</div>';
+      for (const p of pts) {
+        const key = eq.id + '|' + p.tag;
+        let o = '';
+        if (p.ovr && !stale) {
+          const opts = p.ovr === 'bool' ? [['a', 'AUTO'], ['0', 'OFF'], ['1', 'ON']] : p.ovr === 'fan' ? [['a', 'A'], ['0', '0'], ['1', '1'], ['2', '2'], ['3', '3']] : [['a', 'AUTO'], ['m', 'HAND']];
+          o = `<span class="lio-o seg">${opts.map(([v, l]) => `<button data-pov="${key}|${v}">${l}</button>`).join('')}</span>${p.ovr !== 'bool' && p.ovr !== 'fan' ? `<input class="lio-sl" type="range" min="${p.ovr === 'pct' ? 0 : p.min}" max="${p.ovr === 'pct' ? 100 : p.max}" step="${p.ovr === 'pct' ? 1 : 0.5}" data-povr="${key}" aria-label="Hand value">` : ''}`;
+        }
+        h += `<div class="lio io-pt" data-pt="${key}"><span class="lio-ch pt">${esc(p.kind)}</span><span class="lio-nm"><b>${esc(p.tag)}</b><i>${esc(p.desc)}</i></span><span class="lio-g"></span><span class="lio-v">--</span>${o}</div>`;
+      }
+    }
+    const acts = (eq.actions ? eq.actions() : []).map((a, i) => [a, i]).filter(([a]) => a.show !== false);
+    if (acts.length) h += `<div class="lt-sec">Commands</div><div class="lio-acts">${acts.map(([a, i]) => `<button class="btn small" data-cmd="${i}">${esc(a.label)}</button>`).join('')}</div>`;
+    return h;
+  }
+  function updEq(B) {
+    const eq = B.eq[LT.eqId], body = $('#lt-body');
+    if (!eq || !body) return;
+    const stale = eq.node && !B.net.commsOK(eq.node);
+    const pts = eq.points();
+    for (const row of $$('[data-pt]', body)) {
+      const tag = row.dataset.pt.split('|')[1], p = pts.find((x) => x.tag === tag);
+      if (!p) continue;
+      let v;
+      try { v = p.get(); } catch (e) { v = undefined; }
+      const txt = stale ? '??' : typeof v === 'boolean' ? (v ? 'ON' : 'OFF') : typeof v === 'number' ? (isFinite(v) ? (Math.abs(v) >= 100 ? f0(v) : f1(v)) + (p.units ? ' ' + p.units : '') : '--') : v == null ? '--' : String(v);
+      const el = row.querySelector('.lio-v');
+      if (el.textContent !== txt) el.textContent = txt;
+      const ov = ptOvr(eq, p);
+      row.classList.toggle('ovr', ov !== undefined);
+      row.classList.toggle('stale', !!stale);
+      for (const b of row.querySelectorAll('[data-pov]')) {
+        const k = b.dataset.pov.split('|')[2];
+        b.classList.toggle('on', k === 'a' ? ov === undefined : k === 'm' ? ov !== undefined : p.ovr === 'fan' ? ov === +k : ov === (k === '1'));
+      }
+      const sl = row.querySelector('.lio-sl');
+      if (sl) { sl.hidden = ov === undefined; if (ov !== undefined && document.activeElement !== sl) sl.value = ov; }
+    }
+    const st = eq.status ? eq.status() : [];
+    for (const el of $$('[data-st]', body)) { const r = st.find((x) => x[0] === el.dataset.st); if (r && el.textContent !== String(r[1])) el.textContent = String(r[1]); }
+  }
+  function eqOverride(B, d) {
+    const [id, tag, v] = d.split('|'), eq = B.eq[id], p = eq && eq.points().find((x) => x.tag === tag);
+    if (!p) return;
+    const o = p.owner || eq, k = p.otag || p.tag;
+    if (B.trail) B.trail.act(`${id} ${tag} ${v === 'a' ? 'released to auto' : v === 'm' ? 'put in hand' : 'overridden ' + (p.ovr === 'bool' ? (v === '1' ? 'ON' : 'OFF') : v)} from the head end`, { eq: id });
+    if (v === 'a') delete o.ovr[k];
+    else if (v === 'm') { let cur; try { cur = p.get(); } catch (e) { cur = 0; } o.ovr[k] = typeof cur === 'number' && isFinite(cur) ? cur : 50; }
+    else o.ovr[k] = p.ovr === 'bool' ? v === '1' : +v;
+    if (B.st) B.st['ovr:' + id + '|' + tag] = true;
+  }
 
   /* ---------- Network: what the controller sees on its comms ---------- */
   const dotOf = (st) => (st === 'ok' ? 'ok' : st === 'flaky' || st === 'stale' ? 'warn' : 'bad');
@@ -397,7 +471,7 @@
   /* ---------- Clicks ---------- */
   function onClick(e) {
     const B = Bd();
-    const t = e.target.closest('[data-app],[data-ov],[data-row],[data-remap],[data-go],[data-htab],[data-goroom],[data-sub],[data-fix],[data-netpick]');
+    const t = e.target.closest('[data-app],[data-ov],[data-row],[data-remap],[data-go],[data-htab],[data-goroom],[data-sub],[data-fix],[data-netpick],[data-pov],[data-cmd]');
     if (!t || !B) return;
     const d = t.dataset;
     if (d.app) { LT.app = d.app; LT.key = ''; render(); return; }
@@ -413,6 +487,8 @@
     if (d.sub !== undefined) { LT.sub = d.sub || null; LT.app = d.sub ? 'io' : LT.app; LT.key = ''; render(); return; }
     if (d.netpick) { LT.pick = d.netpick; LT.app = 'io'; LT.key = ''; render(); return; }
     if (d.fix) { fixSetting(B, d.fix); LT.key = ''; render(); return; }
+    if (d.pov) { eqOverride(B, d.pov); updEq(B); return; }
+    if (d.cmd !== undefined) { const eq = B.eq[LT.eqId], a = eq && eq.actions()[+d.cmd]; if (a) { if (B.trail) B.trail.act(`${eq.id}: ${a.label} from the BMS`, { eq: eq.id }); const r = a.fn(); if (typeof r === 'string' && r) OS.UI.toast(esc(r)); LT.key = ''; render(); } return; }
     const tg = target();
     if (d.row) {
       LT.open1 = LT.open1 === d.row ? null : d.row;
@@ -455,6 +531,11 @@
     if (!B) return;
     if (t.dataset.pick) { LT.pick = t.value; LT.key = ''; render(); return; }
     if (t.dataset.page) { LT.hpage = t.value; LT.key = ''; render(); return; }
+    if (t.dataset.povr) {
+      const [id, tag] = t.dataset.povr.split('|'), eq = B.eq[id], p = eq && eq.points().find((x) => x.tag === tag);
+      if (p) { const o = p.owner || eq; o.ovr[p.otag || p.tag] = +t.value; updEq(B); }
+      return;
+    }
     if (t.dataset.ovr) {
       const term = B.io.byKey[t.dataset.ovr], p = B.io.pointOf(term), eq = B.eq[term.eq];
       const o = p.owner || eq, tag = p.otag || p.tag;
