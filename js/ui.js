@@ -1294,6 +1294,7 @@
     if (!io) return '';
     const terms = io.termsOf(eq.id);
     if (!terms.length) return '';
+    if (UI.B.st) UI.B.st['wires:' + eq.id] = true;
     const ctls = [...new Set(terms.map((t) => t.ctl))];
     const byCtl = ctls.map((c) => terms.filter((t) => t.ctl === c));
     return `<h3 class="sec">Wiring to ${ctls.join(' and ')}</h3><p class="legend-note">Every wire from this plant to its controller. Tap a wire to lift it off its terminal, and tap it again to land it. Then watch what the BMS and the plant do.</p>

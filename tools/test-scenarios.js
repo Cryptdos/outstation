@@ -35,6 +35,9 @@ const fixes = {
   kitchen: (B) => { B.st['open:kitchen'] = true; B.eq.KEF.repair(); delete B.kit.hand.tap; },
   kitchen2: (B) => { B.kit.pressReset(); },
   meter: (B) => { B.st['open:sensor'] = true; B.st['meter:TT-COMMS|T:ohm:lift'] = true; B.eq['TT-COMMS'].repair(); },
+  pumpwire: (B) => { B.st['wires:P2B'] = true; B.putBack('P2B', 'wire:' + B.io.at('P2B|RUN').key); B.lthw.ds2.resetFails(); },
+  wincontact: (B) => { B.st['wires:FCU-6-S5'] = true; B.putBack('FCU-6-S5', 'wire:' + B.io.at('FCU-6-S5|WIN').key); },
+  crossed: (B) => { B.st['ctlL:OS-01'] = true; B.io.asDrawn(B.io.at('TT-LTHW|TF').key); },
   firstfix: (B) => {
     // What a player does: visit the bench, prove the supply, wire to the schedule, set up the inputs, then test.
     B.visited.add('wiring'); B.st['wmeter:G|G0'] = true;
@@ -68,6 +71,9 @@ const plans = {
   meter: { before: 600, mid: 0, after: 3600 },
   kitchen: { before: 600, mid: 120, after: 900 },
   firstfix: { before: 60, mid: 0, after: 60 },
+  pumpwire: { before: 600, mid: 0, after: 900 },
+  wincontact: { before: 600, mid: 0, after: 2 * 3600 },
+  crossed: { before: 900, mid: 0, after: 900 },
 };
 const only = process.argv[2];
 for (const sc of OS.SCENARIOS) {

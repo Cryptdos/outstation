@@ -5,7 +5,7 @@ A 2D BMS training game: a cutaway office building (Halcyon House) where every ro
 ## Rules
 
 - No build step and no bundling. Use plain classic `<script>` files on a global `OS` namespace, so the game runs from `file://`, on itch.io and on GitHub Pages.
-- Keep the simulation files (`util`, `sim`, `plant`, `building`, `faults`, `scenarios`, `bench`, `wiring`) free of DOM code. They must run headless in Node.
+- Keep the simulation files (`util`, `sim`, `plant`, `io`, `building`, `faults`, `scenarios`, `bench`, `wiring`) free of DOM code. They must run headless in Node.
 - Fonts are bundled in `fonts/`. Don't add links to font or script CDNs: the game has to work offline and inside sandboxed frames.
 - The building is fictional. Never commit real site drawings, client names, addresses, IPs or drawing numbers. Real as-built drawings were used only as a reference for what plant a 10-storey office has.
 - It must work on a phone (390 px wide) as well as a desktop. Check both with `tools/shoot.js`.
@@ -19,6 +19,7 @@ A 2D BMS training game: a cutaway office building (Halcyon House) where every ro
 - Floor sub-meters are read over Modbus RTU (`f.emReplies`, `f.emSwapped`, faults `mbAddr`, `mbParity`, `mbSwap`; `OS.f32swap` decodes a float with its words the wrong way round).
 - Small rooms: `B.bins` (bin store extract), `B.dry` (drying room heaters) and `B.chg` (changing rooms AHU, humidity boost and three trace heating circuits `TH-1..3` that keep the ramp wall pipe above freezing).
 - The hot water calorifier (`B.dhw`, room `b3-dhw`) charges from the LTHW: while `dhw.call` is on, the LTHW runs for hot water (`lthw.dhwCall`) at 75 °C (82 °C when pasteurising) and its secondary pumps stay off unless there is space heating demand (`lthw.spaceDemand`). Its coil heat goes in `lthw.loadDhw`, mixed into the boiler return separately.
+- Controller terminals (`js/io.js`, `B.io`): `io.build()` puts every hardwired point on a terminal of its node (UI, AO, DO, plus spares), judging the signal from `p.wire()`. A summary point that is really a part's terminal carries `{ alias: 'PART|TAG' }`; a software value that looks hardwired carries `{ hw: false }`. Equipment reads its inputs and drives its outputs through `eq.io(tag, value)`: for an input it returns what the controller reads, for an output what the device gets (lifted, shorted or crossed with `io.lift/short/land/cross/asDrawn`). Inputs are read through getters used by both the control logic and the point (`p.proven`, `p.tripSeen`, `lthw.Tm`, `z.winSeen`…); outputs where the device consumes them, while the point shows the command. A new hardwired point must follow the same pattern: `tools/test-io.js` lifts every input and fails if a value does not change. Scenarios use `io.liftPt('EQ|TAG')`, `io.crossPts(a, b)` and `io.okPt()` (`pumpwire`, `wincontact`, `crossed`).
 - Equipment extends `Equip` (or `Part` for pieces of a bigger unit). Each provides `points()`, `status()`, `actions()` and `findings()`, and keeps its faults as flags in `faults`. `OS.FAULT_INFO[flag]` gives the inspection finding and the repair text. Overrides live in `eq.ovr[tag]` and are read with `eq.o(tag, value)`.
 - Views (`js/views.js`) return SVG with `data-t`, `data-c`, `data-w`, `data-lvl`, `data-rot`, `data-op`, `data-fill`, `data-show` and `data-tr` attributes. `UI.makeBinder` updates these from the getters in each view's `G` object. `data-eq="ID"` makes an element open that equipment's sheet.
 - Scenarios define `setup` (runs before the prewarm), `start` (after it), `goals` with `check(B, st)`, and `hints`. The UI sets `st['open:<type>']`, `st['insp:<id>']` and `st.traced`.
@@ -37,10 +38,11 @@ node tools/test-scenarios.js     # every scenario should end DONE: true
 node tools/test-bench.js         # signal bench readings, faults and PID tunings
 node tools/test-hands.js         # hands-on cause and effect
 node tools/test-wiring.js        # wiring bench readings and checks
+node tools/test-io.js            # controller terminals and wiring cause and effect
 node tools/shoot.js /tmp/shots   # look at the screenshots, desktop and phone
 node tools/play.js /tmp/play     # real clicks through a scenario
 ```
 
 ## Ideas not done yet
 
-Every room is open now. Ideas: more devices on the wiring bench (a 0–10 V humidity sensor, a VSD with its own run-enable input, speed reference, and run and fault relays — wired fail-safe, so a broken wire reads as a fault), and pre-cooling before the red band (tried: with the current two-node room model, 90 minutes of pre-cooling stores too little cool in the structure to help; it needs more slab mass or a longer, night-time pre-cool). Parallel boiler firing was tried too: with a part-load efficiency bonus it saved under 0.5 % of gas and gave twenty times the boiler starts, so it was left out. In this model the return temperature matters far more than the firing rate.
+Every room is open now. Ideas: spare terminals in use (move a wire off a damaged input onto a spare and re-map the point in the controller), the wrong sensor type set on an input (a 20k NTC read on a 10k curve), more devices on the wiring bench (a 0–10 V humidity sensor, a VSD with its own run-enable input, speed reference, and run and fault relays — wired fail-safe, so a broken wire reads as a fault), and pre-cooling before the red band (tried: with the current two-node room model, 90 minutes of pre-cooling stores too little cool in the structure to help; it needs more slab mass or a longer, night-time pre-cool). Parallel boiler firing was tried too: with a part-load efficiency bonus it saved under 0.5 % of gas and gave twenty times the boiler starts, so it was left out. In this model the return temperature matters far more than the firing rate.

@@ -34,6 +34,16 @@ The head end's Overrides tab lists everything changed by hand, with a button to 
 
 The head end polls every device: outstations on the IP network, floor controllers on the riser MS/TP trunk, and ten FCU controllers on each floor's two trunks. The Network tab decodes the last poll to any device: the BACnet/IP message, the router, the MS/TP frame, the ReadProperty request and the reply, or why there wasn't one. The controllers keep running when the head end loses them; only the operator's view, and the alarms, go missing.
 
+## Controllers and wiring
+
+Every hardwired point sits on a terminal of its controller: universal inputs (UI) for sensors, transmitters, 0–10 V signals, contacts and pulses, 0–10 V outputs (AO) and relay outputs (DO), with a few spares. That is 4 outstations, 8 floor controllers and 80 FCU controllers.
+
+- **Every piece of plant shows its wiring.** Its sheet draws each wire from the controller's terminal to the device, like the training room bench. Each row shows what is on the terminal (kΩ, mA, volts, a contact open with 24 V across it, a relay closed), what the BMS reads or sends, and, for an output, what the device actually gets.
+- **The wiring is real.** Lift a wire and an input reads open circuit, or an output's device gets nothing. Short a pair, or land two wires on each other's terminals. The plant's control sees exactly that. A lifted pump status wire makes the BMS fail the pump and start the standby. A broken window contact switches an FCU off as if the window were open. Crossed valve wires open the cooling valve on a call for heat. A frost stat with its BMS wire off still stops the fans, but no frost alarm arrives.
+- **The head end's Controllers tab** lists every controller with its comms status, and reads any controller's I/O over the network. You can only look from there.
+- **Plug a laptop into a controller** (💻, from its panel, its sheet or its room) for the full I/O list. From there you can lift, land, short or swap wires and meter any terminal, even when the head end cannot reach it. A floor controller shows its two MS/TP trunks: which addresses answer, framing errors, address clashes, and the 60 Ω / 120 Ω terminator check. An FCU controller shows its own baud rate and MAC address, and the bias voltage on its trunk terminals (−0.3 V if A and B are swapped).
+- **The multimeter's "lift one wire" is real**: the controller sees the open circuit while the meter reads the device on its own. Put the wire back afterwards; the head end lists any wiring that is not as drawn.
+
 ## Energy
 
 Energy efficiency has its own tab at the head end, with live cost and CO₂, savings bars for each strategy and an **energy watch** that points out waste. Each strategy can be switched off to see what it is worth:
@@ -73,7 +83,7 @@ Switch to *Tap to measure* to put a multimeter across any two terminals with eve
 
 ## Scenarios
 
-Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Hot comms room · Freezing comms room · Point to point · Frozen pipes · No gas in the café · Heatwave · Out of hours · Fighting FCUs · Free play.
+Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Hot comms room · Freezing comms room · Point to point · Fails every Monday · Always off · Back to front · Frozen pipes · No gas in the café · Heatwave · Out of hours · Fighting FCUs · Free play.
 
 Free play has a **Break it** menu with over 80 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, swapped trunk polarity, a water valve left in manual, a generator with flat batteries, a slipping heat wheel belt, a scaled calorifier coil, a tripped trace heating circuit, a comms room unit with a dead condenser fan, schedules left on 24/7, and plenty more.
 
@@ -103,6 +113,7 @@ Plain HTML, CSS and JavaScript in classic scripts, so it also runs straight from
 | `js/util.js` | PI controller, lags, the 10k NTC curve and wire-level formatting |
 | `js/sim.js` | Clock, weather, alarms, helpdesk tickets and trend logs |
 | `js/plant.js` | Plant models: pumps, duty/standby, boilers, LTHW, chillers, AHU, FCU zones, floors, LV, water, sump, fire and the network |
+| `js/io.js` | Every hardwired point on a controller terminal, and what a lifted, shorted or crossed wire does to the signal |
 | `js/building.js` | The building layout, step order, schedules, metering, ticket rules and trends |
 | `js/faults.js` | Fault catalogue, inspection findings, and the "What is this?" text for each kind of kit |
 | `js/scenarios.js` | Scenarios, goals and hints |
@@ -119,6 +130,7 @@ node tools/test-scenarios.js            # plays every scenario with and without 
 node tools/test-bench.js                # checks the signal bench's readings, faults and PID tunings
 node tools/test-hands.js                # cause and effect: hands-on changes and how the building reacts
 node tools/test-wiring.js               # the wiring bench: right wiring passes every check, mistakes misbehave
+node tools/test-io.js                   # controller terminals: every input lifted and shorted, and wiring cause and effect
 node tools/shoot.js /tmp/shots          # browser screenshots (needs Playwright and Chrome)
 node tools/play.js /tmp/play            # clicks through a scenario in a real browser
 ```

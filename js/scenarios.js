@@ -393,7 +393,7 @@
       hints: [
         'Open the comms room in basement 1 and tap the room sensor. Look at its BMS point.',
         'Tap ⎓ on the sensor point. Ohms are only worth reading with the sensor out of circuit: lift a wire.',
-        'OL means an open circuit: a broken wire or a dead sensor. Either way the callout is justified now.',
+        'OL means an open circuit: a broken wire or a dead sensor. Either way the callout is justified now. Land the wire you lifted before you leave, or the controller still sees an open circuit.',
       ],
     },
     {
@@ -414,6 +414,58 @@
         'The training room is on the ground floor. Open it and pick the Wiring bench tab. Tap to measure, then tap G and G0: you should read 24 V AC.',
         'Read the I/O schedule against how each input is set up. Three of them are wrong: the pressure scaling, the valve feedback type and the air flow switch type.',
         'The transmitter is loop powered: + goes to the 24 V DC, − to the input. The fan starter coil goes on the relay’s normally open contact, and the actuator’s 2 (~) on G, 1 (⊥) on G0.',
+      ],
+    },
+    {
+      id: 'pumpwire', blurb: 'P2B “failed to run” again. The pump engineer found nothing wrong last time.', title: 'Fails every Monday', kicker: 'Wiring', level: 2,
+      season: 'winter', day: 0, hour: 6.7, pre: 6 * H,
+      brief: 'The weekly pump changeover at 06:00 made P2B the duty secondary pump, and within a minute the BMS latched it failed and went back to P2A. It has done this on most Mondays since a contractor changed P2B\u2019s flow switch a fortnight ago. The last callout found nothing wrong with the pump. Find out why the BMS thinks it fails — without paying for another visit.',
+      setup: (B) => { B.lthw.ds2.duty = 0; B.io.liftPt('P2B|RUN'); },
+      goals: [
+        { text: 'Look at P2B\u2019s wiring at OS-01', check: (B, st) => st['wires:P2B'] || st['ctlL:OS-01'] || st['meter:P2B|RUN:vdc'] || st['meter:P2B|RUN:ohm'] },
+        { text: 'Land P2B\u2019s run status wire on its terminal', check: (B) => B.io.okPt('P2B|RUN') },
+        { text: 'Reset the fail latch and see P2B prove its flow at the BMS', check: (B) => !B.lthw.ds2.fail[1] && B.lthw.p2b.run && B.lthw.p2b.proven },
+        { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Open the energy centre and tap P2B. Scroll down to its wiring: one wire does not look like the others.',
+        'The pump really runs and its pressure switch on the pipework is made. But its BMS input reads “open — 24 V DC across it”: with the wire off its terminal, the BMS can never see the pump running.',
+        'Tap the dangling wire to land it. Then open the secondary pumps\u2019 duty/standby control (DUTY/STBY) and reset the pump fails. P2B is still the duty pump, so the BMS calls it straight back in: watch it prove.',
+      ],
+    },
+    {
+      id: 'wincontact', blurb: 'The corner FCU on Level 6 has not come on all week. The windows are shut.', title: 'Always off', kicker: 'Wiring', level: 1,
+      season: 'winter', day: 2, hour: 9.5, pre: 8 * H,
+      brief: 'The tenant in the south-east corner of Level 6 is wearing a coat at her desk. Her FCU has been off since the ceiling contractors were in on Monday, and the head end says “Off — window open”. She says the windows have not been opened all week. Get her heat back.',
+      setup: (B) => { B.io.liftPt('FCU-6-S5|WIN'); },
+      start: (B) => { const z = B.zone('FCU-6-S5'); z.T = 17.2; z.Ts = 16.8; },
+      goals: [
+        { text: 'Find out why FCU-6-S5 is off', check: (B, st) => st['wires:FCU-6-S5'] || st['ctlL:FCU-6-S5'] || Object.keys(st).some((k) => k.startsWith('meter:FCU-6-S5|WIN')) },
+        { text: 'Land the window contact wire', check: (B) => B.io.okPt('FCU-6-S5|WIN') },
+        { text: 'FCU-6-S5 running and heating again', check: (B) => { const z = B.zone('FCU-6-S5'); return z.state !== 'Off' && z.hv > 5; } },
+        { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Open Level 6 south and tap the corner FCU, S5. Its mode says “Off — window open”. Is the window really open?',
+        'A window contact is closed while the window is shut. Put the meter on WIN: “open, 24 V across it” with the window shut means the circuit is broken somewhere.',
+        'Look at the FCU\u2019s wiring on its sheet: the window contact wire is off its terminal. Tap it to land it.',
+      ],
+    },
+    {
+      id: 'crossed', blurb: 'A new flow sensor went in yesterday. Now the return is hotter than the flow.', title: 'Back to front', kicker: 'Wiring', level: 2,
+      season: 'winter', day: 2, hour: 10.0, pre: 6 * H,
+      brief: 'An apprentice replaced the LTHW flow temperature sensor yesterday afternoon. This morning the head end shows the return water hotter than the flow, which cannot be right, and the second boiler has started cutting in when it never used to. Check their work.',
+      setup: (B) => { B.io.crossPts('TT-LTHW|TF', 'LTHW|TR'); },
+      goals: [
+        { text: 'Look at the LTHW sensors\u2019 terminals on OS-01', check: (B, st) => st['ctlL:OS-01'] || st['ctl:OS-01'] || st['wires:LTHW'] || st['wires:TT-LTHW'] },
+        { text: 'Put the flow and return sensor wires back as drawn', check: (B) => B.io.okPt('TT-LTHW|TF') && B.io.okPt('LTHW|TR') },
+        { text: 'The BMS reads the flow hotter than the return', check: (B) => B.lthw.Tm > B.lthw.TrM + 3 },
+        { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Compare the LTHW flow and return temperatures on the head end or in the energy centre. Which should be hotter?',
+        'Plug into OS-01. UI2 is the flow sensor and UI3 the return. The hotter pipe gives the lower resistance on a 10k NTC: meter them, or just read what each terminal shows.',
+        'The two sensor wires are on each other\u2019s terminals. Put them back as drawn — both rows offer it.',
       ],
     },
     {
