@@ -61,7 +61,7 @@ New to controls? Start in the training room on the ground floor. It's one outsta
 
 Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Hot comms room · Freezing comms room · Frozen pipes · Heatwave · Out of hours · Fighting FCUs · Free play.
 
-Free play has a **Break it** menu with about 65 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, swapped trunk polarity, a water valve left in manual, a generator with flat batteries, a slipping heat wheel belt, schedules left on 24/7, and plenty more.
+Free play has a **Break it** menu with over 80 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, swapped trunk polarity, a water valve left in manual, a generator with flat batteries, a slipping heat wheel belt, a scaled calorifier coil, a tripped trace heating circuit, a comms room unit with a dead condenser fan, schedules left on 24/7, and plenty more.
 
 **Inspect** is free. **Repair** costs a callout, and a callout that finds nothing wrong counts against you.
 
