@@ -337,6 +337,7 @@
       case 'g-head': { const n = B.sim.alarms.count(); info.v = n ? n + ' alarm' + (n > 1 ? 's' : '') : 'OK'; info.pips = n ? pip('r') : pip('g'); info.lit = true; break; }
       case 'b2-lv': info.v = !B.lv.mains ? (B.lv.gen === 'RUNNING' ? 'ON GEN' : 'NO POWER') : f0(B.lv.kw) + ' kW'; info.pips = pip(B.lv.mains ? 'g' : 'r') + (B.lv.gen === 'RUNNING' ? pip('l') : ''); break;
       case 'b2-water': info.lvl = B.water.level / 100; info.v = f0(B.water.level) + '%'; info.pips = pip(B.water.boosterOK ? 'g' : 'r') + (B.floors.some((f) => f.leakWet) ? pip('r') : ''); break;
+      case 'b3-dhw': { const D = B.dhw; info.v = f0(D.Tt) + '°'; info.pips = (D.call ? pip('h') : pip('')) + (D.qsec > 0.01 ? pip('g') : pip('r')) + (D.past.active ? pip('h') : ''); break; }
       case 'b3-energy': { const L = B.lthw; info.anim = (L.b1.run && L.b1.fire > 0 ? 'f1' : '') + (L.b2.run && L.b2.fire > 0 ? ' f2' : ''); info.v = f0(L.T) + '°'; info.pips = [L.b1, L.b2].map((b) => (b.lockout ? pip('r') : b.run && b.fire > 0 ? pip('h') : pip(''))).join('') + (L.p2a.run || L.p2b.run ? pip('g') : pip('')); break; }
       case 'b3-sump': info.lvl = B.sump.level / 100; info.v = f0(B.sump.level) + '%'; info.pips = [B.sump.pa, B.sump.pb].map((p) => (p.trip ? pip('r') : p.run ? pip('g') : pip(''))).join(''); break;
     }
@@ -776,6 +777,7 @@
       case 'fire-silence': msg = B.fire.silence(); break;
       case 'fire-reset': msg = B.fire.reset(); break;
       case 'fire-test': { const z = $('#fire-zone'); msg = B.fire.trigger(z ? z.value : 'L2'); break; }
+      case 'dhw-past': msg = B.dhw.startPast(); break;
     }
     if (msg) UI.toast(msg);
     if (UI.view && UI.view.html) UI.renderView(); else UI.renderSide();

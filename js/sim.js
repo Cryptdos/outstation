@@ -187,6 +187,7 @@
     get day() { return ((Math.floor(this.t / 86400) % 7) + 7) % 7; }
     get weekday() { return this.day < 5; }
     get dayName() { return OS.DAYS[this.day]; }
+    dayNameOf(t) { return OS.DAYS[((Math.floor(t / 86400) % 7) + 7) % 7]; }
     get clock() { return OS.hhmm(this.t); }
     get S() { return OS.SEASONS[this.season]; }
 

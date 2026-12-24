@@ -592,3 +592,6 @@ b.ok { color: var(--green); }
 }
 b.warn { color: var(--amber); }
 .tile b.bad { color: var(--red); }
+.sv .hw { stroke: #a8532c; } .sv .flow.hw { stroke: #ffd0a8; }
+.sv .hr { stroke: #6e3d2e; } .sv .flow.hr { stroke: #e7a98c; }
+.sv text.ok { fill: var(--green); } .sv text.bad { fill: var(--red); }

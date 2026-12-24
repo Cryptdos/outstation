@@ -324,6 +324,25 @@
       ],
     },
     {
+      id: 'legionella', blurb: 'The hot water return has gone cold, and the weekly pasteurisation failed.', title: 'Legionella risk', kicker: 'Hot water', level: 2,
+      season: 'winter', day: 2, hour: 9.0, pre: 6 * H,
+      brief: 'The water hygiene contractor rang: their logger shows the hot water return at 25 °C, and the BMS says Monday’s pasteurisation failed. That is a legionella risk, and it goes in the log book. A plumber was in the plant room yesterday. Get the loop circulating, get the whole calorifier pasteurised, and get the return back above 55 °C.',
+      setup: (B) => { B.dhw.dp.faults.seized = true; B.dhw.past.last = B.sim.t - 2 * 86400; B.dhw.past.lastOk = false; B.dhw.past.why = 'the bottom of the calorifier never reached 60 °C'; },
+      start: (B) => { (B.dhw.ds.duty ? B.dhw.sb : B.dhw.sa).faults.seized = true; (B.dhw.ds.duty ? B.dhw.sa : B.dhw.sb).hand.iso = true; B.dhw.Tr = 26; B.dhw.Tf = 31; },
+      goals: [
+        { text: 'Find out why the loop is not circulating', check: (B, st) => st['insp:P5A'] || st['insp:P5B'] || st['open:dhw'] },
+        { text: 'Get a secondary pump running', check: (B) => B.dhw.qsec > 0.05 },
+        { text: 'Repair the destratification pump', check: (B) => !B.dhw.dp.faults.seized && !B.dhw.dp.trip },
+        { text: 'Pasteurise the calorifier — and pass', check: (B) => B.dhw.past.lastOk && B.dhw.past.last >= B.sim.t0 },
+        { text: 'HWS return back above 55 °C', check: (B) => B.dhw.Tr > 55 },
+      ],
+      hints: [
+        'Open the hot water plant in basement 3. Which secondary pump should be running?',
+        'One pump has tripped. Before you call anyone out, look at the other one: is its isolator on?',
+        'Pasteurisation needs the destratification pump: without it the water below the coil never gets to 60 °C. Fix it, reset it, then start a cycle from the calorifier panel.',
+      ],
+    },
+    {
       id: 'heatwave', blurb: 'A heatwave, a warm building at 20:00, and night cooling switched off.', title: 'Heatwave', kicker: 'Energy', level: 2,
       season: 'summer', day: 1, hour: 20.0, pre: 10 * H, oatOffset: 3,
       brief: 'Third day of a heatwave. A chiller was out of action this afternoon, the offices hit 26 °C, and the concrete is still holding all that heat. Night cooling has been switched off since someone complained about fan noise. Use the cool night air to get ahead of tomorrow, so the chillers are not pre-cooling before the tenants even arrive.',

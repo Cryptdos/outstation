@@ -644,6 +644,70 @@
     };
   }
 
+  /* ---------- Hot water plant: calorifier, secondary loop, pasteurisation ---------- */
+  // Stored hot water colour: cold feed blue, through purple, to hot red-orange above 60 °C.
+  const hotColor = (t) => {
+    const k = OS.clamp((t - 10) / 55, 0, 1);
+    return `rgb(${Math.round(29 + 200 * k)},${Math.round(79 - 20 * k + 30 * Math.max(0, k - 0.75))},${Math.round(143 - 110 * k)})`;
+  };
+  function dhw(B) {
+    const D = B.dhw, L = B.lthw, P0 = D.past;
+    const ok = (b) => (b ? 'ok' : 'bad');
+    const Gt = {
+      tt: () => f1(D.Tmeas) + ' °C', tb: () => f1(D.Tb) + ' °C', tf: () => f1(D.Tf) + ' °C', tr: () => f1(D.Tr) + ' °C',
+      cold: () => 'cold feed ' + f0(D.cold) + ' °C', lthw: () => 'LTHW ' + f0(L.T) + ' °C', draw: () => f1(D.draw * 60) + ' L/min in use',
+      pv: () => D.valveAct,
+      cTop: () => hotColor(D.Tt), cMid: () => hotColor((D.Tt + D.Tb) / 2), cBot: () => hotColor(D.Tb),
+      priFlow: () => (D.pp.run && D.valveAct > 5 ? 'on' : ''), secFlow: () => (D.qsec > 0.01 ? 'on' : ''),
+      destFlow: () => (D.dp.run ? 'on' : ''), coldFlow: () => (D.draw > 0.01 ? 'on' : ''),
+      call: () => (D.call ? 'charging' : 'charged'),
+      pastS: () => (P0.active ? `RUNNING — held ${f0(P0.holdT / 60)} of 60 min` : 'next: Monday 02:00'),
+      pastBar: () => (P0.active ? P0.holdT / 36 : 0),
+      pastLast: () => (P0.last == null ? 'no cycle run yet' : (P0.lastOk ? 'last: passed ' : 'last: FAILED ') + B.sim.dayNameOf(P0.last) + ' ' + OS.hhmm(P0.last)),
+      r1: () => (D.Tt >= 60 ? '✓' : '✗') + ' Stored at 60 °C or more (top ' + f0(D.Tt) + ' °C)', r1c: () => ok(D.Tt >= 60),
+      r2: () => (D.Tr >= 50 ? '✓' : '✗') + ' Return at 50 °C or more (' + f0(D.Tr) + ' °C)', r2c: () => ok(D.Tr >= 50),
+      r3: () => (P0.last != null && P0.lastOk ? '✓ Pasteurised this week' : P0.last == null ? '· Pasteurisation due Monday 02:00' : '✗ Last pasteurisation failed'), r3c: () => (P0.last == null ? '' : ok(P0.lastOk)),
+    };
+    // Calorifier vessel, coloured by the temperature of each layer.
+    let s = `<defs><clipPath id="calclip"><rect x="420" y="110" width="140" height="390" rx="42"/></clipPath></defs>
+      <g clip-path="url(#calclip)"><rect x="420" y="110" width="140" height="170" data-fill="cTop"/><rect x="420" y="280" width="140" height="90" data-fill="cMid"/><rect x="420" y="370" width="140" height="130" data-fill="cBot"/></g>
+      <g data-eq="DHW"><rect class="hit" x="416" y="106" width="148" height="398"/><rect x="420" y="110" width="140" height="390" rx="42" fill="none" stroke="#8aa4a9" stroke-width="3"/>${T(490, 226, 'Calorifier', 'lbl w', 'middle')}${T(490, 246, '1500 L', 'small', 'middle')}${V(490, 268, 'call', 'small', 'middle')}${V(490, 420, 'tb', 'val', 'middle')}${T(490, 440, 'bottom', 'small', 'middle')}</g>`;
+    // LTHW primary: header → P4 → 2-port valve → coil, and back to the boilers.
+    s += pipe('M30 120H330V305H440', 'lf', 'priFlow') + pipe('M440 350H30', 'lr', 'priFlow');
+    s += `<path d="M440 305L460 320L480 305L500 320L520 305L540 320V335L520 350L500 335L480 350L460 335L440 350" fill="none" stroke="#ff8a5c" stroke-width="3"/>`;
+    s += T(30, 100, 'From the boilers', 'small') + V(30, 82, 'lthw', 'small') + T(30, 376, 'Back to the boilers', 'small');
+    s += pump(150, 120, 'P4', 'P4 primary') + valve(260, 120, 'DHW.PV', 'pv', '2-port valve');
+    // Cold feed in at the bottom.
+    s += pipe('M30 480H420', 'cw', 'coldFlow') + T(30, 470, 'Cold feed from the tanks', 'small') + V(30, 506, 'cold', 'small');
+    // Destratification pump: top to bottom, for pasteurisation.
+    s += pipe('M560 150H610V470H560', 'hw', 'destFlow', true) + pump(610, 330, 'P6', 'P6 destrat');
+    // Secondary loop: out of the top, round the building, back through the balancing valve and pumps.
+    s += pipe('M490 110V84H940V560', 'hw', 'secFlow') + pipe('M940 560H490V500', 'hr', 'secFlow') + pipe('M910 560V640H780V560', 'hr', 'secFlow');
+    s += `<g data-eq="DHW"><rect class="hit" x="756" y="116" width="208" height="104"/><rect class="box" x="760" y="120" width="200" height="96" rx="6"/>${T(772, 142, 'Outlets on every floor', 'lbl w')}${T(772, 162, 'basins and tea points; mixing', 'small')}${T(772, 178, 'valves blend it to 41 °C', 'small')}${V(772, 202, 'draw', 'small')}</g>`;
+    s += sensor(700, 84, 'DHW', 'tf', 'HWS flow') + sensor(720, 560, 'DHW', 'tr', 'HWS return');
+    s += pump(860, 560, 'P5A', 'P5A') + pump(845, 640, 'P5B', 'P5B') + valve(640, 560, 'DHW.BV', 'bvp', 'balancing valve', true);
+    Gt.bvp = () => (D.bv.faults.balShut ? 3 : D.bv.hpos() == null ? 100 : D.bv.hpos());
+    s += sensor(420, 152, 'DHW.TT', 'tt', 'top (control)');
+    // Pasteurisation and the legionella rules.
+    s += `<g data-eq="DHW"><rect class="hit" x="26" y="186" width="288" height="148"/><rect class="box" x="30" y="190" width="280" height="140" rx="6"/>${T(42, 212, 'PASTEURISATION', 'lbl w')}${V(42, 236, 'pastS', 'small')}
+      <rect x="42" y="248" width="256" height="8" rx="4" fill="#22333a"/><rect x="42" y="248" height="8" rx="4" width="0" fill="#ff7b3f" data-w="pastBar" data-w0="256"/>
+      ${V(42, 278, 'pastLast', 'small')}${T(42, 300, 'Whole calorifier at 60 °C or more', 'small')}${T(42, 316, 'for an hour, destrat pump running', 'small')}</g>`;
+    s += `<g transform="translate(30 540)">${T(0, 0, 'LEGIONELLA RULES', 'lbl w')}<text class="small" x="0" y="22" data-t="r1" data-c="r1c">--</text><text class="small" x="0" y="42" data-t="r2" data-c="r2c">--</text><text class="small" x="0" y="62" data-t="r3" data-c="r3c">--</text></g>`;
+    return {
+      key: 'dhw', title: 'Hot water plant', level: 'Basement 3 · domestic hot water', w: 1000, h: 700, svg: svgWrap(1000, 700, s), G: Gt,
+      equips: () => ['DHW', 'DHW.TT', 'DHW.PV', 'DHW.BV', 'P4', 'P5A', 'P5B', 'DS-P5', 'P6'],
+      trends: [[{ key: 'dhw.tt' }, { key: 'dhw.tb' }], [{ key: 'dhw.tr' }]],
+      side: () => kv([
+        ['Calorifier top', f1(D.Tt) + ' °C', D.Tt < 60 ? 'bad' : ''],
+        ['Calorifier bottom', f1(D.Tb) + ' °C'],
+        ['HWS return', f1(D.Tr) + ' °C', D.Tr < 50 ? 'bad' : 'good'],
+        ['Primary valve', f0(D.valveAct) + ' %' + (D.call ? ' (charging)' : '')],
+        ['Secondary pumps', D.qsec > 0.01 ? (D.sa.run ? 'P5A' : 'P5B') + ' running' : 'NOT CIRCULATING', D.qsec > 0.01 ? '' : 'bad'],
+        ['Pasteurisation', P0.active ? 'running' : P0.last == null ? 'due Monday 02:00' : P0.lastOk ? 'passed' : 'FAILED', P0.last != null && !P0.lastOk ? 'bad' : ''],
+      ]) + `<div class="acts">${act('eq:DHW', 'Calorifier panel')}${P0.active ? '' : act('dhw-past', 'Start pasteurisation')}</div><p class="note">Legionella grows in water between 20 and 45 °C. So the calorifier stores water above 60 °C, the loop keeps it moving and coming back above 50 °C, and once a week the whole vessel is pasteurised. It is tempting to switch the loop off at night to save energy: don’t.</p>`,
+    };
+  }
+
   /* ---------- Lifts ---------- */
   function lifts(B) {
     const Lf = B.lifts;
@@ -1063,5 +1127,5 @@
     x.setLineDash([]);
   }
 
-  OS.VIEWS = { energy, ahu, wing: wingView, core: coreView, chw, lv, water, sump, lifts, fire, head, bench: benchView };
+  OS.VIEWS = { energy, ahu, wing: wingView, core: coreView, chw, lv, water, sump, dhw, lifts, fire, head, bench: benchView };
 })(typeof window !== 'undefined' ? window : globalThis);

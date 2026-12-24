@@ -30,6 +30,13 @@ const fixes = {
   wheel: (B) => { B.st['insp:AHU-01.HR'] = true; B.eq['AHU-01.HR'].repair(); },
   heatwave: (B) => { B.eff.purge = true; },
   condense: (B) => { B.visited.add('energy'); B.putBack('LTHW', 'byp'); B.eff.wcomp = true; },
+  legionella: (B) => {
+    B.st['open:dhw'] = true;
+    for (const p of [B.dhw.sa, B.dhw.sb]) { if (p.hand.iso) B.putBack(p.id, 'iso'); }
+    B.dhw.ds.resetFails();
+    B.eq.P6.repair(); B.eq.P6.reset();
+    B.dhw.startPast();
+  },
   hours: (B) => { B.floor(3).sched = null; B.sched.ahu.days = [1, 1, 1, 1, 1, 0, 0]; B.eff.setback = 14; B.holidays.add(7); },
   fight: (B) => { B.st['insp:FCU-5-N2'] = true; B.zone('FCU-5-N2').repair(); },
 };
@@ -38,6 +45,7 @@ const plans = {
   heatwave: { before: 900, mid: 0, after: 12 * 3600 },
   hours: { before: 900, mid: 0, after: 3.5 * 3600 },
   condense: { before: 900, mid: 0, after: 2 * 3600 },
+  legionella: { before: 900, mid: 0, after: 3 * 3600 },
 };
 const only = process.argv[2];
 for (const sc of OS.SCENARIOS) {

@@ -180,13 +180,16 @@ check('meter Modbus cable off: the BMS reading is frozen', B.floor(2).emSeen.kw 
 check('meter Modbus cable off: the floor controller reports no reply', alarm(B, 'Level 2 electricity meter not replying'));
 
 // A bypass wound fully open short-circuits hot flow to the return: the boilers stop condensing.
+// Averaged over 15 minutes, because the calorifier's charges come and go.
+const avgRet = (Bx, sec) => { let tr = 0, eta = 0; for (let i = 0; i < sec; i++) { Bx.step(1); tr += Bx.lthw.Tr; eta += Bx.boilerEta; } return { tr: tr / sec, eta: eta / sec }; };
 B = fresh();
-run(B, 600);
-const tr0 = B.lthw.Tr, eta0 = B.boilerEta;
+run(B, 300);
+const r0 = avgRet(B, 900);
 B.eq.LTHW.hand.byp = 100;
-run(B, 900);
-check('LTHW bypass wound fully open: the return gets hotter', B.lthw.Tr > tr0 + 3, OS.f1(tr0) + ' → ' + OS.f1(B.lthw.Tr) + ' °C');
-check('LTHW bypass wound fully open: boiler efficiency drops', B.boilerEta < eta0, OS.f0(eta0 * 100) + ' → ' + OS.f0(B.boilerEta * 100) + ' %');
+run(B, 600);
+const r1 = avgRet(B, 900);
+check('LTHW bypass wound fully open: the return gets hotter', r1.tr > r0.tr + 2, OS.f1(r0.tr) + ' → ' + OS.f1(r1.tr) + ' °C');
+check('LTHW bypass wound fully open: boiler efficiency drops', r1.eta < r0.eta, OS.f1(r0.eta * 100) + ' → ' + OS.f1(r1.eta * 100) + ' %');
 
 B = fresh();
 B.eff.wcomp = false;
@@ -199,6 +202,29 @@ const hot = (dl) => { const H = new OS.Building({ season: 'summer', day: 2, hour
 const Hon = hot(true), Hoff = hot(false);
 check('demand limiting off: the red band peak goes over the limit', Hoff.peak.redKw > Hoff.eff.kwLimit, OS.f0(Hoff.peak.redKw) + ' kW');
 check('demand limiting on: the red band peak stays near the limit', Hon.peak.redKw < Hon.eff.kwLimit + 8 && Hon.peak.redKw < Hoff.peak.redKw, OS.f0(Hon.peak.redKw) + ' kW, limit ' + Hon.eff.kwLimit);
+
+// Hot water: switch off both secondary pumps and the loop goes cold.
+B = fresh();
+B.eq.P5A.hand.iso = true; B.eq.P5B.hand.iso = true;
+run(B, 1800);
+check('both HWS secondary pumps isolated: the return falls below 50 °C', B.dhw.Tr < 50, OS.f1(B.dhw.Tr) + ' °C');
+check('both HWS secondary pumps isolated: legionella risk alarm', alarm(B, 'HWS return below 50'));
+
+B = fresh();
+B.eq['DHW.BV'].hand.pos = 0;
+run(B, 1800);
+check('HWS balancing valve shut by hand: the return goes cold', B.dhw.Tr < 50, OS.f1(B.dhw.Tr) + ' °C');
+
+B = fresh();
+B.eq['DHW.PV'].hand.pos = 0;
+run(B, 2 * 3600);
+check('calorifier primary valve wound shut: the stored water cools below 55 °C', B.dhw.Tt < 55, OS.f1(B.dhw.Tt) + ' °C');
+
+// Pasteurisation at night: it passes with the destrat pump, and fails without it.
+const past = (iso) => { const P = new OS.Building({ season: 'winter', day: 0, hour: 1, seed: 5 }); P.prewarm(6 * 3600); if (iso) P.eq.P6.hand.iso = true; run(P, 6 * 3600); return P.dhw.past; };
+const pOk = past(false), pBad = past(true);
+check('pasteurisation with the destrat pump: passes', pOk.last != null && pOk.lastOk);
+check('pasteurisation with the destrat pump isolated: fails', pBad.last != null && !pBad.lastOk, pBad.why);
 
 B = fresh();
 B.eq['GSV-01'].hand.shut = true;

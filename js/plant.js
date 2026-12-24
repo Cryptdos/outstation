@@ -449,12 +449,16 @@
       // Start on a real call for heat, then run on for 15 minutes after the last one,
       // so the plant does not cycle every time a valve closes.
       // Summer lockout: no heating above 18 °C outside.
-      if (oat < 18 && B.heatDemand(this.demand)) { this.demand = true; this.runOn = 900; }
+      if (oat < 18 && B.heatDemand(this.spaceDemand)) { this.spaceDemand = true; this.runOn = 900; }
       else if (this.runOn > 0) this.runOn -= dt;
-      else this.demand = false;
+      else this.spaceDemand = false;
+      // The hot water calorifier calls for heat all year, and needs hotter water than weather compensation
+      // gives on a mild day: while it calls, the boilers can't condense.
+      this.dhwCall = !!(B.dhw && B.dhw.call);
+      this.demand = this.spaceDemand || this.dhwCall;
       this.frost = oat < 3;
       this.enable = !!this.o('EN', this.demand || this.frost);
-      this.sp = this.o('SP', this.demand ? this.comp : 40);
+      this.sp = this.o('SP', this.demand ? Math.max(this.spaceDemand ? this.comp : 0, this.dhwCall ? B.dhw.primSp : 0) : 40);
       const pw = B.lv.ok('ess');
       this.ds1.update(dt, this.enable, pw);
       this.p1a.update(dt, pw);
@@ -478,7 +482,8 @@
       this.b1.sp = this.b2.sp = Math.min(85, this.sp + 3);
       this.b1.update(dt, c);
       this.b2.update(dt, c);
-      this.ds2.update(dt, this.enable, pw);
+      // Secondary pumps serve the floors and AHU: only for space heating or frost, not for hot water.
+      this.ds2.update(dt, this.enable && (this.spaceDemand || this.frost), pw);
       this.p2a.spdCmd = this.p2b.spdCmd = this.pi.out;
       this.p2a.update(dt, pw);
       this.p2b.update(dt, pw);
@@ -502,11 +507,18 @@
     thermal(dt) {
       const Qb = this.b1.Q + this.b2.Q;
       const loss = 0.12 * (this.T - 16);
-      this.T += ((Qb - this.load - loss) * dt) / 12000;
+      const dhw = this.loadDhw || 0;
+      this.T += ((Qb - this.load - dhw - loss) * dt) / 12000;
       this.T = Math.max(this.T, 8);
-      this.Tr = this.q > 0.05 ? this.T - this.load / (4.18 * this.q) : this.T - 1.5;
+      // The boilers see two returns mixed: the floors and AHU (secondary pumps), and the calorifier's primary (P4).
+      const Trs = this.q > 0.05 ? this.T - this.load / (4.18 * this.q) : this.T - 1.5;
+      const qd = this.B.dhw && this.B.dhw.pp.run ? 1.2 * (this.B.dhw.valveAct / 100) : 0;
+      const Trd = qd > 0.05 ? this.T - dhw / (4.18 * qd) : this.T;
+      const qs = Math.max(this.q, 0.05);
+      this.Tr = qd > 0.05 ? (qs * Trs + qd * Trd) / (qs + qd) : Trs;
       this.Tr = clamp(this.Tr, Math.min(this.T, 10), this.T);
-      this.hm.update(dt, this.q, this.T, this.Tr);
+      this.hm.update(dt, this.q + qd, this.T, this.Tr);
+      this.loadDhw = 0;
       this.pu.update(dt, (this.T + this.Tr) / 2, this.B.water.mainsOK);
       this.loadShown = this.load;
       this.load = 0;
@@ -544,7 +556,7 @@
     }
     status() {
       return [
-        ['Plant enabled', this.enable ? (this.demand ? 'Yes — heat demand' : 'Yes — frost protection') : 'No'],
+        ['Plant enabled', this.enable ? (this.spaceDemand ? 'Yes — heat demand' + (this.dhwCall ? ' + hot water' : '') : this.dhwCall ? 'Yes — hot water only' : 'Yes — frost protection') : 'No'],
         ['Compensated setpoint', this.B.eff.wcomp ? OS.f1(this.sp) + ' °C at ' + OS.f1(this.B.oatSensor) + ' °C outside' : OS.f1(this.sp) + ' °C — weather compensation OFF'],
         ['Flow / return', OS.f1(this.T) + ' / ' + OS.f1(this.Tr) + ' °C'],
         ['Boilers', this.Tr < 55 ? `condensing — ${OS.f0(OS.condEff(this.Tr) * 100)} % efficient` : `not condensing (return above 55 °C) — ${OS.f0(OS.condEff(this.Tr) * 100)} %`],
@@ -1804,6 +1816,159 @@
     }
   }
   OS.Sump = Sump;
+
+  /* ---------- Domestic hot water: a calorifier heated from the LTHW, with pasteurisation ---------- */
+  class DHW extends Equip {
+    constructor(B) {
+      const L = 'b3-dhw', N = 'OS-01';
+      super(B, 'DHW', 'Hot water calorifier', 'dhw', L, N);
+      Object.assign(this, { Tt: 64, Tb: 45, Tf: 63, Tr: 58, sp: 65, call: false, valve: 0, valveAct: 0, Qc: 0, draw: 0, qsec: 0, loss: 0, lowRetT: 0, lowCalT: 0, kwh: 0 });
+      // Pasteurisation: weekly, Monday 02:00. The whole calorifier must hold 60 °C for an hour.
+      this.past = { active: false, start: 0, holdT: 0, last: null, lastOk: true, day: -1, why: '' };
+      this.pp = new Pump(B, 'P4', 'DHW primary pump P4', L, N, { kw: 0.37, service: 'LTHW' });
+      this.sa = new Pump(B, 'P5A', 'HWS secondary pump P5A', L, N, { kw: 0.25, service: 'HWS' });
+      this.sb = new Pump(B, 'P5B', 'HWS secondary pump P5B', L, N, { kw: 0.25, service: 'HWS' });
+      this.ds = new DutyStandby(B, 'DS-P5', 'HWS secondary pumps duty/standby', this.sa, this.sb, L, N, { label: 'HWS secondary pumps' });
+      this.dp = new Pump(B, 'P6', 'Destratification pump P6', L, N, { kw: 0.12, service: 'HWS' });
+      const d = this;
+      this.pv = new Part(B, 'DHW.PV', 'Calorifier primary valve (2-port)', 'dhwvalve', L, N, {
+        points: () => [P('POS', 'Primary valve position', 'AO', () => d.valve, '%', () => OS.wire.v010(d.valve), { ovr: 'num', min: 0, max: 100 })],
+        status: () => [['BMS asks for', OS.f0(d.valve) + ' %'], ['Valve actually at', OS.f0(d.valveAct) + ' %']],
+      });
+      this.pv.hands = { pos: { kind: 'pos', label: 'Manual override on the actuator' } };
+      this.bv = new Part(B, 'DHW.BV', 'HWS return balancing valve', 'balvalve', L, N, {
+        points: () => [],
+        status: () => [['Handle', d.bv.faults.balShut ? 'turned shut' : d.bv.hpos() == null ? 'as commissioned' : OS.f0(d.bv.hpos()) + ' % open'], ['Circulation', OS.f2(d.qsec) + ' L/s']],
+      });
+      this.bv.hands = { pos: { kind: 'pos', label: 'Valve handle' } };
+      this.ts = new Part(B, 'DHW.TT', 'Calorifier top sensor', 'sensor', L, N, {
+        points: () => [P('T', 'Calorifier top', 'AI', () => d.Tmeas, '°C', () => OS.wire.ntc(d.Tmeas))],
+        status: () => [['Reads', OS.f1(d.Tmeas) + ' °C'], ['Actual', OS.f1(d.Tt) + ' °C']],
+      });
+      this.ts.hands = { sens: { kind: 'sens', label: 'Sensor wires' } };
+    }
+    // What the controller reads on the top sensor.
+    get Tmeas() { const h = this.ts.hand.sens; return h === 'open' ? -40 : h === 'short' ? 150 : this.Tt + (this.ts.faults.calDrift ? -6 : 0); }
+    get cold() { const se = this.sim.season; return se === 'summer' ? 16 : se === 'winter' ? 8 : 11; }
+    get primSp() { return this.past.active ? 82 : 75; }
+    startPast() {
+      if (this.past.active) return 'Pasteurisation is already running.';
+      Object.assign(this.past, { active: true, start: this.sim.t, holdT: 0, why: '' });
+      return 'Pasteurisation started: calorifier to 70 °C with the destratification pump running. It has to hold 60 °C top and bottom for an hour.';
+    }
+    control(dt) {
+      const B = this.B, s = this.sim, h = s.hour, P0 = this.past;
+      if (s.day === 0 && h >= 2 && h < 2.1 && P0.day !== B.today && !P0.active) { P0.day = B.today; this.startPast(); }
+      this.sp = this.o('SP', P0.active ? 70 : 65);
+      const t = this.Tmeas;
+      // Charge the calorifier on the top sensor: open the primary valve below setpoint − 4 K, close at setpoint.
+      // That keeps the stored water above 60 °C. Over 80 °C the high limit shuts it whatever.
+      // Pasteurising works to a tighter band, so the destrat pump can pull the bottom up too.
+      if (!this.call && t < this.sp - (P0.active ? 2 : 4)) this.call = true;
+      if (this.call && t >= this.sp) this.call = false;
+      if (t > 80) this.call = false;
+      this.valve = this.pv.o('POS', this.call ? 100 : 0);
+      this.pp.cmd = this.call;
+      this.dp.cmd = P0.active;
+      const pw = B.lv.ok('ess');
+      this.pp.update(dt, pw);
+      this.pp.setProven(this.pp.run, dt);
+      this.dp.update(dt, pw);
+      this.dp.setProven(this.dp.run, dt);
+      // Secondary circulation runs all the time: a loop left to go cold grows legionella.
+      this.ds.update(dt, true, pw);
+      this.sa.update(dt, pw);
+      this.sb.update(dt, pw);
+      this.sa.setProven(this.sa.run, dt);
+      this.sb.setProven(this.sb.run, dt);
+      const hv = this.pv.hpos();
+      this.valveAct = ramp(this.valveAct, this.pv.faults.pvStuck ? 0 : hv != null ? hv : this.valve, dt * 2);
+      // Pasteurisation: both sensors at 60 °C or more, continuously, for an hour. Four hours to do it.
+      if (P0.active) {
+        const ok = t >= 60 && this.Tb >= 60;
+        P0.holdT = ok ? P0.holdT + dt : 0;
+        if (P0.holdT >= 3600) Object.assign(P0, { active: false, last: s.t, lastOk: true, why: '' });
+        else if (s.t - P0.start > 4 * 3600) Object.assign(P0, { active: false, last: s.t, lastOk: false, why: this.Tb < 60 ? 'the bottom of the calorifier never reached 60 °C' : 'it could not hold 60 °C for an hour' });
+      }
+    }
+    thermal(dt) {
+      const B = this.B, L = B.lthw, h = this.sim.hour, C = 3135; // each half of a 1500 L calorifier, kJ/K
+      // People use hot water at basins and tea points, most at lunchtime.
+      const people = B.zones.reduce((a, z) => a + z.people, 0);
+      this.draw = people * 0.00015 * (h >= 12 && h < 14 ? 1.8 : 1);
+      // Primary coil, part way up the vessel: LTHW through the 2-port valve, if the primary pump runs.
+      // Scale on the coil cuts the heat it can pass.
+      const UA = (this.faults.scale ? 1.5 : 5) * (this.valveAct / 100), Tcoil = (this.Tt + this.Tb) / 2;
+      this.Qc = this.pp.run && L.T > Tcoil ? UA * (L.T - Tcoil) : 0;
+      L.loadDhw += this.Qc;
+      this.kwh += (this.Qc * dt) / 3600;
+      // The coil's heat rises to the top. Below the coil, where the cold feed comes in, the water stays cool.
+      let qt = 0.95 * this.Qc - this.draw * 4.18 * (this.Tt - this.Tb);
+      let qb = 0.05 * this.Qc - this.draw * 4.18 * (this.Tb - this.cold);
+      // Warm water rises fast if the bottom is hotter; otherwise the layers barely mix — unless the destrat pump stirs them.
+      const mix = (this.Tb > this.Tt ? 1.5 : 0.03) + (this.dp.run && !this.dp.faults.impeller ? 4 : 0);
+      qt += mix * (this.Tb - this.Tt);
+      qb -= mix * (this.Tb - this.Tt);
+      // Secondary loop: hot water out of the top, round the building, back in through the balancing valve.
+      const pumps = (this.sa.run && !this.sa.faults.impeller ? 1 : 0) + (this.sb.run && !this.sb.faults.impeller ? 1 : 0);
+      const bvp = this.bv.faults.balShut ? 3 : this.bv.hpos() == null ? 100 : this.bv.hpos();
+      this.qsec = pumps ? 0.32 * Math.min(1.3, pumps) * (bvp / 100) : 0;
+      this.loss = 0.15 * (this.Tf - 20);
+      if (this.qsec > 0.01) {
+        this.Tf = approach(this.Tf, this.Tt - 0.5, dt, 60);
+        this.Tr = approach(this.Tr, Math.max(22, this.Tf - this.loss / (4.18 * this.qsec)), dt, 180);
+        qt -= Math.min(this.loss, 4.18 * this.qsec * (this.Tt - 22));
+      } else {
+        // No circulation: the pipes cool towards the ceiling void temperature.
+        this.Tf = approach(this.Tf, 23, dt, 2400);
+        this.Tr = approach(this.Tr, 23, dt, 1500);
+      }
+      qt -= 0.002 * (this.Tt - 20);
+      qb -= 0.002 * (this.Tb - 20);
+      this.Tt += (qt * dt) / C;
+      this.Tb += (qb * dt) / C;
+      this.lowRetT = this.Tr < 50 ? this.lowRetT + dt : 0;
+      this.lowCalT = this.Tt < 55 ? this.lowCalT + dt : 0;
+    }
+    alarms() {
+      const A = this.sim.alarms, L = this.loc;
+      A.set('dhw:ret', this.lowRetT > 600, { text: 'HWS return below 50 °C — legionella risk', pri: 2, loc: L });
+      A.set('dhw:cal', this.lowCalT > 1200, { text: 'Calorifier below 55 °C', pri: 2, loc: L });
+      A.set('dhw:hi', this.Tt > 80, { text: 'Calorifier over temperature — scald risk', pri: 1, loc: L });
+      A.set('dhw:past', this.past.last != null && !this.past.lastOk, { text: 'Pasteurisation failed: ' + (this.past.why || 'did not hold 60 °C'), pri: 2, loc: L });
+      this.ds.alarms();
+      for (const p of [this.pp, this.sa, this.sb, this.dp]) A.set(p.id + ':trip', p.trip, { text: `${p.id} tripped`, pri: 2, loc: L });
+    }
+    points() {
+      return [
+        P('T-TOP', 'Calorifier top (control)', 'AI', () => this.Tmeas, '°C', () => OS.wire.ntc(this.Tmeas)),
+        P('T-BOT', 'Calorifier bottom', 'AI', () => this.Tb, '°C', () => OS.wire.ntc(this.Tb)),
+        P('HWS-F', 'HWS flow', 'AI', () => this.Tf, '°C', () => OS.wire.ntc(this.Tf)),
+        P('HWS-R', 'HWS return', 'AI', () => this.Tr, '°C', () => OS.wire.ntc(this.Tr)),
+        P('SP', 'Calorifier setpoint', 'AV', () => this.o('SP', this.sp), '°C', OS.wire.soft, { ovr: 'num', min: 40, max: 75 }),
+        P('CALL', 'Calling the boilers for heat', 'BV', () => this.call, '', OS.wire.soft),
+        P('PAST', 'Pasteurisation running', 'BV', () => this.past.active, '', OS.wire.soft),
+      ];
+    }
+    status() {
+      const P0 = this.past;
+      return [
+        ['Calorifier top / bottom', OS.f1(this.Tt) + ' / ' + OS.f1(this.Tb) + ' °C'],
+        ['Setpoint', OS.f0(this.sp) + ' °C' + (P0.active ? ' (pasteurising)' : ' — charges below ' + OS.f0(this.sp - 4) + ' °C')],
+        ['Primary valve', OS.f0(this.valveAct) + ' %' + (this.call ? ' — charging, boilers called' : '')],
+        ['HWS flow / return', OS.f1(this.Tf) + ' / ' + OS.f1(this.Tr) + ' °C'],
+        ['Hot water in use', OS.f1(this.draw * 60) + ' L/min'],
+        ['Pasteurisation', P0.active ? `running — held ${OS.f0(P0.holdT / 60)} of 60 min` : P0.last == null ? 'next Monday 02:00' : (P0.lastOk ? 'passed ' : 'FAILED ') + OS.hhmm(P0.last)],
+      ];
+    }
+    actions() {
+      return [
+        { label: 'Start pasteurisation now', fn: () => this.startPast(), show: !this.past.active },
+        { label: 'Stop pasteurisation', fn: () => { this.past.active = false; return 'Pasteurisation stopped before it finished. It does not count.'; }, show: this.past.active },
+      ];
+    }
+  }
+  OS.DHW = DHW;
 
   /* ---------- Fire alarm interface ---------- */
   class Fire extends Equip {

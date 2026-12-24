@@ -51,7 +51,7 @@
       lv: 'B3', name: 'Basement 3', below: true, cells: [
         { id: 'b3-energy', title: 'Energy centre', sub: 'Boilers · LTHW', view: 'energy', icon: 'boiler' },
         { id: 'b3-sump', title: 'Sump pit', sub: 'Drainage pumps', view: 'sump', icon: 'sump' },
-        { id: 'b3-dhw', title: 'Hot water plant', sub: 'Calorifiers', locked: true, icon: 'dhw' },
+        { id: 'b3-dhw', title: 'Hot water plant', sub: 'Calorifier · pasteurisation', view: 'dhw', icon: 'dhw' },
       ],
     }
   );
@@ -95,6 +95,7 @@
       this.chw = new OS.CHW(this);
       this.ahu = new OS.AHU(this);
       this.sump = new OS.Sump(this);
+      this.dhw = new OS.DHW(this);
       this.lifts = new OS.Lifts(this);
       this.bench = OS.Bench ? new OS.Bench() : null;
       this.zones = [];
@@ -173,7 +174,7 @@
       if (!this.eff.purge && this.purge.cond.hotDay && this.avgOfficeT() > 24) add('Night cooling is off, and the offices are warm after a hot day.', 'g-head');
       if (this.lthw.demand && this.chw.enable && oat > 14) add('Heating and cooling plant are both running on a mild day. Look for FCUs fighting or a passing valve.', 'b3-energy', 3);
       const L = this.lthw, C = this.chw;
-      if ((L.b1.run || L.b2.run) && L.Tr > 55) add(`LTHW return water is ${OS.f0(L.Tr)} °C, so the condensing boilers are not condensing (${OS.f0(this.boilerEta * 100)} % efficient). Lower flow temperatures keep the return down.`, 'b3-energy', 3);
+      if ((L.b1.run || L.b2.run) && L.Tr > 55 && !L.dhwCall) add(`LTHW return water is ${OS.f0(L.Tr)} °C, so the condensing boilers are not condensing (${OS.f0(this.boilerEta * 100)} % efficient). Lower flow temperatures keep the return down.`, 'b3-energy', 3);
       if (!this.eff.wcomp && L.demand) add('Weather compensation is off: the boilers make 80 °C water whatever the weather.', 'g-head');
       if (C.enable && this.coolCalls <= 1 && this.ahu.cmd.cv <= 5) {
         const z = this.zones.find((q) => q.cvCmd > 10);
@@ -289,6 +290,7 @@
       this.purgeUpdate(dt);
       for (const f of this.floors) f.control(dt);
       this.ahu.control(dt);
+      this.dhw.control(dt);
       this.lthw.control(dt);
       this.chw.control(dt);
       this.water.update(dt);
@@ -300,6 +302,7 @@
       let S = 0.006;
       for (const f of this.floors) S += f.damperC();
       for (const f of this.floors) f.physics(dt, this.ahu.Q > 0 ? (this.ahu.Q * f.damperC()) / S : 0);
+      this.dhw.thermal(dt);
       this.lthw.thermal(dt);
       this.chw.thermal(dt);
       this.lifts.update(dt);
@@ -378,7 +381,8 @@
       if (this.lastDay !== undefined && this.today !== this.lastDay) this.newDay();
       this.lastDay = this.today;
       const L = this.lthw, C = this.chw, A = this.ahu, W = this.water, S = this.sump;
-      const pumps = [L.p1a, L.p1b, L.p2a, L.p2b, C.pa, C.pb, W.bp1, W.bp2, S.pa, S.pb].reduce((s, p) => s + p.elecKw, 0);
+      const D = this.dhw;
+      const pumps = [L.p1a, L.p1b, L.p2a, L.p2b, C.pa, C.pb, W.bp1, W.bp2, S.pa, S.pb, D.pp, D.sa, D.sb, D.dp].reduce((s, p) => s + p.elecKw, 0);
       const boilers = (L.b1.run ? 0.4 : 0) + (L.b2.run ? 0.4 : 0);
       const lifts = this.lifts.cars.reduce((s, c) => s + (c.state === 'IN SERVICE' || c.state === 'FIRE RECALL' ? (Math.abs(c.pos - c.target) > 0.02 ? 7 : 0.5) : 0.1), 0);
       this.mechKw = pumps + boilers + C.c1.kwe + C.c2.kwe + A.kwe + lifts;
@@ -442,7 +446,7 @@
       const A = this.sim.alarms;
       // Plant alarms travel from the outstations to the head end. One it cannot reach stays as it was.
       A.seen = (node) => this.net.commsOK(node);
-      for (const eq of [this.lthw, this.chw, this.ahu, ...this.floors, this.lv, this.water, this.sump, this.fire, this.lifts]) {
+      for (const eq of [this.lthw, this.chw, this.ahu, ...this.floors, this.lv, this.water, this.sump, this.dhw, this.fire, this.lifts]) {
         A.src = eq.node || null;
         eq.alarms();
       }
@@ -534,6 +538,9 @@
       T.add('water.flow', 'Incoming water', 'L/min', () => this.water.bmsFlow);
       T.add('water.lvl', 'Tank level', '%', () => this.water.level);
       T.add('sump.lvl', 'Sump level', '%', () => this.sump.level);
+      T.add('dhw.tt', 'Calorifier top', '°C', () => this.dhw.Tt);
+      T.add('dhw.tb', 'Calorifier bottom', '°C', () => this.dhw.Tb);
+      T.add('dhw.tr', 'HWS return', '°C', () => this.dhw.Tr);
       for (const z of this.zones) {
         T.add(`${z.id}.T`, `${z.label} room`, '°C', () => z.T);
         T.add(`${z.id}.sp`, `${z.label} setpoint`, '°C', () => z.sp);

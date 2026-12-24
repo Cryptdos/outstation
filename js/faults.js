@@ -4,6 +4,10 @@
 
   // What an engineer finds on inspection, and what the repair does. Keyed by fault flag.
   OS.FAULT_INFO = {
+    scale: { find: 'The calorifier’s primary coil is furred up with limescale. It passes about a third of the heat it should, so the calorifier takes ages to recover after a busy spell.', fix: 'Coil descaled. Recovery is back to normal.' },
+    pvStuck: { find: 'The primary valve’s actuator is driving, but the spindle has seized shut. No heat gets to the coil.', fix: 'Valve spindle freed and the actuator recoupled.' },
+    balShut: { find: 'Someone has turned the return balancing valve almost shut. Hardly any water is circulating round the hot water loop, so it cools on the way round.', fix: 'Balancing valve set back to its commissioned position. The loop is circulating again.' },
+    calDrift: { find: 'The calorifier sensor pocket is dry and the sensor has slipped out: it reads about 6 K low. The calorifier is hotter than the head end shows.', fix: 'Pocket filled with heat transfer paste and the sensor refitted.' },
     seized: { find: 'The motor hums but the shaft will not turn — the pump has seized.', fix: 'Pump motor replaced.' },
     overload: { find: 'The motor is running hot and drawing too much current. The bearings are noisy.', fix: 'Bearings replaced. Motor current is back to normal.' },
     impeller: { find: 'The pump runs, but there is hardly any pressure across it — the impeller is damaged.', fix: 'Impeller replaced.' },
@@ -94,6 +98,12 @@
     { group: 'Floors', id: 'wvm', lvl: true, name: 'Water valve actuator left in manual', apply: (B, n) => { B.eq['WV-' + n].faults.manual = true; } },
     { group: 'Floors', id: 'fd', lvl: true, name: 'Fire damper jams after a drop test', apply: (B, n) => { B.eq['FD-' + n].faults.fdStuck = true; B.floor(n).fireDamper = false; } },
     { group: 'Water', id: 'float', name: 'Tank float valve sticks open', apply: (B) => { B.eq.CWST.faults.floatStuck = true; } },
+    { group: 'Hot water', id: 'dhwscale', name: 'Calorifier coil scaled up', apply: (B) => { B.dhw.faults.scale = true; } },
+    { group: 'Hot water', id: 'dhwpv', name: 'Calorifier primary valve stuck shut', apply: (B) => { B.dhw.pv.faults.pvStuck = true; } },
+    { group: 'Hot water', id: 'dhwbal', name: 'HWS return balancing valve turned shut', apply: (B) => { B.dhw.bv.faults.balShut = true; } },
+    { group: 'Hot water', id: 'dhwp5', name: 'HWS duty pump seizes', apply: (B) => { (B.dhw.ds.duty ? B.dhw.sb : B.dhw.sa).faults.seized = true; } },
+    { group: 'Hot water', id: 'dhwdest', name: 'Destratification pump seizes', apply: (B) => { B.dhw.dp.faults.seized = true; } },
+    { group: 'Hot water', id: 'dhwdrift', name: 'Calorifier sensor reads 6 K low', apply: (B) => { B.dhw.ts.faults.calDrift = true; } },
     { group: 'Water', id: 'mainsw', name: 'Water main shut off in the street', apply: (B) => { B.eq.WTR.faults.mainsOff = true; } },
     { group: 'Water', id: 'bp1', name: 'Booster pump BP-1 trips', apply: (B) => { B.eq['BP-1'].faults.overload = true; } },
     { group: 'Water', id: 'sp1', name: 'Sump pump SP-1 seizes', apply: (B) => { B.eq['SP-1'].faults.seized = true; } },
@@ -165,6 +175,9 @@
     fire: { title: 'Fire alarm interface', what: 'The fire alarm panel tells the BMS and other systems there is a fire, so they can do their part. This list is the cause & effect.', bms: 'A fail-safe volt-free contact (DI): it opens on fire, so a cut wire also looks like a fire.', tip: 'After a reset, check everything really restarted. Some things need a manual reset.' },
     gasvalve: { title: 'Gas solenoid valve', what: 'Shuts the gas to the plant room. It closes on a fire alarm in the plant room and needs a manual reset.', bms: 'Open status (DI).', tip: 'No gas, no boilers — even though the BMS is still asking them to run.' },
     lifts: { title: 'Lift monitoring', what: 'The lifts have their own controllers. The BMS only watches them.', bms: 'In service, fault and fire recall status (DI). On a fire alarm the lifts return to the ground floor.', tip: 'A BMS engineer cannot fix a lift. Call the lift engineer.' },
+    dhw: { title: 'Hot water calorifier', what: 'A 1500 litre insulated vessel of hot water for the basins and tea points. A coil inside is heated by LTHW from the boilers. Cold water from the tanks comes in at the bottom; hot water leaves from the top, goes round the building on a loop and comes back.', bms: 'A 10k sensor at the top controls it: below setpoint − 4 K, open the 2-port primary valve and run the primary pump; close it at setpoint. While it charges, the boilers are called and the LTHW goes up to 75 °C. HWS flow and return sensors (AI) watch the loop.', tip: 'The legionella rules (HSG274): store above 60 °C, get at least 50 °C back on the return, and pasteurise the whole vessel every week with the destratification pump running, because the water below the coil never gets hot by itself.' },
+    dhwvalve: { title: '2-port primary valve', what: 'Lets LTHW into the calorifier coil when it needs heat.', bms: 'A 0–10 V actuator (AO). Here it works open/shut: 10 V while the calorifier charges, 0 V when it is up to temperature.', tip: 'If the valve sticks shut, the BMS still says “charging” but the calorifier never warms. Compare the command with the coil temperatures.' },
+    balvalve: { title: 'Balancing valve', what: 'A hand valve set at commissioning so every branch of the loop gets the flow it needs.', bms: 'Not on the BMS. You only see what it does: the return temperature.', tip: 'Turn one shut and the hot water stops circulating. The return drops below 50 °C, and that is a legionella risk.' },
     netnode: { title: 'BMS network device', what: 'Outstations sit on the IP network. Floor controllers share an RS-485 trunk (BACnet MS/TP) that runs up the riser from a router, daisy-chained floor to floor. Each floor controller is also the router for its own two FCU trunks.', bms: 'The head end polls each device in turn. A device that stops answering goes offline and its values go stale. Its alarms cannot reach the head end either. The controllers still run their own strategies: the head end is a window, not the brain.', tip: 'On a daisy chain, a break cuts off every device beyond it. Every MS/TP trunk needs a 120 Ω terminator at the far end, the same baud rate everywhere, and a different address for each device. If everything drops off at once, look at the head end’s own cable and the switch first.' },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
