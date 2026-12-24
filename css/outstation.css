@@ -596,3 +596,9 @@ b.warn { color: var(--amber); }
 .sv .hr { stroke: #6e3d2e; } .sv .flow.hr { stroke: #e7a98c; }
 .sv text.ok { fill: var(--green); } .sv text.bad { fill: var(--red); }
 .sv .rackled { fill: #48e3c9; animation: blink 1.6s steps(2) infinite; }
+.meter { margin: 12px 0; padding: 12px; border-radius: 12px; background: #1b2225; border: 1px solid #2e3a3e; }
+.mdisp { font: 700 40px/1.1 var(--cond); color: #d8ffe9; background: #0b1410; padding: 12px 16px; border-radius: 8px; text-align: right; letter-spacing: 0.04em; min-height: 46px; }
+.mnote { margin-top: 10px; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.mseg { margin-top: 8px; display: flex; }
+.mseg button { flex: 1; }
+.meterbtn { margin-right: 4px; }

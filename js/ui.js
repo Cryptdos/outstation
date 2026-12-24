@@ -642,12 +642,12 @@
         const key = id + '|' + p.tag;
         const open = UI.ovrOpen === key;
         h += `<tr data-pt="${key}" class="${isOvr(eq, p) ? 'ovr' : ''}"><td><span class="ty">${p.kind}</span><span class="tag">${esc(p.tag)}</span><br><span class="legend-note">${esc(p.desc)}</span></td>
-          <td class="val"><span class="pv">--</span>${p.ovr ? `<button class="ovrbtn ${isOvr(eq, p) ? 'on' : ''}" data-ovr="${key}">OVR</button>` : ''}<span class="wire pw"></span></td></tr>`;
+          <td class="val"><span class="pv">--</span>${/^(AI|AO|DI|DO)$/.test(p.kind) ? `<button class="ovrbtn meterbtn" data-meter="${key}" aria-label="Put the meter on ${esc(p.tag)}">⎓</button>` : ''}${p.ovr ? `<button class="ovrbtn ${isOvr(eq, p) ? 'on' : ''}" data-ovr="${key}">OVR</button>` : ''}<span class="wire pw"></span></td></tr>`;
         if (open && p.ovr) h += `<tr class="ovrrow"><td colspan="2">${ovrCtl(eq, p, key)}</td></tr>`;
         void k;
       });
     });
-    return h + '</tbody></table><p class="legend-note">⎓ shows what you would measure on the terminals. OVR forces a value from the BMS — remember to release it.</p>';
+    return h + '</tbody></table><p class="legend-note">The grey line is what you would measure on the terminals: tap ⎓ to put the multimeter on them. OVR forces a value from the BMS — remember to release it.</p>';
   }
   function ovrCtl(eq, p, key) {
     const t = ovrTarget(eq, p);
@@ -722,8 +722,9 @@
   /* ---------- Clicks ---------- */
   function onStageClick(e) {
     if (UI.dragged) { UI.dragged = false; return; }
-    const t = e.target.closest('[data-act],[data-eq],[data-ovr],[data-ovrset],[data-ovrrel]');
+    const t = e.target.closest('[data-act],[data-eq],[data-ovr],[data-ovrset],[data-ovrrel],[data-meter]');
     if (!t) return;
+    if (t.dataset.meter) return UI.openMeter(t.dataset.meter);
     if (handleOvr(t)) { UI.renderSide(); return; }
     if (t.dataset.eq) { UI.openEq(t.dataset.eq); return; }
     doAct(t.dataset.act, t);
@@ -894,8 +895,9 @@
   };
   function onSheetClick(e) {
     const B = UI.B, eq = B.eq[UI.sel];
-    const t = e.target.closest('[data-s],[data-ovr],[data-ovrset],[data-ovrrel],[data-act]');
+    const t = e.target.closest('[data-s],[data-ovr],[data-ovrset],[data-ovrrel],[data-act],[data-meter]');
     if (!t || !eq) return;
+    if (t.dataset.meter) return UI.openMeter(t.dataset.meter);
     if (handleOvr(t)) { $('#sh-points').innerHTML = pointsHtml([eq.id], false); UI.updateSheet(); return; }
     if (t.dataset.act) return doAct(t.dataset.act, t);
     const s = t.dataset.s;
@@ -1032,6 +1034,68 @@
       if (UI.modalHandler) UI.modalHandler(t.dataset.m, t);
     };
   };
+  // A multimeter on a point's terminals: what you would actually read, in each mode, with or without a wire lifted.
+  const fmtOhm = (r) => (r >= 1000 ? (r / 1000).toFixed(2) + ' kΩ' : r.toFixed(0) + ' Ω');
+  function meterRead(st) {
+    const [id, tag] = st.key.split('|');
+    const eq = UI.B.eq[id];
+    const p = eq && eq.points().find((x) => x.tag === tag);
+    if (!p) return { d: '—', n: '' };
+    const w = String(p.wire()), m = st.mode, L = st.lifted;
+    const type = /circuit|Ω/.test(w) ? 'ntc' : / mA$/.test(w) ? 'ma' : / V$/.test(w) ? 'v010' : /contact/.test(w) ? 'contact' : /relay/.test(w) ? 'relay' : 'soft';
+    const dead = (why) => ({ d: '—', n: why });
+    if (type === 'ntc') {
+      const T = p.get(), open = T <= -39.9, short = T >= 149.9, R = open ? Infinity : short ? 0 : OS.ntcOhms(T);
+      if (m === 'ohm') return L ? { d: open ? 'OL' : short ? '0.0 Ω' : fmtOhm(R), n: open ? 'Open circuit: a broken wire or a dead sensor.' : short ? 'Short circuit: the wires are touching.' : `The sensor on its own. On the 10k chart that is ${f1(T)} °C.` } : dead('Lift one wire first: in circuit, the controller’s input upsets an ohms reading.');
+      if (m === 'vdc') return L ? { d: '5.00 V', n: 'Wire lifted: the input’s own 5 V supply across the open terminals.' } : { d: (open ? 5 : short ? 0 : (5 * R) / (R + 10000)).toFixed(2) + ' V', n: 'The controller feeds the sensor through a 10 kΩ resistor and reads how the 5 V divides between them.' };
+      return m === 'ma' ? dead('Not a current loop.') : { d: '0.00 V', n: 'No AC on a sensor input.' };
+    }
+    if (type === 'ma') {
+      const mA = parseFloat(w);
+      if (m === 'ma') return L ? { d: mA.toFixed(2) + ' mA', n: 'Meter in series across the gap: the loop current. 4 mA is the bottom of the range, 20 mA the top; under 3.8 mA means a broken loop.' } : dead('Current is measured in series: lift one wire and put the meter across the gap.');
+      if (m === 'vdc') return L ? { d: '24.0 V', n: 'Loop open: the whole 24 V supply sits across the gap.' } : { d: (mA * 0.25).toFixed(2) + ' V', n: 'Across the input’s 250 Ω: 1 V at 4 mA, 5 V at 20 mA.' };
+      return m === 'ohm' ? dead('Don’t: it is a powered loop. Ohms only on dead circuits.') : { d: '0.00 V', n: 'It is a DC loop.' };
+    }
+    if (type === 'v010') {
+      const V = parseFloat(w);
+      if (m === 'vdc') return { d: V.toFixed(2) + ' V', n: L ? 'At the controller terminals with the wire to the actuator lifted.' : '0–10 V: 0 V is shut or off, 10 V fully open or full speed.' };
+      return m === 'ma' ? dead('Don’t: the meter on mA across a voltage output is a short circuit.') : m === 'ohm' ? dead('Live output: ohms only on dead circuits.') : { d: '0.00 V', n: 'It is a DC signal.' };
+    }
+    if (type === 'contact') {
+      const closed = /contact closed/.test(w);
+      if (m === 'ohm') return L ? { d: closed ? '0.3 Ω' : 'OL', n: closed ? 'Contact closed: continuity, the meter beeps.' : 'Contact open: no continuity.' } : dead('Lift one wire first: the input puts a wetting voltage on the contact.');
+      if (m === 'vdc') return L ? { d: '24.0 V', n: 'The input’s wetting voltage, across the lifted wire.' } : { d: closed ? '0.0 V' : '24.0 V', n: closed ? 'Closed contact: no voltage across it.' : 'Open contact: the input’s 24 V wetting voltage is across it.' };
+      return m === 'ma' ? dead('Not a current loop.') : { d: '0.00 V', n: 'It is a DC input.' };
+    }
+    if (type === 'relay') {
+      const on = /energised/.test(w);
+      if (m === 'vac') return { d: on ? '24.0 V' : '0.0 V', n: on ? 'Relay closed: 24 V AC goes out to the starter or valve.' : 'Relay open: nothing goes out.' };
+      if (m === 'ohm') return L ? { d: on ? '0.2 Ω' : 'OL', n: 'Across the relay contacts, circuit dead.' } : dead('Live circuit: isolate it and lift a wire first.');
+      return { d: '0.00 V', n: 'This is a 24 V AC output: switch the meter to V AC.' };
+    }
+    return dead('A software or network value: there are no terminals to put a meter on. Read it at the head end.');
+  }
+  UI.openMeter = (key) => {
+    const [id, tag] = key.split('|');
+    const eq = UI.B.eq[id], p = eq && eq.points().find((x) => x.tag === tag);
+    if (!p) return;
+    const st = (UI.meterState = { key, mode: 'vdc', lifted: false });
+    const modes = [['vdc', 'V ⎓'], ['vac', 'V ~'], ['ma', 'mA'], ['ohm', 'Ω']];
+    const body = () => `<div class="kick">Multimeter</div><h2>${esc(p.desc)}</h2><p class="legend-note">${esc(eq.name)} · ${esc(p.kind)} ${esc(tag)}</p>
+      <div class="meter"><div class="mdisp" id="m-disp">--</div><div class="mnote" id="m-note"></div></div>
+      <div class="seg mseg">${modes.map(([k, l]) => `<button data-m="mode:${k}" class="${st.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="seg mseg"><button data-m="lift" class="${st.lifted ? 'on' : ''}">${st.lifted ? 'Wire lifted — put it back' : 'Lift one wire'}</button></div>`;
+    const live = () => { const r = meterRead(st); const d = $('#m-disp'), n = $('#m-note'); if (d) d.textContent = r.d; if (n) n.textContent = r.n; };
+    UI.modal(body(), live);
+    live();
+    UI.modalHandler = (m) => {
+      if (m.startsWith('mode:')) st.mode = m.slice(5);
+      if (m === 'lift') st.lifted = !st.lifted;
+      $('#modal-card').innerHTML = `<button class="btn icon x" data-m="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` + body();
+      live();
+    };
+  };
+
   UI.closeModal = () => { $('#modal').hidden = true; UI.modalLive = null; UI.modalHandler = null; };
 
   UI.lockedModal = (cell) => {
@@ -1208,6 +1272,7 @@
       <p><b>Rooms.</b> Tap a room to fly in. Drag to pan, pinch or scroll to zoom. Tap any piece of kit to open it: what it is, its live status, its panel switch, and its BMS points — with what a meter would read on the terminals (volts, milliamps, ohms or a contact).</p>
       <p><b>Fixing things.</b> Inspect is free: it tells you what an engineer would find. Repair costs a callout, and a callout that finds nothing wrong counts against you. Some things just need a reset, a switch put back to AUTO, or an override released.</p>
       <p><b>Hands-on.</b> Every piece of kit you can work on by hand has a Hands-on section: switch off its isolator, close a valve or damper with the manual override, unplug a sensor or an MS/TP cable, shut the gas valve. Then watch what the BMS and the building do: alarms, fail-overs, rooms going cold. The head end's Overrides tab lists everything you changed by hand, with a button to put it back.</p>
+      <p><b>Multimeter.</b> Every hardware point (AI, AO, DI, DO) has a ⎓ button: put the meter on its terminals in V DC, V AC, mA or ohms, and lift a wire when you need to. It tells you what you would really read, and when you have picked a mode that would do damage.</p>
       <p><b>Overrides.</b> OVR on a point forces a value from the BMS, just like on a real head end. Overrides left on are a classic cause of faults, so release them when you're done.</p>
       <p><b>Floors.</b> Each floor has a north wing, a core and a south wing. Every FCU has its own controller on an MS/TP trunk from the floor panel in the core. Use the buttons at the top of a floor to move between the three, and up and down a level.</p>
       <p><b>Who is in charge.</b> The controllers run the building, not the head end. Each floor controller holds its own time schedule and supervises its ten FCUs. If the head end loses a device, you lose sight of it — its values go stale and its alarms stop arriving — but it carries on. An FCU only drops to its own defaults when it cannot talk to its floor controller. Try unplugging the head end's own network cable.</p>

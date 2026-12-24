@@ -15,7 +15,7 @@ It's made for people who install, commission or look after building controls and
 | Basement 2 | LV switchboard with a standby generator, essential and non-essential boards, and a staggered restart · cold water tanks, booster set and a pulse water meter with out-of-hours leak checking · bin store extract with a door switch, run-on timer and air flow switch |
 | Basement 3 | Energy centre: two condensing boilers with lead/lag, primary and VSD secondary pumps on duty/standby, index DP control, weather compensation, a pressurisation unit and a heat meter · hot water plant: a 1500 L calorifier heated from the boilers, a secondary loop on duty/standby pumps, and weekly pasteurisation with a destratification pump · sump pit with level control and hysteresis |
 
-Every piece of kit has its BMS points, and each point shows what you'd measure on the terminals: 0–10 V, 4–20 mA, a 10k thermistor's resistance or a contact state. Points can be overridden from the BMS, as on a real head end (remember to release them). Pumps, boilers and the AHU have Hand/Off/Auto panel switches.
+Every piece of kit has its BMS points, and each point shows what you'd measure on the terminals: 0–10 V, 4–20 mA, a 10k thermistor's resistance or a contact state. Tap ⎓ on any hardware point to put a multimeter on it, in V DC, V AC, mA or ohms, with a wire lifted or not. Points can be overridden from the BMS, as on a real head end (remember to release them). Pumps, boilers and the AHU have Hand/Off/Auto panel switches.
 
 ## Hands-on: cause and effect
 

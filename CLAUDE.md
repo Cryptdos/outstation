@@ -39,4 +39,4 @@ node tools/play.js /tmp/play     # real clicks through a scenario
 
 ## Ideas not done yet
 
-Every room is open now. Ideas: a café kitchen extract with a gas interlock, a drag-and-wire sandbox for I/O, taking the bench's multimeter out into the plant rooms, BACnet/Modbus packet detail, boiler sequencing on return temperature, and pre-cooling before the red band (tried: with the current two-node room model, 90 minutes of pre-cooling stores too little cool in the structure to help; it needs more slab mass or a longer, night-time pre-cool).
+Every room is open now. Ideas: a café kitchen extract with a gas interlock, a drag-and-wire sandbox for I/O, BACnet/Modbus packet detail, boiler sequencing on return temperature, and pre-cooling before the red band (tried: with the current two-node room model, 90 minutes of pre-cooling stores too little cool in the structure to help; it needs more slab mass or a longer, night-time pre-cool).
