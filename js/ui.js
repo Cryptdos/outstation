@@ -6,6 +6,8 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  // Hash routing is a nicety; some sandboxed frames refuse it, so never let it throw.
+  const setHash = (h) => { try { if (location.hash !== '#' + h) history.replaceState(null, '', '#' + h); } catch (e) { /* ignore */ } };
   const UI = (OS.UI = {
     B: null, view: null, cell: null, sideTab: 'status', span: 6 * 3600, headTab: 'alarms', sel: null, ovrOpen: null,
     netOn: false, Z: { s: 1, x: 0, y: 0, W: 1000, H: 600 }, uiAcc: 0, slowAcc: 0, packets: [], lastPkt: 0, lastHeadPkt: 0,
@@ -445,7 +447,7 @@
       requestAnimationFrame(() => requestAnimationFrame(() => room.classList.remove('enter')));
       if (!UI.view.html) fit();
       UI.B.visited.add(UI.view.key);
-      if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
+      setHash(id);
     };
     const reduce = G.matchMedia && G.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const ce = UI.cellEls && UI.cellEls[id];
@@ -484,7 +486,7 @@
       inner.style.transform = '';
       inner.classList.remove('zoomed');
     }
-    history.replaceState(null, '', '#overview');
+    setHash('overview');
     UI.layoutOverlay();
   };
 
