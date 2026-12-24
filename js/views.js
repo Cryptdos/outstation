@@ -176,7 +176,7 @@
       side: () => kv([
         ['Plant', L.enable ? (L.demand ? 'Heat demand' : 'Frost protection') : 'Off', L.enable ? 'good' : ''],
         ['Flow / return', f1(L.T) + ' / ' + f1(L.Tr) + ' °C'],
-        ['Compensated setpoint', f1(L.sp) + ' °C'],
+        ['Flow setpoint', f1(L.sp) + ' °C' + (L.dhwCall ? ' (hot water charging)' : B.eff.wcomp ? ' (compensated)' : ' (fixed)')],
         ['Heat output', f0(L.hm.kw) + ' kW'],
         ['Index DP', f1(L.dp) + ' / ' + f0(L.o('DPSP', L.dpSp)) + ' kPa'],
         ['System pressure', f2(L.pu.P) + ' bar', L.pu.P < 1.1 ? 'bad' : ''],
