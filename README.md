@@ -30,6 +30,10 @@ Almost everything you can tap has a **Hands-on** section. Do something to the ki
 
 The head end's Overrides tab lists everything changed by hand, with a button to put each one back.
 
+## The network
+
+The head end polls every device: outstations on the IP network, floor controllers on the riser MS/TP trunk, and ten FCU controllers on each floor's two trunks. The Network tab decodes the last poll to any device: the BACnet/IP message, the router, the MS/TP frame, the ReadProperty request and the reply, or why there wasn't one. The controllers keep running when the head end loses them; only the operator's view, and the alarms, go missing.
+
 ## Energy
 
 Energy efficiency has its own tab at the head end, with live cost and CO₂, savings bars for each strategy and an **energy watch** that points out waste. Each strategy can be switched off to see what it is worth:

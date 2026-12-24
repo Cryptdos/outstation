@@ -85,6 +85,7 @@
     // Clicks inside the schematic and side panel.
     const wrap = $('#schem-wrap');
     wrap.addEventListener('click', onStageClick);
+    wrap.addEventListener('change', (e) => { if (e.target.matches('[data-pkt]')) UI.pktDev = e.target.value; });
     wrap.addEventListener('input', (e) => {
       const k = e.target.dataset.bench;
       const b = UI.B && UI.B.bench;
@@ -829,6 +830,12 @@
   UI.openEq = (id) => {
     const B = UI.B, eq = B.eq[id];
     if (!eq) return;
+    // Tapping a device on the head end's network diagram also picks it for the decoded poll.
+    if (UI.view && UI.view.key === 'head' && UI.headTab === 'net' && B.net.node(id.replace(/^NET:/, ''))) {
+      UI.pktDev = id.replace(/^NET:/, '');
+      const sel = document.querySelector('[data-pkt]');
+      if (sel) sel.value = UI.pktDev;
+    }
     UI.sel = id;
     UI.result = null;
     UI.ovrOpen = null;

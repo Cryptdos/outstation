@@ -984,6 +984,38 @@
         : '<p class="legend-note">Nothing. Open any piece of kit and use its Hands-on controls to shut a valve, switch off an isolator or unplug a sensor.</p>';
       return h;
     };
+    // A decoded poll: what the head end sent to one device, how it got there, and what came back.
+    const devInst = (nd) => nd.kind === 'fcu' ? 10000 + nd.floor * 100 + (nd.trunk.wing === 'S' ? 10 : 0) + nd.idx + 1 : nd.kind === 'fc' ? 2000 + nd.floor : nd.kind === 'os' ? 1000 + +nd.id.slice(3) : nd.kind === 'router' ? 1010 : 1;
+    const objOf = (nd) => {
+      if (nd.kind === 'fcu') { const z = B.zone(nd.id); return ['analog-input,1', 'room temperature', f1(z.Tmeas) + ' (REAL, °C)']; }
+      if (nd.id === 'OS-01') return ['analog-input,1', 'LTHW flow temperature', f1(B.lthw.Tm) + ' (REAL, °C)'];
+      if (nd.id === 'OS-02') return ['analog-input,1', 'booster set pressure', f1(B.water.press) + ' (REAL, bar)'];
+      if (nd.id === 'OS-03') return ['analog-input,1', 'AHU supply air temperature', f1(B.ahu.satMeas) + ' (REAL, °C)'];
+      if (nd.id === 'OS-04') return ['binary-input,1', 'fire alarm input', (B.fire.bmsFire ? 'active' : 'inactive') + ' (ENUMERATED)'];
+      return ['device,' + devInst(nd), 'system-status', 'operational (ENUMERATED)'];
+    };
+    const pktHtml = () => {
+      const net = B.net, nd = net.node(ui.pktDev) || net.node('FCU-4-S2');
+      const pk = [...net.packets].reverse().find((x) => x.to === nd.id);
+      if (!pk) return '<p class="note">Waiting for the head end to poll this device…</p>';
+      const [obj, objName, val] = objOf(nd);
+      const path = net.short(pk.path).join(' → ');
+      const rows = [];
+      rows.push(['Poll', `#${pk.n} at ${OS.hhmm(pk.t)} · route ${path}`]);
+      if (nd.kind === 'switch') {
+        rows.push(['Sent', 'ICMP echo request (ping). A switch does not speak BACnet, so the head end just pings it.']);
+      } else {
+        rows.push(['BACnet/IP', `UDP port 47808 · BVLC Original-Unicast-NPDU from the head end (device 1)`]);
+        if (nd.kind === 'fc' || nd.kind === 'fcu') rows.push(['Router', `RTR-01 passes it onto the riser MS/TP trunk (network 2, 76,800 baud)`]);
+        if (nd.kind === 'fcu') rows.push(['MS/TP frame', `FC-${nd.floor} → MAC ${nd.mac} on floor trunk ${nd.trunk.id} (network ${100 + nd.floor * 10 + (nd.trunk.wing === 'S' ? 2 : 1)}) · preamble 55 FF · type 5, Data Expecting Reply · header CRC OK`]);
+        else if (nd.kind === 'fc') rows.push(['MS/TP frame', `RTR-01 (MAC 0) → MAC ${nd.mac} · preamble 55 FF · type 5, Data Expecting Reply · header CRC OK`]);
+        rows.push(['Request', `Confirmed ReadProperty, invoke ID ${pk.n % 256} · object ${obj} (${objName}) · property present-value`]);
+      }
+      if (pk.ok) rows.push(['Reply', nd.kind === 'switch' ? 'ICMP echo reply' : `Complex-ACK · present-value = ${val}`, 'good']);
+      else if (pk.reach < pk.path.length - 1) rows.push(['Reply', `None. The request never got past ${pk.path[pk.reach]}: the link to ${pk.path[pk.reach + 1]} is down. The head end gives up after 3 tries and counts a miss.`, 'bad']);
+      else rows.push(['Reply', net.silent(nd) ? 'None. The frame reached it, but the device never answered: a dead controller, the wrong baud rate, swapped polarity, or its supply switched off.' : 'Lost: the reply was garbled on a noisy line (CRC error). Check terminators, addresses and cable.', 'bad']);
+      return `<div class="pkt">${rows.map(([k, v, c]) => `<div class="pktrow ${c || ''}"><span>${k}</span><p>${v}</p></div>`).join('')}</div>`;
+    };
     const netSvg = () => {
       // HEAD → switch → outstations; router → floor controllers daisy-chained up the riser.
       const pos = { HEAD: [80, 430], 'SW-01': [200, 430], 'OS-01': [330, 560], 'OS-02': [330, 500], 'OS-03': [330, 60], 'OS-04': [330, 370], 'RTR-01': [430, 470] };
@@ -1006,7 +1038,11 @@
     };
     const body = () => {
       if (tab === 'alarms') return `<div class="acts">${act('ackall', 'Acknowledge all')}</div><div id="he-live">${alarmsHtml()}</div>`;
-      if (tab === 'net') return `<p class="note">The head end polls every device in turn. Each floor controller is also a router to its two FCU trunks: the dots next to it are its ten FCUs. Tap a device to ping it, trace the route to it, or inspect it.</p>${netSvg()}`;
+      if (tab === 'net') {
+        const opts = B.net.nodes.filter((n) => n.id !== 'HEAD').map((n) => `<option value="${n.id}" ${n.id === (ui.pktDev || 'FCU-4-S2') ? 'selected' : ''}>${n.id}</option>`).join('');
+        return `<p class="note">The head end polls every device in turn. Each floor controller is also a router to its two FCU trunks: the dots next to it are its ten FCUs. Tap a device to ping it, trace the route to it, or inspect it.</p>${netSvg()}
+          <h3 class="sec">Last poll, decoded</h3><p class="legend-note">Pick a device to see what the head end sends it and what comes back. <select data-pkt aria-label="Device to watch">${opts}</select></p><div id="he-pkt">${pktHtml()}</div>`;
+      }
       if (tab === 'energy') return `<div id="he-live">${energyHtml()}</div>`;
       if (tab === 'eff') return effHtml();
       if (tab === 'sched') return schedHtml();
@@ -1017,7 +1053,7 @@
     return {
       key: 'head', title: 'BMS head end', level: 'Ground · security office', html: true,
       render: () => `<div class="html-view"><div class="he-tabs">${[['alarms', 'Alarms'], ['net', 'Network'], ['energy', 'Energy'], ['eff', 'Strategies'], ['sched', 'Schedules'], ['ovr', 'Overrides (' + (B.overrides().length + B.handList().length) + ')']].map(([k, l]) => `<button data-act="htab:${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="he-banner">${banner()}</div>${body()}</div>`,
-      live: () => Object.assign({ '#he-banner': banner() }, tab === 'alarms' ? { '#he-live': alarmsHtml() } : tab === 'energy' ? { '#he-live': energyHtml() } : tab === 'ovr' ? { '#he-live': ovrHtml() } : {}),
+      live: () => Object.assign({ '#he-banner': banner() }, tab === 'alarms' ? { '#he-live': alarmsHtml() } : tab === 'energy' ? { '#he-live': energyHtml() } : tab === 'ovr' ? { '#he-live': ovrHtml() } : tab === 'net' ? { '#he-pkt': pktHtml() } : {}),
       netPos: tab === 'net',
       equips: () => B.net.backbone.map((n) => 'NET:' + n.id), trends: [[{ key: 'kw' }, { key: 'gas' }], [{ key: 'lthw.kw' }, { key: 'chw.kw' }], [{ key: 'ahu.qhr' }, { key: 'ahu.kwe' }], [{ key: 'avgT' }, { key: 'oat' }], [{ key: 'water.flow' }]],
       side: () => kv([

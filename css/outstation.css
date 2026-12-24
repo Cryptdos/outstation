@@ -602,3 +602,9 @@ b.warn { color: var(--amber); }
 .mseg { margin-top: 8px; display: flex; }
 .mseg button { flex: 1; }
 .meterbtn { margin-right: 4px; }
+.pkt { display: grid; gap: 6px; margin-bottom: 16px; }
+.pktrow { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.pktrow span { font: 600 12px/1.4 var(--cond); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.pktrow p { margin: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.pktrow.good p { color: var(--green); } .pktrow.bad p { color: var(--red); }
+@media (max-width: 720px) { .pktrow { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
