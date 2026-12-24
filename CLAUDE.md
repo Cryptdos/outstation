@@ -1,0 +1,31 @@
+# Outstation — notes for working on this repo
+
+A 2D BMS training game: a cutaway office building (Halcyon House) where every room runs live plant on real control strategies. The owner is a BMS installer turned commissioner and is happy for Claude to run with the project.
+
+## Rules
+
+- No build step and no bundling. Use plain classic `<script>` files on a global `OS` namespace, so the game runs from `file://`, on itch.io and on GitHub Pages.
+- Keep the simulation files (`util`, `sim`, `plant`, `building`, `faults`, `scenarios`) free of DOM code. They must run headless in Node.
+- The building is fictional. Never commit real site drawings, client names, addresses, IPs or drawing numbers. Real as-built drawings were used only as a reference for what plant a 10-storey office has.
+- It must work on a phone (390 px wide) as well as a desktop. Check both with `tools/shoot.js`.
+- Write for people learning the trade: plain words, and say what a meter would read on the terminals.
+
+## How it fits together
+
+- `Building.step(dt)` runs once per simulated second, in this order: LV → network → floor controls → AHU control → LTHW/CHW control → water/sump → hydraulics → AHU physics → floor physics → LTHW/CHW thermal → lifts → meters → alarms (every 2 s) → tickets → trends.
+- Equipment extends `Equip` (or `Part` for pieces of a bigger unit). Each provides `points()`, `status()`, `actions()` and `findings()`, and keeps its faults as flags in `faults`. `OS.FAULT_INFO[flag]` gives the inspection finding and the repair text. Overrides live in `eq.ovr[tag]` and are read with `eq.o(tag, value)`.
+- Views (`js/views.js`) return SVG with `data-t`, `data-c`, `data-w`, `data-lvl`, `data-rot`, `data-op`, `data-fill`, `data-show` and `data-tr` attributes. `UI.makeBinder` updates these from the getters in each view's `G` object. `data-eq="ID"` makes an element open that equipment's sheet.
+- Scenarios define `setup` (runs before the prewarm), `start` (after it), `goals` with `check(B, st)`, and `hints`. The UI sets `st['open:<type>']`, `st['insp:<id>']` and `st.traced`.
+
+## Testing
+
+```sh
+for f in js/*.js; do node --check "$f"; done
+node tools/test-scenarios.js     # every scenario should end DONE: true
+node tools/shoot.js /tmp/shots   # look at the screenshots, desktop and phone
+node tools/play.js /tmp/play     # real clicks through a scenario
+```
+
+## Ideas not done yet
+
+The locked rooms with hazard tape are the roadmap: café kitchen extract with a gas interlock, changing-room AHU and trace heating, comms room critical cooling, bin store extract, and DHW plant with pasteurisation. Further ideas: a drag-and-wire sandbox for I/O, a multimeter tool that probes terminals, BACnet/Modbus packet detail, optimum start learning, and holiday calendars.

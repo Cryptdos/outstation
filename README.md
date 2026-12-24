@@ -1,1 +1,72 @@
-# outstation
+# Outstation
+
+A 2D building-services training game. Halcyon House is an office building shown as a side-on cutaway, like a strategy game's base view. Every room is live: tap one to fly in and you'll find working plant running on real BMS control strategies. Then something breaks, and the tenants start ringing the helpdesk.
+
+It's made for people who install, commission or look after building controls and want to understand what's going on behind the head end. You can see a signal and watch what it does, slowed down if you like.
+
+## What's in the building
+
+| Where | What runs there |
+|---|---|
+| Roof | AHU-01 with a full start sequence, frost protection, filter DPSs, a sequenced PI loop and duct static pressure control · two chillers with lead/lag and duty/standby pumps · lift monitoring |
+| Levels 1–8 | Four FCU zones per floor (room sensors, valves, fan speeds, window contacts, tenant setpoint knobs, CO₂) · lighting control with PIRs and overrides · WC leak detection with auto-isolation · sub-meters and tenant heat meters · a floor controller on the riser trunk |
+| Ground | Fire alarm panel with live cause and effect · the BMS head end (alarms, network, energy, schedules) |
+| Basement 2 | LV switchboard with a standby generator, essential and non-essential boards, and a staggered restart · cold water tanks, booster set and a pulse water meter with out-of-hours leak checking |
+| Basement 3 | Energy centre: two boilers with lead/lag, primary and VSD secondary pumps on duty/standby, index DP control, weather compensation, a pressurisation unit and a heat meter · sump pit with level control and hysteresis |
+
+Every piece of kit has its BMS points, and each point shows what you'd measure on the terminals: 0–10 V, 4–20 mA, a 10k thermistor's resistance or a contact state. Points can be overridden from the BMS, as on a real head end (remember to release them). Pumps, boilers and the AHU have Hand/Off/Auto panel switches.
+
+## Scenarios
+
+Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Free play.
+
+Free play has a **Break it** menu with about 50 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, a water valve left in manual, a generator with flat batteries, and plenty more.
+
+**Inspect** is free. **Repair** costs a callout, and a callout that finds nothing wrong counts against you.
+
+## Play it
+
+Open `index.html` in a browser. Nothing needs installing, and there's no build step.
+
+### Host it on itch.io
+
+1. Run `tools/package.sh`. It creates `outstation-itch.zip` with `index.html`, `css/` and `js/`.
+2. On itch.io, create a new project and set **Kind of project** to **HTML**.
+3. Upload the zip and tick **This file will be played in the browser**.
+4. Set the viewport to 1280 × 800, and tick **Mobile friendly** and **Fullscreen button**.
+
+### Host it on GitHub Pages
+
+Go to Settings → Pages and deploy from the `main` branch, `/ (root)`.
+
+## How it's built
+
+Plain HTML, CSS and JavaScript in classic scripts, so it also runs straight from `file://`.
+
+| File | What it does |
+|---|---|
+| `js/util.js` | PI controller, lags, the 10k NTC curve and wire-level formatting |
+| `js/sim.js` | Clock, weather, alarms, helpdesk tickets and trend logs |
+| `js/plant.js` | Plant models: pumps, duty/standby, boilers, LTHW, chillers, AHU, FCU zones, floors, LV, water, sump, fire and the network |
+| `js/building.js` | The building layout, step order, schedules, metering, ticket rules and trends |
+| `js/faults.js` | Fault catalogue, inspection findings, and the "What is this?" text for each kind of kit |
+| `js/scenarios.js` | Scenarios, goals and hints |
+| `js/views.js` | The live SVG schematic for each room |
+| `js/ui.js`, `js/art.js`, `js/chart.js`, `js/main.js` | Interface, cell art, trend charts and the main loop |
+
+The simulation files never touch the DOM, so they run headless in Node:
+
+```sh
+node tools/headless.js winter 5 14      # one day of the building, printed every 30 minutes
+node tools/test-scenarios.js            # plays every scenario with and without the fix
+node tools/shoot.js /tmp/shots          # browser screenshots (needs Playwright and Chrome)
+node tools/play.js /tmp/play            # clicks through a scenario in a real browser
+```
+
+The physics is deliberately simple (square-law hydraulics and ducts, first-order lags, a two-node room model), but the control logic follows real BMS practice.
+
+## Licence
+
+GPL-3.0. See `LICENSE`.
+
+Built with Claude.

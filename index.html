@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outstation</title>
+<meta name="claude:search" content="Outstation is a 2D building-services training game. A side-on cutaway of an office building, like a strategy game's base view, lets you tap rooms and fly into live plant: boilers, pumps, an air handling unit, fan coil units, metering, leak detection, fire alarm cause and effect and a controller network. You fix faults and helpdesk tickets while the BMS simulation runs.">
+<meta name="theme-color" content="#06090b">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/outstation.css">
+</head>
+<body>
+<div id="app">
+  <header id="hud">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="22" rx="2"/><path d="M8 11h6M8 16h10M8 21h4"/><circle cx="23" cy="11" r="2"/><circle cx="23" cy="18" r="2"/></svg>
+      <div><b>OUTSTATION</b><span id="bname">Halcyon House</span></div>
+    </div>
+    <div class="stats" id="stats">
+      <div class="stat"><small id="h-day">Mon</small><b id="h-time">--:--</b></div>
+      <div class="stat"><small>Outside</small><b id="h-oat">--</b></div>
+      <div class="stat"><small>Power</small><b id="h-kw">--</b></div>
+      <div class="stat"><small>Comfort</small><b id="h-comfort">--</b></div>
+    </div>
+    <div class="clock">
+      <button id="b-pause" class="btn icon" aria-label="Pause"><svg viewBox="0 0 24 24"><path id="pause-ico" d="M7 5h3v14H7zM14 5h3v14h-3z"/></svg></button>
+      <label class="speed"><span>Speed</span>
+        <select id="speed" aria-label="Simulation speed">
+          <option value="1">×1</option><option value="10">×10</option><option value="30" selected>×30</option>
+          <option value="60">×60</option><option value="300">×300</option><option value="1200">×1200</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main id="stage">
+    <section id="overview" class="view" aria-label="Building overview">
+      <div id="ov-inner">
+        <div id="sky">
+          <div id="sun"></div>
+          <svg id="skyline" viewBox="0 0 1200 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0 90V58h40V40h26v18h22V30h30v28h18V48h34v42zM210 90V44h18V24h38v20h16v46zM330 90V54h44V36h20v18h30V20h26v70zM490 90V62h60V46h24v44zM640 90V38h24V18h30v20h18v52zM760 90V58h34V44h40v46zM870 90V30h28V14h20v16h22v60zM980 90V52h40V36h30v54zM1080 90V44h22V26h36v18h26v46h36v44z"/></svg>
+          <div id="weather"></div>
+        </div>
+        <div id="building"></div>
+        <div class="ov-title"><span id="ov-name">HALCYON HOUSE</span><small>BUILDING OVERVIEW · TAP A ROOM</small></div>
+      </div>
+    </section>
+
+    <section id="room" class="view" hidden aria-label="Room">
+      <div class="room-head">
+        <button id="back" class="btn back" aria-label="Back to the building"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Building</span></button>
+        <div class="rt"><small id="r-level"></small><h2 id="r-title"></h2></div>
+        <div id="r-tools"></div>
+      </div>
+      <div class="room-body">
+        <div class="schem-wrap" id="schem-wrap">
+          <div id="schem"></div>
+          <div class="zoomers">
+            <button class="btn icon" id="z-in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
+            <button class="btn icon" id="z-out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+            <button class="btn icon" id="z-fit" aria-label="Fit to screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+          </div>
+        </div>
+        <aside id="side">
+          <div class="tabs" role="tablist">
+            <button role="tab" data-tab="status" class="on">Status</button>
+            <button role="tab" data-tab="points">Points</button>
+            <button role="tab" data-tab="trend">Trends</button>
+          </div>
+          <div id="side-body"></div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <nav id="dock">
+    <button class="dk" id="d-goals"><svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg><span>Goals</span><i class="badge" id="b-goals" hidden></i></button>
+    <button class="dk" id="d-tickets"><svg viewBox="0 0 24 24"><path d="M4 7h16v4a2 2 0 000 4v4H4v-4a2 2 0 000-4z"/></svg><span>Tickets</span><i class="badge" id="b-tickets" hidden></i></button>
+    <button class="dk" id="d-alarms"><svg viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4"/></svg><span>Alarms</span><i class="badge red" id="b-alarms" hidden></i></button>
+    <button class="dk" id="d-break"><svg viewBox="0 0 24 24"><path d="M14 4l6 6-9 9-6 1 1-6zM12 6l6 6"/></svg><span>Break it</span></button>
+    <button class="dk" id="d-net"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M12 12L5 17M12 12l7 5"/></svg><span>Network</span></button>
+    <button class="dk" id="d-guide"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 015 0c0 2-2.5 2-2.5 4M12 17h.01"/></svg><span>Guide</span></button>
+  </nav>
+
+  <div id="sheet" class="sheet" hidden role="dialog" aria-modal="false" aria-label="Equipment"></div>
+  <div id="modal" class="modal" hidden role="dialog" aria-modal="true"><div class="modal-card" id="modal-card"></div></div>
+  <div id="toasts" aria-live="polite"></div>
+</div>
+
+<script src="js/util.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/plant.js"></script>
+<script src="js/building.js"></script>
+<script src="js/faults.js"></script>
+<script src="js/scenarios.js"></script>
+<script src="js/art.js"></script>
+<script src="js/chart.js"></script>
+<script src="js/views.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

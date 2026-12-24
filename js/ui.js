@@ -1,0 +1,1055 @@
+/* Outstation — user interface: cutaway, room views, equipment sheet, menus. */
+(function (G) {
+  const OS = G.OS;
+  const { f0, f1 } = OS;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const UI = (OS.UI = {
+    B: null, view: null, cell: null, sideTab: 'status', span: 6 * 3600, headTab: 'alarms', sel: null, ovrOpen: null,
+    netOn: false, Z: { s: 1, x: 0, y: 0, W: 1000, H: 600 }, uiAcc: 0, slowAcc: 0, packets: [], lastPkt: 0, lastHeadPkt: 0,
+    onStart: null, // set by main.js
+  });
+
+  /* ---------- Binder: data-* attributes → live values ---------- */
+  function makeBinder(root, B, Gt) {
+    const list = [];
+    const val = (key) => {
+      if (Gt[key]) return Gt[key]();
+      const i = key.indexOf(':');
+      if (i > 0) { const p = key.slice(0, i), a = key.slice(i + 1); if (OS.GEN[p]) return OS.GEN[p](B, a, Gt); }
+      return undefined;
+    };
+    for (const el of root.querySelectorAll('[data-t],[data-c],[data-rot],[data-lvl],[data-w],[data-op],[data-fill],[data-show],[data-tr]')) {
+      const d = el.dataset;
+      if (d.t) list.push(['t', el, d.t]);
+      if (d.c) list.push(['c', el, d.c, el.getAttribute('class') || '']);
+      if (d.rot) list.push(['rot', el, d.rot, +d.cx, +d.cy]);
+      if (d.lvl) list.push(['lvl', el, d.lvl, +d.y0, +d.h0]);
+      if (d.w) list.push(['w', el, d.w, +d.w0]);
+      if (d.op) list.push(['op', el, d.op]);
+      if (d.fill) list.push(['fill', el, d.fill]);
+      if (d.show) list.push(['show', el, d.show]);
+      if (d.tr) list.push(['tr', el, d.tr]);
+    }
+    const last = new Map();
+    return () => {
+      for (const it of list) {
+        let v;
+        try { v = val(it[2]); } catch (e) { v = undefined; }
+        const k = it;
+        if (last.get(k) === v) continue;
+        last.set(k, v);
+        const el = it[1];
+        switch (it[0]) {
+          case 't': el.textContent = v == null ? '--' : v; break;
+          case 'c': el.setAttribute('class', (it[3] + ' ' + (v || '')).trim()); break;
+          case 'rot': el.setAttribute('transform', `rotate(${v || 0} ${it[3]} ${it[4]})`); break;
+          case 'lvl': { const p = OS.clamp(v || 0, 0, 100) / 100; el.setAttribute('y', it[3] + it[4] * (1 - p)); el.setAttribute('height', it[4] * p); break; }
+          case 'w': el.setAttribute('width', (it[3] * OS.clamp(v || 0, 0, 100)) / 100); break;
+          case 'op': el.setAttribute('opacity', v || 0); break;
+          case 'fill': el.setAttribute('fill', v); break;
+          case 'show': el.style.display = v ? '' : 'none'; break;
+          case 'tr': el.setAttribute('transform', v); break;
+        }
+      }
+    };
+  }
+  UI.makeBinder = makeBinder;
+
+  /* ---------- Setup ---------- */
+  UI.init = () => {
+    document.body.insertAdjacentHTML('afterbegin', OS.DEFS);
+    $('#back').onclick = () => UI.closeRoom();
+    $$('.tabs button').forEach((b) => (b.onclick = () => { UI.sideTab = b.dataset.tab; UI.renderSide(); }));
+    $('#z-in').onclick = () => zoomBy(1.25);
+    $('#z-out').onclick = () => zoomBy(0.8);
+    $('#z-fit').onclick = () => fit();
+    $('#d-goals').onclick = () => UI.goalsModal();
+    $('#d-tickets').onclick = () => UI.ticketsModal();
+    $('#d-alarms').onclick = () => UI.alarmsModal();
+    $('#d-break').onclick = () => UI.breakModal();
+    $('#d-net').onclick = () => UI.toggleNet();
+    $('#d-guide').onclick = () => UI.guideModal();
+    $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') UI.closeModal(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!$('#modal').hidden) UI.closeModal();
+        else if (!$('#sheet').hidden) UI.closeSheet();
+        else if (UI.cell) UI.closeRoom();
+      }
+    });
+    // Clicks inside the schematic and side panel.
+    const wrap = $('#schem-wrap');
+    wrap.addEventListener('click', onStageClick);
+    $('#side-body').addEventListener('click', onStageClick);
+    $('#side-body').addEventListener('input', onOvrInput);
+    $('#sheet').addEventListener('click', onSheetClick);
+    $('#sheet').addEventListener('input', onOvrInput);
+    setupPanZoom(wrap);
+    G.addEventListener('resize', () => { if (UI.cell && !UI.view.html) fit(); UI.layoutOverlay(); });
+    G.addEventListener('hashchange', () => UI.routeHash());
+  };
+
+  UI.setBuilding = (B) => {
+    UI.B = B;
+    UI.closeSheet();
+    UI.packets = [];
+    UI.lastPkt = B.net.pollSeq;
+    UI.lastHeadPkt = B.net.pollSeq;
+    $('#bname').textContent = B.name + (B.scenario ? ' · ' + B.scenario.title : '');
+    UI.buildOverview();
+    if (UI.cell) {
+      const c = UI.cell;
+      UI.cell = null;
+      UI.openCell(c.id, false);
+    }
+    UI.updateHud();
+    UI.updateOverview(true);
+  };
+
+  /* ---------- Overview ---------- */
+  UI.buildOverview = () => {
+    const B = UI.B;
+    let h = '';
+    OS.LAYOUT.forEach((row, ri) => {
+      if (row.lv === 'B1') h += `<div class="ground"><span>GROUND LEVEL</span></div>`;
+      h += `<div class="lvl">${row.lv}<small>${row.name.replace('Level ', 'Lvl ')}</small></div>`;
+      for (const c of row.cells) {
+        h += `<button class="cell ${c.locked ? 'locked' : ''}" data-cell="${c.id}" aria-label="${esc(c.title + ', ' + row.name)}">
+          ${OS.ART[c.icon]()}<span class="tint"></span><span class="dark"></span>
+          <span class="top"><span class="t">${esc(c.title)}</span></span><span class="v"></span>
+          <span class="s"><span class="sub">${esc(c.sub || '')}</span><span class="pips"></span></span><i class="badge" hidden></i></button>`;
+      }
+      void ri;
+    });
+    h += `<div class="shafts" id="shafts"></div><svg id="netlayer" ${UI.netOn ? '' : 'hidden'}></svg>`;
+    const el = $('#building');
+    el.innerHTML = h;
+    el.onclick = (e) => { const c = e.target.closest('.cell'); if (c) UI.openCell(c.dataset.cell, true); };
+    UI.cellEls = {};
+    $$('.cell', el).forEach((c) => {
+      UI.cellEls[c.dataset.cell] = { el: c, v: $('.v', c), pips: $('.pips', c), badge: $('.badge', c), ppl: $$('.ppl', c), last: {} };
+    });
+    $('#ov-name').textContent = B.name.toUpperCase();
+    // Lift shafts: lifts 1 and 2 drawn in the core column.
+    UI.cars = [];
+    requestAnimationFrame(() => UI.layoutOverlay());
+  };
+
+  UI.layoutOverlay = () => {
+    const bEl = $('#building');
+    if (!bEl || !UI.cellEls) return;
+    const top = UI.cellEls['rf-lifts'], bot = UI.cellEls['b3-sump'];
+    const core8 = UI.cellEls['L8-c'];
+    if (!top || !bot || !core8) return;
+    const br = bEl.getBoundingClientRect();
+    const r8 = core8.el.getBoundingClientRect();
+    const rows = OS.LEVEL_NAMES.map((n) => {
+      const id = n === 'B3' ? 'b3-sump' : n === 'B2' ? 'b2-water' : n === 'B1' ? 'b1-change' : n === 'G' ? 'g-head' : n + '-c';
+      const r = UI.cellEls[id].el.getBoundingClientRect();
+      return r.top - br.top + r.height / 2;
+    });
+    UI.liftRows = rows;
+    const sh = $('#shafts');
+    const x1 = r8.left - br.left + r8.width * 0.16, x2 = r8.left - br.left + r8.width * 0.34;
+    sh.style.left = '0px'; sh.style.top = '0px';
+    sh.innerHTML = [x1, x2].map((x) => `<div class="shaft" style="left:${x}px;top:${rows[11] - 30}px;height:${rows[0] - rows[11] + 60}px"></div>`).join('') +
+      [0, 1].map((i) => `<div class="car" id="car${i}" style="left:${i ? x2 : x1}px;top:${rows[3]}px"></div>`).join('');
+    UI.cars = [$('#car0'), $('#car1')];
+    // Network overlay node positions.
+    const pos = {};
+    const centre = (id, dx = 0, dy = 0) => { const r = UI.cellEls[id].el.getBoundingClientRect(); return [r.left - br.left + r.width / 2 + dx, r.top - br.top + r.height / 2 + dy]; };
+    const coreR = (id) => { const r = UI.cellEls[id].el.getBoundingClientRect(); return [r.left - br.left + r.width * 0.78, r.top - br.top + r.height / 2]; };
+    pos.HEAD = centre('g-head', -30, 10);
+    pos['SW-01'] = centre('g-head', 10, 10);
+    pos['RTR-01'] = coreR('g-head');
+    pos['OS-01'] = centre('b3-energy');
+    pos['OS-02'] = centre('b2-lv');
+    pos['OS-03'] = centre('rf-ahu');
+    pos['OS-04'] = centre('g-fire');
+    for (let n = 1; n <= 8; n++) pos['FC-' + n] = coreR('L' + n + '-c');
+    UI.netPos = pos;
+    UI.drawNet();
+  };
+
+  UI.drawNet = () => {
+    const svg = $('#netlayer');
+    if (!svg || !UI.netPos) return;
+    svg.hidden = !UI.netOn;
+    if (!UI.netOn) return;
+    const P = UI.netPos, B = UI.B;
+    const bb = $('#building');
+    svg.setAttribute('width', bb.scrollWidth);
+    svg.setAttribute('height', bb.scrollHeight);
+    let s = '';
+    const sw = P['SW-01'];
+    const busX = sw[0];
+    for (const id of ['OS-01', 'OS-02', 'OS-03', 'OS-04', 'RTR-01']) {
+      const p = P[id];
+      s += `<path class="link" d="M${sw[0]} ${sw[1]}V${p[1]}H${p[0]}"/>`;
+    }
+    s += `<path class="link" d="M${P.HEAD[0]} ${P.HEAD[1]}H${sw[0]}"/>`;
+    s += `<path class="link trunk" d="M${P['RTR-01'][0]} ${P['RTR-01'][1]}V${P['FC-8'][1]}"/>`;
+    for (const nd of B.net.nodes) {
+      const p = P[nd.id];
+      if (!p) continue;
+      s += `<circle class="node ${nd.status}" cx="${p[0]}" cy="${p[1]}" r="7"/><text class="nlabel" x="${p[0] + 10}" y="${p[1] - 8}">${nd.id}</text>`;
+    }
+    s += '<g id="ovpk"></g>';
+    svg.innerHTML = s;
+    void busX;
+  };
+
+  UI.toggleNet = () => {
+    UI.netOn = !UI.netOn;
+    $('#d-net').classList.toggle('on', UI.netOn);
+    if (UI.cell) UI.closeRoom();
+    UI.drawNet();
+    UI.toast(UI.netOn ? 'Network overlay on. Dots are the head end polling each device.' : 'Network overlay off.', 'green');
+  };
+
+  // Polyline points for a packet's route on a node-position map.
+  const routePts = (P, path, reach, overlay) => {
+    const pts = [];
+    for (let i = 0; i <= reach && i < path.length; i++) {
+      const p = P[path[i]];
+      if (!p) continue;
+      if (pts.length && overlay) {
+        const q = pts[pts.length - 1];
+        if (q[0] !== p[0] && q[1] !== p[1]) pts.push(path[i].startsWith('FC') && path[i - 1].startsWith('FC') ? [q[0], p[1]] : [q[0], p[1]]);
+      }
+      pts.push(p);
+    }
+    return pts;
+  };
+  function spawnPackets(group, P, overlay, lastKey) {
+    const B = UI.B;
+    const pk = B.net.packets;
+    const now = performance.now();
+    const active = UI.packets.filter((p) => p.g === group && now - p.t0 < p.dur).length;
+    for (const p of pk) {
+      if (p.n <= UI[lastKey]) continue;
+      UI[lastKey] = p.n;
+      if (active > 10) continue;
+      const pts = routePts(P, p.path, p.reach, overlay);
+      if (pts.length < 2) continue;
+      const el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      el.setAttribute('r', overlay ? 3.5 : 4.5);
+      el.setAttribute('class', 'pkt' + (p.ok ? '' : ' bad'));
+      if (!overlay) el.setAttribute('fill', p.ok ? '#e9fffb' : '#ff5a50');
+      group.appendChild(el);
+      UI.packets.push({ g: group, el, pts, t0: now, dur: 900 + pts.length * 120, ok: p.ok });
+    }
+  }
+  function animPackets() {
+    const now = performance.now();
+    UI.packets = UI.packets.filter((p) => {
+      const k = (now - p.t0) / p.dur;
+      if (k >= 1 || !p.el.isConnected) { p.el.remove(); return false; }
+      // Out and back for good polls; out and stop for failures.
+      const f = p.ok ? (k < 0.5 ? k * 2 : 2 - k * 2) : Math.min(1, k * 1.6);
+      const pts = p.pts;
+      let L = 0;
+      const seg = [];
+      for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); L += d; }
+      let t = f * L, i = 0;
+      while (i < seg.length - 1 && t > seg[i]) { t -= seg[i]; i++; }
+      const a = pts[i], b = pts[i + 1] || a, u = seg[i] ? t / seg[i] : 0;
+      p.el.setAttribute('cx', a[0] + (b[0] - a[0]) * u);
+      p.el.setAttribute('cy', a[1] + (b[1] - a[1]) * u);
+      p.el.setAttribute('opacity', !p.ok && k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1);
+      return true;
+    });
+  }
+
+  const pip = (c) => `<i class="pip ${c}"></i>`;
+  function cellInfo(id) {
+    const B = UI.B;
+    const info = { v: '', pips: '', tint: '', dark: 0, lit: false, occ: false, people: 0 };
+    const night = B.sim.daylight() < 0.25;
+    const m = /^L(\d)-(n|c|s)$/.exec(id);
+    if (m) {
+      const F = B.floor(+m[1]);
+      const comms = B.net.commsOK(F.node);
+      if (m[2] === 'c') {
+        info.v = f1(F.kw) + ' kW';
+        info.pips = pip(B.net.node(F.node).status === 'ok' ? 'g' : B.net.node(F.node).status === 'flaky' ? 'h' : 'r') + (F.leakWet ? pip('r') : '') + (F.lightMode !== 'AUTO' ? pip('l') : '');
+        info.lit = F.zones.some((z) => z.light > 0);
+        info.dark = info.lit ? 0 : night ? 0.5 : 0.1;
+      } else {
+        const zs = F.zones.filter((z) => (m[2] === 'n' ? z.z[0] === 'N' : z.z[0] === 'S'));
+        const t = (zs[0].T + zs[1].T) / 2;
+        info.v = f1(t) + '°';
+        info.tint = OS.tempColor(t, B.fcuSp);
+        info.lit = zs.some((z) => z.light > 0);
+        info.people = zs.reduce((s, z) => s + z.people, 0);
+        info.occ = info.people > 1;
+        info.dark = info.lit ? 0 : night ? 0.55 : 0.12;
+        info.pips = (zs.some((z) => z.Qh > 0.5) ? pip('h') : '') + (zs.some((z) => z.Qc > 0.5) ? pip('c') : '') + (info.lit ? pip('l') : '') + (!comms ? pip('x') : '');
+      }
+      return info;
+    }
+    switch (id) {
+      case 'rf-ahu': { const A = B.ahu; info.v = A.frostTrip ? 'FROST' : A.mode === 'RUN' ? f1(A.satMeas) + '°' : A.fault ? 'FAULT' : A.mode === 'OFF' ? 'OFF' : 'START'; info.pips = (A.sf > 1 ? pip('g') : '') + (A.cmd.hv > 5 ? pip('h') : '') + (A.cmd.cv > 5 ? pip('c') : '') + (A.frostTrip || A.fault ? pip('r') : ''); break; }
+      case 'rf-chw': { const C = B.chw; info.v = C.enable ? f1(C.T) + '°' : 'OFF'; info.pips = [C.c1, C.c2].map((c) => (c.lockout ? pip('r') : c.run ? pip('c') : pip(''))).join(''); break; }
+      case 'rf-lifts': { const n = B.lifts.cars.filter((c) => c.state === 'IN SERVICE').length; info.v = n + '/6'; info.pips = B.lifts.cars.map((c) => pip(c.state === 'IN SERVICE' ? 'g' : 'r')).join(''); break; }
+      case 'g-fire': info.v = B.fire.active ? 'FIRE ' + B.fire.zone : 'Normal'; info.pips = B.fire.active ? pip('r') : pip('g'); break;
+      case 'g-head': { const n = B.sim.alarms.count(); info.v = n ? n + ' alarm' + (n > 1 ? 's' : '') : 'OK'; info.pips = n ? pip('r') : pip('g'); info.lit = true; break; }
+      case 'b2-lv': info.v = !B.lv.mains ? (B.lv.gen === 'RUNNING' ? 'ON GEN' : 'NO POWER') : f0(B.lv.kw) + ' kW'; info.pips = pip(B.lv.mains ? 'g' : 'r') + (B.lv.gen === 'RUNNING' ? pip('l') : ''); break;
+      case 'b2-water': info.v = f0(B.water.level) + '%'; info.pips = pip(B.water.boosterOK ? 'g' : 'r') + (B.floors.some((f) => f.leakWet) ? pip('r') : ''); break;
+      case 'b3-energy': { const L = B.lthw; info.v = f0(L.T) + '°'; info.pips = [L.b1, L.b2].map((b) => (b.lockout ? pip('r') : b.run && b.fire > 0 ? pip('h') : pip(''))).join('') + (L.p2a.run || L.p2b.run ? pip('g') : pip('')); break; }
+      case 'b3-sump': info.v = f0(B.sump.level) + '%'; info.pips = [B.sump.pa, B.sump.pb].map((p) => (p.trip ? pip('r') : p.run ? pip('g') : pip(''))).join(''); break;
+    }
+    return info;
+  }
+
+  UI.updateOverview = (force) => {
+    const B = UI.B;
+    if (!UI.cellEls) return;
+    for (const id in UI.cellEls) {
+      const c = UI.cellEls[id];
+      const lay = c.el.classList.contains('locked');
+      if (lay) continue;
+      const info = cellInfo(id);
+      if (force || c.last.v !== info.v) { c.v.textContent = info.v; c.last.v = info.v; }
+      if (force || c.last.p !== info.pips) { c.pips.innerHTML = info.pips; c.last.p = info.pips; }
+      c.el.style.setProperty('--tint', info.tint || 'transparent');
+      c.el.style.setProperty('--dark', info.dark);
+      c.el.classList.toggle('lit', info.lit);
+      c.el.classList.toggle('occ', info.occ);
+      if (c.ppl.length) {
+        const n = Math.round(info.people / 4);
+        c.ppl.forEach((p, i) => p.classList.toggle('on', i < n));
+      }
+      const w = B.sim.alarms.worstAt([id]);
+      c.el.classList.toggle('alarm', w === 1 || w === 2);
+      c.el.classList.toggle('warn', w === 3);
+      const tk = B.sim.tickets.atLoc([id]).length;
+      c.badge.hidden = !tk;
+      if (tk) c.badge.textContent = tk;
+    }
+    UI.updateSky();
+  };
+
+  UI.updateSky = () => {
+    const B = UI.B, s = B.sim, S = s.S;
+    const h = s.hour;
+    const day = s.daylight();
+    const sky = $('#sky');
+    const dawn = Math.max(0, 1 - Math.abs(h - S.rise) / 1.2), dusk = Math.max(0, 1 - Math.abs(h - S.set) / 1.2);
+    const glow = Math.max(dawn, dusk);
+    const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+    let top = mix([3, 6, 12], [28, 68, 110], day), bot = mix([10, 18, 32], [86, 130, 170], day);
+    bot = mix(bot, [190, 110, 70], glow * 0.7);
+    top = mix(top, [60, 45, 80], glow * 0.5);
+    sky.style.setProperty('--sky1', `rgb(${top})`);
+    sky.style.setProperty('--sky2', `rgb(${bot})`);
+    const sun = $('#sun');
+    const W = sky.clientWidth, H = sky.clientHeight;
+    if (h > S.rise - 0.3 && h < S.set + 0.3) {
+      const k = (h - S.rise) / (S.set - S.rise);
+      sun.className = '';
+      sun.style.left = W * (0.06 + 0.6 * k) + 'px';
+      sun.style.top = H * (0.85 - 0.62 * Math.sin(Math.PI * OS.clamp(k, 0, 1))) + 'px';
+    } else {
+      const k = ((h - S.set + 24) % 24) / (24 - (S.set - S.rise));
+      sun.className = 'moon';
+      sun.style.left = W * (0.06 + 0.6 * k) + 'px';
+      sun.style.top = H * (0.7 - 0.45 * Math.sin(Math.PI * OS.clamp(k, 0, 1))) + 'px';
+    }
+    $('#weather').innerHTML = `<b>${f1(B.oat)} °C</b>${OS.DAYS_LONG[s.day]} · ${S.name}`;
+  };
+
+  /* ---------- HUD ---------- */
+  UI.updateHud = () => {
+    const B = UI.B, s = B.sim;
+    $('#h-day').textContent = s.dayName;
+    $('#h-time').textContent = s.clock;
+    $('#h-oat').textContent = f1(B.oat) + '°C';
+    $('#h-kw').textContent = f0(B.lv.mains ? B.lv.kw : B.lv.genKw) + ' kW';
+    const c = B.comfort;
+    $('#h-comfort').textContent = c == null ? '--' : f0(c) + '%';
+    const na = s.alarms.unacked();
+    $('#b-alarms').hidden = !na;
+    $('#b-alarms').textContent = na;
+    const nt = s.tickets.open.length;
+    $('#b-tickets').hidden = !nt;
+    $('#b-tickets').textContent = nt;
+    const sc = B.scenario;
+    if (sc && sc.goals.length) {
+      const left = sc.goals.filter((g, i) => !g.final && !B.st.goals[i]).length;
+      $('#b-goals').hidden = !left;
+      $('#b-goals').textContent = left;
+    } else $('#b-goals').hidden = true;
+  };
+
+  /* ---------- Frame loop hook ---------- */
+  UI.frame = (dt) => {
+    const B = UI.B;
+    if (!B) return;
+    UI.uiAcc += dt;
+    UI.slowAcc += dt;
+    // Lift cars move every frame for smoothness.
+    if (UI.cars && UI.cars.length && UI.liftRows && !UI.cell) {
+      for (let i = 0; i < 2; i++) {
+        const c = B.lifts.cars[i];
+        const p = c.pos, lo = Math.floor(p), hi = Math.min(11, lo + 1), fr = p - lo;
+        const y = UI.liftRows[lo] + (UI.liftRows[hi] - UI.liftRows[lo]) * fr;
+        UI.cars[i].style.top = y + 'px';
+        UI.cars[i].className = 'car' + (c.state === 'FIRE RECALL' ? ' fire' : c.state !== 'IN SERVICE' ? ' off' : '');
+      }
+    }
+    if (UI.netOn && !UI.cell) { const g = $('#ovpk'); if (g) spawnPackets(g, UI.netPos, true, 'lastPkt'); }
+    if (UI.cell && UI.view && UI.view.key === 'head' && UI.headTab === 'net') {
+      const g = $('#pkts');
+      if (g) spawnPackets(g, headPos(), false, 'lastHeadPkt');
+    }
+    animPackets();
+    if (UI.uiAcc < 0.1) return;
+    UI.uiAcc = 0;
+    UI.updateHud();
+    if (UI.cell) UI.updateRoom(); else UI.updateOverview();
+    if (!$('#sheet').hidden) UI.updateSheet();
+    if (UI.slowAcc > 1) {
+      UI.slowAcc = 0;
+      if (UI.netOn && !UI.cell) refreshNetNodes();
+      if (!$('#modal').hidden && UI.modalLive) UI.modalLive();
+    }
+  };
+  function refreshNetNodes() {
+    const svg = $('#netlayer');
+    if (!svg) return;
+    const nodes = $$('circle.node', svg);
+    UI.B.net.nodes.forEach((nd, i) => { if (nodes[i]) nodes[i].setAttribute('class', 'node ' + nd.status); });
+  }
+  function headPos() {
+    const pos = { HEAD: [80, 430], 'SW-01': [200, 430], 'OS-01': [330, 560], 'OS-02': [330, 500], 'OS-03': [330, 60], 'OS-04': [330, 370], 'RTR-01': [430, 470] };
+    for (let n = 1; n <= 8; n++) pos['FC-' + n] = [560, 440 - n * 46];
+    return pos;
+  }
+
+  /* ---------- Rooms ---------- */
+  UI.openCell = (id, animate) => {
+    const cell = OS.LAYOUT.flatMap((r) => r.cells.map((c) => ({ ...c, row: r }))).find((c) => c.id === id);
+    if (!cell) return;
+    if (cell.locked) { UI.lockedModal(cell); return; }
+    const go = () => {
+      UI.cell = cell;
+      UI.renderView();
+      $('#overview').hidden = true;
+      const room = $('#room');
+      room.hidden = false;
+      room.classList.add('enter');
+      requestAnimationFrame(() => requestAnimationFrame(() => room.classList.remove('enter')));
+      if (!UI.view.html) fit();
+      UI.B.visited.add(UI.view.key);
+      if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
+    };
+    const reduce = G.matchMedia && G.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const ce = UI.cellEls && UI.cellEls[id];
+    if (animate && ce && !reduce) {
+      const inner = $('#ov-inner');
+      const ir = inner.getBoundingClientRect(), r = ce.el.getBoundingClientRect();
+      inner.style.transformOrigin = `${r.left - ir.left + r.width / 2}px ${r.top - ir.top + r.height / 2}px`;
+      ce.el.classList.add('here');
+      inner.style.transform = 'scale(2.6)';
+      inner.classList.add('zoomed');
+      setTimeout(() => { go(); inner.style.transform = ''; inner.classList.remove('zoomed'); ce.el.classList.remove('here'); }, 420);
+    } else go();
+  };
+
+  UI.closeRoom = () => {
+    if (!UI.cell) return;
+    const id = UI.cell.id;
+    UI.cell = null;
+    UI.view = null;
+    UI.closeSheet();
+    $('#room').hidden = true;
+    const ov = $('#overview');
+    ov.hidden = false;
+    const inner = $('#ov-inner');
+    const ce = UI.cellEls && UI.cellEls[id];
+    const reduce = G.matchMedia && G.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    UI.updateOverview(true);
+    if (ce && !reduce) {
+      const ir = inner.getBoundingClientRect(), r = ce.el.getBoundingClientRect();
+      inner.style.transition = 'none';
+      inner.style.transformOrigin = `${r.left - ir.left + r.width / 2}px ${r.top - ir.top + r.height / 2}px`;
+      inner.style.transform = 'scale(2.6)';
+      inner.classList.add('zoomed');
+      void inner.offsetWidth;
+      inner.style.transition = '';
+      inner.style.transform = '';
+      inner.classList.remove('zoomed');
+    }
+    history.replaceState(null, '', '#overview');
+    UI.layoutOverlay();
+  };
+
+  UI.renderView = () => {
+    const B = UI.B, c = UI.cell;
+    const v = c.view === 'floor' ? OS.VIEWS.floor(B, c.floor) : OS.VIEWS[c.view](B, UI);
+    v.focus = c.focus;
+    UI.view = v;
+    $('#r-title').textContent = v.title;
+    $('#r-level').textContent = v.level;
+    const wrap = $('#schem-wrap'), sc = $('#schem');
+    wrap.classList.toggle('htmlmode', !!v.html);
+    if (v.html) {
+      sc.style.transform = '';
+      sc.innerHTML = v.render();
+      UI.binder = () => {};
+      UI.htmlLive = v.live;
+    } else {
+      sc.innerHTML = v.svg;
+      UI.Z.W = v.w;
+      UI.Z.H = v.h;
+      UI.binder = makeBinder(sc, B, v.G);
+      UI.binder();
+      UI.htmlLive = null;
+    }
+    // Tools in the header: quick links.
+    $('#r-tools').innerHTML = c.view === 'floor' ? `<span class="chip">${B.floor(c.floor).zones.length} zones</span>` : '';
+    UI.renderSide();
+  };
+
+  UI.updateRoom = () => {
+    if (!UI.view) return;
+    UI.binder();
+    if (UI.htmlLive) {
+      const parts = UI.htmlLive();
+      for (const sel in parts) { const el = $(sel); if (el) el.innerHTML = parts[sel]; }
+    }
+    if (UI.sideTab === 'status') { const el = $('#side-status'); if (el) el.innerHTML = UI.view.side(); }
+    else if (UI.sideTab === 'points') updatePoints($('#side-body'));
+    else if (UI.sideTab === 'trend' && UI.slowAcc < 0.11) drawTrends();
+  };
+
+  UI.renderSide = () => {
+    $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === UI.sideTab));
+    const body = $('#side-body');
+    const v = UI.view;
+    if (!v) return;
+    if (UI.sideTab === 'status') {
+      body.innerHTML = `<div id="side-status">${v.side()}</div>${roomTickets()}`;
+    } else if (UI.sideTab === 'points') {
+      body.innerHTML = pointsHtml(v.equips(), true);
+      updatePoints(body);
+    } else {
+      const groups = v.trends || [];
+      body.innerHTML = groups.length
+        ? `<div class="spans">${[[3600, '1 h'], [6 * 3600, '6 h'], [24 * 3600, '24 h']].map(([s, l]) => `<button class="btn small ${UI.span === s ? 'primary' : ''}" data-act="span:${s}">${l}</button>`).join('')}</div>` + groups.map((g, i) => `<canvas class="chart" id="ch${i}"></canvas>`).join('')
+        : '<p class="note">No trends logged for this room.</p>';
+      requestAnimationFrame(drawTrends);
+    }
+  };
+  function roomTickets() {
+    const B = UI.B, c = UI.cell;
+    const locs = c.view === 'floor' ? ['L' + c.floor + '-n', 'L' + c.floor + '-c', 'L' + c.floor + '-s'] : [c.id];
+    const al = B.sim.alarms.at(locs), tk = B.sim.tickets.atLoc(locs);
+    if (!al.length && !tk.length) return '';
+    return `<h3 class="sec">Here now</h3>${al.map((a) => `<div class="chip ${a.pri < 3 ? 'bad' : 'warn'}">${esc(a.text)}</div>`).join(' ')}${tk.map((t) => `<p class="hint"><b>${esc(t.title)}</b><br>${esc(t.text)}</p>`).join('')}`;
+  }
+  function drawTrends() {
+    const v = UI.view;
+    if (!v || UI.sideTab !== 'trend') return;
+    (v.trends || []).forEach((g, i) => { const c = $('#ch' + i); if (c) OS.drawChart(c, UI.B, g, UI.span); });
+  }
+
+  /* ---------- Points ---------- */
+  const fmtPt = (p) => {
+    let v;
+    try { v = p.get(); } catch (e) { v = undefined; }
+    if (typeof v === 'boolean') return v ? 'ON' : 'OFF';
+    if (typeof v === 'number') return isFinite(v) ? (Math.abs(v) >= 100 ? f0(v) : f1(v)) + (p.units ? ' ' + p.units : '') : '--';
+    return v == null ? '--' : String(v);
+  };
+  const ovrTarget = (eq, p) => ({ o: p.owner || eq, tag: p.otag || p.tag });
+  const isOvr = (eq, p) => { const t = ovrTarget(eq, p); const x = t.o.ovr[t.tag]; return x !== undefined && x !== null; };
+  function pointsHtml(ids, grouped) {
+    const B = UI.B;
+    let h = '<table class="pts"><thead><tr><th>Point</th><th style="text-align:right">Value</th></tr></thead><tbody>';
+    ids.forEach((id) => {
+      const eq = B.eq[id];
+      if (!eq) return;
+      const pts = eq.points();
+      if (!pts.length) return;
+      if (grouped) h += `<tr><td colspan="2"><div class="grp"><span>${esc(eq.name)}</span><button data-act="eq:${id}">Open</button></div></td></tr>`;
+      pts.forEach((p, k) => {
+        const key = id + '|' + p.tag;
+        const open = UI.ovrOpen === key;
+        h += `<tr data-pt="${key}" class="${isOvr(eq, p) ? 'ovr' : ''}"><td><span class="ty">${p.kind}</span><span class="tag">${esc(p.tag)}</span><br><span class="legend-note">${esc(p.desc)}</span></td>
+          <td class="val"><span class="pv">--</span>${p.ovr ? `<button class="ovrbtn ${isOvr(eq, p) ? 'on' : ''}" data-ovr="${key}">OVR</button>` : ''}<span class="wire pw"></span></td></tr>`;
+        if (open && p.ovr) h += `<tr class="ovrrow"><td colspan="2">${ovrCtl(eq, p, key)}</td></tr>`;
+        void k;
+      });
+    });
+    return h + '</tbody></table><p class="legend-note">⎓ shows what you would measure on the terminals. OVR forces a value from the BMS — remember to release it.</p>';
+  }
+  function ovrCtl(eq, p, key) {
+    const t = ovrTarget(eq, p);
+    const cur = t.o.ovr[t.tag];
+    const val = cur != null ? cur : p.get();
+    const stale = eq.node && !UI.B.net.commsOK(eq.node);
+    if (stale) return '<div class="ctl legend-note">No comms with this controller — the BMS cannot write to it.</div>';
+    if (p.ovr === 'bool') return `<div class="ctl"><button class="btn small" data-ovrset="${key}|1">ON</button><button class="btn small" data-ovrset="${key}|0">OFF</button><button class="btn small warn" data-ovrrel="${key}">Release</button></div>`;
+    if (p.ovr === 'fan') return `<div class="ctl">${['Off', 'Low', 'Med', 'High'].map((l, i) => `<button class="btn small" data-ovrset="${key}|${i}">${l}</button>`).join('')}<button class="btn small warn" data-ovrrel="${key}">Release</button></div>`;
+    const min = p.ovr === 'pct' ? 0 : p.min, max = p.ovr === 'pct' ? 100 : p.max;
+    const v = typeof val === 'number' && isFinite(val) ? val : min;
+    return `<div class="ctl"><input type="range" min="${min}" max="${max}" step="${p.ovr === 'pct' ? 1 : 0.5}" value="${v}" data-ovrrange="${key}" aria-label="Override value"><b data-ovrval="${key}">${f1(v)}</b><button class="btn small warn" data-ovrrel="${key}">Release</button></div>`;
+  }
+  function updatePoints(root) {
+    if (!root) return;
+    const B = UI.B;
+    $$('tr[data-pt]', root).forEach((tr) => {
+      const [id, tag] = tr.dataset.pt.split('|');
+      const eq = B.eq[id];
+      const p = eq && eq.points().find((x) => x.tag === tag);
+      if (!p) return;
+      const stale = eq.node && !B.net.commsOK(eq.node);
+      $('.pv', tr).textContent = stale ? '??' : fmtPt(p);
+      let w = '';
+      try { w = p.wire(); } catch (e) { w = ''; }
+      $('.pw', tr).textContent = stale ? 'no comms — value is stale' : w;
+      tr.classList.toggle('stale', !!stale);
+      tr.classList.toggle('ovr', isOvr(eq, p));
+    });
+  }
+  function findPt(key) {
+    const [id, tag] = key.split('|');
+    const eq = UI.B.eq[id];
+    const p = eq && eq.points().find((x) => x.tag === tag);
+    return { eq, p };
+  }
+  function onOvrInput(e) {
+    const k = e.target.dataset.ovrrange;
+    if (!k) return;
+    const { eq, p } = findPt(k);
+    if (!p) return;
+    const t = ovrTarget(eq, p);
+    t.o.ovr[t.tag] = +e.target.value;
+    const b = e.target.parentElement.querySelector('[data-ovrval]');
+    if (b) b.textContent = f1(+e.target.value);
+  }
+  function handleOvr(t) {
+    if (t.dataset.ovr) {
+      UI.ovrOpen = UI.ovrOpen === t.dataset.ovr ? null : t.dataset.ovr;
+      return true;
+    }
+    if (t.dataset.ovrset) {
+      const parts = t.dataset.ovrset.split('|');
+      const key = parts[0] + '|' + parts[1];
+      const { eq, p } = findPt(key);
+      const tt = ovrTarget(eq, p);
+      tt.o.ovr[tt.tag] = p.ovr === 'bool' ? parts[2] === '1' : +parts[2];
+      UI.toast(`${p.tag} overridden. It stays like this until you release it.`, 'amber');
+      return true;
+    }
+    if (t.dataset.ovrrel) {
+      const { eq, p } = findPt(t.dataset.ovrrel);
+      const tt = ovrTarget(eq, p);
+      delete tt.o.ovr[tt.tag];
+      UI.ovrOpen = null;
+      UI.toast(`${p.tag} released back to automatic.`, 'green');
+      return true;
+    }
+    return false;
+  }
+
+  /* ---------- Clicks ---------- */
+  function onStageClick(e) {
+    if (UI.dragged) { UI.dragged = false; return; }
+    const t = e.target.closest('[data-act],[data-eq],[data-ovr],[data-ovrset],[data-ovrrel]');
+    if (!t) return;
+    if (handleOvr(t)) { UI.renderSide(); return; }
+    if (t.dataset.eq) { UI.openEq(t.dataset.eq); return; }
+    doAct(t.dataset.act, t);
+  }
+  function doAct(a, t) {
+    const B = UI.B;
+    if (!a) return;
+    let msg = '';
+    if (a.startsWith('eq:')) return UI.openEq(a.slice(3));
+    if (a.startsWith('go:')) { UI.closeModal(); return UI.goLoc(a.slice(3)); }
+    if (a.startsWith('span:')) { UI.span = +a.slice(5); return UI.renderSide(); }
+    if (a.startsWith('htab:')) { UI.headTab = a.slice(5); if (UI.headTab === 'net') B.visited.add('net'); UI.renderView(); return; }
+    if (a.startsWith('sch:')) {
+      const [, k, which, d] = a.split(':');
+      const s = B.sched[k];
+      s[which] = OS.clamp(s[which] + +d, 0, 24);
+      if (s.on >= s.off) s[which === 'on' ? 'on' : 'off'] = which === 'on' ? s.off - 0.5 : s.on + 0.5;
+      return UI.renderView();
+    }
+    if (a.startsWith('fsp:')) { B.fcuSp = OS.clamp(B.fcuSp + +a.slice(4), 16, 26); return UI.renderView(); }
+    switch (a) {
+      case 'opt': B.sched.opt = !B.sched.opt; return UI.renderView();
+      case 'iso': B.autoIsolate = !B.autoIsolate; return UI.renderView();
+      case 'ackall': B.sim.alarms.ackAll(); return UI.renderView();
+      case 'ahu-frost': msg = B.ahu.resetFrost(); break;
+      case 'ahu-fault': msg = B.ahu.resetFault(); break;
+      case 'fire-silence': msg = B.fire.silence(); break;
+      case 'fire-reset': msg = B.fire.reset(); break;
+      case 'fire-test': { const z = $('#fire-zone'); msg = B.fire.trigger(z ? z.value : 'L2'); break; }
+    }
+    if (msg) UI.toast(msg);
+    if (UI.view && UI.view.html) UI.renderView(); else UI.renderSide();
+    void t;
+  }
+  UI.goLoc = (loc) => {
+    if (UI.cell && UI.cell.id === loc) return;
+    if (UI.cell) { UI.cell = null; $('#room').hidden = true; $('#overview').hidden = false; }
+    UI.openCell(loc, false);
+  };
+
+  /* ---------- Equipment sheet ---------- */
+  UI.openEq = (id) => {
+    const B = UI.B, eq = B.eq[id];
+    if (!eq) return;
+    UI.sel = id;
+    UI.result = null;
+    UI.ovrOpen = null;
+    if (B.st) B.st['open:' + eq.type] = true;
+    $$('.sv [data-eq].sel').forEach((e) => e.classList.remove('sel'));
+    $$(`.sv [data-eq="${CSS.escape(id)}"]`).forEach((e) => e.classList.add('sel'));
+    UI.renderSheet();
+    $('#sheet').hidden = false;
+  };
+  UI.closeSheet = () => {
+    $('#sheet').hidden = true;
+    UI.sel = null;
+    $$('.sv [data-eq].sel').forEach((e) => e.classList.remove('sel'));
+  };
+  UI.renderSheet = () => {
+    const B = UI.B, eq = B.eq[UI.sel];
+    if (!eq) return;
+    const info = OS.INFO[eq.type] || { title: eq.type };
+    const stale = eq.node && !B.net.commsOK(eq.node);
+    const acts = eq.actions().filter((a) => a.show !== false);
+    const seen = UI.seenInfo || (UI.seenInfo = new Set());
+    const firstTime = !seen.has(eq.type);
+    seen.add(eq.type);
+    $('#sheet').innerHTML = `<header><div><small>${esc(info.title)}</small><h3>${esc(eq.name)}</h3><span class="id">${esc(eq.id)}${eq.node ? ' · on ' + eq.node : ''}${stale ? ' · <b style="color:var(--red)">NO COMMS</b>' : ''}</span></div><button class="btn icon" data-s="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+      <div class="body">
+        ${info.what ? `<details class="info" ${firstTime ? 'open' : ''}><summary>What is this?</summary><p>${esc(info.what)}</p><p><b>On the BMS:</b> ${esc(info.bms)}</p><p class="tip">${esc(info.tip)}</p></details>` : ''}
+        <div id="sh-status"></div>
+        ${eq.hoa !== undefined ? `<h3 class="sec">Panel switch</h3><div class="hoa" role="group" aria-label="Hand Off Auto">${['HAND', 'OFF', 'AUTO'].map((v) => `<button data-s="hoa:${v}" data-v="${v}" class="${eq.hoa === v ? 'on' : ''}">${v}</button>`).join('')}</div>` : ''}
+        <h3 class="sec">On site</h3>
+        <div class="acts">${acts.map((a, i) => `<button class="btn small" data-s="act:${i}">${esc(a.label)}</button>`).join('')}
+          <button class="btn small" data-s="inspect">Inspect</button><button class="btn small warn" data-s="repair">${eq.type === 'filter' ? 'Change filters' : eq.type === 'lifts' ? 'Call lift engineer' : 'Repair / replace'}</button></div>
+        <div id="sh-result">${UI.result ? resultHtml(UI.result) : ''}</div>
+        <h3 class="sec">BMS points</h3><div id="sh-points">${pointsHtml([eq.id], false)}</div>
+      </div>`;
+    UI.updateSheet();
+  };
+  const resultHtml = (r) => `<div class="result ${r.bad ? 'bad' : ''}">${Array.isArray(r.lines) ? `<ul>${r.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : esc(r.lines)}</div>`;
+  UI.updateSheet = () => {
+    const B = UI.B, eq = B.eq[UI.sel];
+    if (!eq) return;
+    const st = $('#sh-status');
+    if (st) st.innerHTML = OS.kv(eq.status().map((r) => [esc(r[0]), esc(String(r[1])), /TRIP|LOCK|FAIL|CLOSED|LOST|WET|FIRE|OFF —|NO /.test(String(r[1])) ? 'bad' : '']));
+    updatePoints($('#sh-points'));
+    $$('.hoa button', $('#sheet')).forEach((b) => b.classList.toggle('on', eq.hoa === b.dataset.v));
+  };
+  function onSheetClick(e) {
+    const B = UI.B, eq = B.eq[UI.sel];
+    const t = e.target.closest('[data-s],[data-ovr],[data-ovrset],[data-ovrrel],[data-act]');
+    if (!t || !eq) return;
+    if (handleOvr(t)) { $('#sh-points').innerHTML = pointsHtml([eq.id], false); UI.updateSheet(); return; }
+    if (t.dataset.act) return doAct(t.dataset.act, t);
+    const s = t.dataset.s;
+    if (s === 'close') return UI.closeSheet();
+    if (s.startsWith('hoa:')) {
+      eq.hoa = s.slice(4);
+      UI.toast(`${eq.id} switched to ${eq.hoa}.`, eq.hoa === 'AUTO' ? 'green' : 'amber');
+      UI.updateSheet();
+      return;
+    }
+    if (s.startsWith('act:')) {
+      const a = eq.actions().filter((x) => x.show !== false)[+s.slice(4)];
+      if (a) {
+        const r = a.fn();
+        if (a.label === 'Trace route' && B.st) B.st.traced = true;
+        UI.result = { lines: typeof r === 'string' ? r : r && r.text ? r.text : 'Done.' };
+      }
+    } else if (s === 'inspect') {
+      UI.result = { lines: eq.inspect() };
+      if (B.st) B.st['insp:' + eq.id] = true;
+    } else if (s === 'repair') {
+      const r = eq.repair();
+      UI.result = { lines: r.text, bad: !r.ok };
+      UI.toast(r.ok ? 'Repaired: ' + eq.name : 'No fault found on ' + eq.name, r.ok ? 'green' : 'amber');
+    }
+    UI.renderSheet();
+  }
+
+  /* ---------- Pan & zoom on schematics ---------- */
+  function applyZ() { const Z = UI.Z; $('#schem').style.transform = `translate(${Z.x}px,${Z.y}px) scale(${Z.s})`; }
+  function fit() {
+    const r = $('#schem-wrap').getBoundingClientRect();
+    const Z = UI.Z;
+    if (!r.width) return;
+    Z.s = Math.min(r.width / Z.W, r.height / Z.H) * 0.98;
+    Z.x = (r.width - Z.W * Z.s) / 2;
+    Z.y = (r.height - Z.H * Z.s) / 2;
+    applyZ();
+  }
+  UI.fit = fit;
+  function zoomBy(k, cx, cy) {
+    const r = $('#schem-wrap').getBoundingClientRect();
+    const Z = UI.Z;
+    if (cx == null) { cx = r.width / 2; cy = r.height / 2; }
+    const ns = OS.clamp(Z.s * k, 0.2, 6);
+    Z.x = cx - ((cx - Z.x) * ns) / Z.s;
+    Z.y = cy - ((cy - Z.y) * ns) / Z.s;
+    Z.s = ns;
+    applyZ();
+  }
+  function setupPanZoom(wrap) {
+    const pts = new Map();
+    let start = null;
+    wrap.addEventListener('pointerdown', (e) => {
+      if (wrap.classList.contains('htmlmode')) return;
+      if (e.target.closest('.zoomers')) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      start = { Z: { ...UI.Z }, pts: new Map([...pts].map(([k, v]) => [k, { ...v }])), moved: false };
+    });
+    wrap.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId) || !start) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const r = wrap.getBoundingClientRect();
+      const arr = [...pts.values()], arr0 = [...start.pts.values()];
+      if (arr.length === 1 && arr0.length >= 1) {
+        const dx = arr[0].x - arr0[0].x, dy = arr[0].y - arr0[0].y;
+        if (!start.moved && Math.hypot(dx, dy) < 6) return;
+        if (!start.moved) { start.moved = true; try { wrap.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ } }
+        UI.Z.x = start.Z.x + dx;
+        UI.Z.y = start.Z.y + dy;
+        applyZ();
+      } else if (arr.length >= 2 && arr0.length >= 2) {
+        start.moved = true;
+        const d0 = Math.hypot(arr0[0].x - arr0[1].x, arr0[0].y - arr0[1].y), d1 = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+        const c0 = [(arr0[0].x + arr0[1].x) / 2 - r.left, (arr0[0].y + arr0[1].y) / 2 - r.top];
+        const c1 = [(arr[0].x + arr[1].x) / 2 - r.left, (arr[0].y + arr[1].y) / 2 - r.top];
+        const ns = OS.clamp((start.Z.s * d1) / Math.max(10, d0), 0.2, 6);
+        UI.Z.s = ns;
+        UI.Z.x = c1[0] - ((c0[0] - start.Z.x) * ns) / start.Z.s;
+        UI.Z.y = c1[1] - ((c0[1] - start.Z.y) * ns) / start.Z.s;
+        applyZ();
+      }
+    });
+    const end = (e) => {
+      if (start && start.moved) UI.dragged = true;
+      pts.delete(e.pointerId);
+      if (!pts.size) { start = null; setTimeout(() => (UI.dragged = false), 30); }
+      else start = { Z: { ...UI.Z }, pts: new Map([...pts].map(([k, v]) => [k, { ...v }])), moved: true };
+    };
+    wrap.addEventListener('pointerup', end);
+    wrap.addEventListener('pointercancel', end);
+    wrap.addEventListener('wheel', (e) => {
+      if (wrap.classList.contains('htmlmode')) return;
+      e.preventDefault();
+      const r = wrap.getBoundingClientRect();
+      zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+    wrap.addEventListener('dblclick', (e) => { if (!wrap.classList.contains('htmlmode') && !e.target.closest('[data-eq]')) fit(); });
+  }
+
+  /* ---------- Toasts and modals ---------- */
+  UI.toast = (msg, cls = '', onClick) => {
+    const t = document.createElement('div');
+    t.className = 'toast ' + cls;
+    t.innerHTML = msg;
+    if (onClick) t.onclick = () => { onClick(); t.remove(); };
+    else t.onclick = () => t.remove();
+    const box = $('#toasts');
+    box.appendChild(t);
+    while (box.children.length > 3) box.firstChild.remove();
+    setTimeout(() => t.remove(), 4500);
+  };
+  UI.modal = (html, live) => {
+    $('#modal-card').innerHTML = `<button class="btn icon x" data-m="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` + html;
+    $('#modal').hidden = false;
+    UI.modalLive = live || null;
+    $('#modal-card').onclick = (e) => {
+      const t = e.target.closest('[data-m],[data-act]');
+      if (!t) return;
+      if (t.dataset.m === 'close') return UI.closeModal();
+      if (t.dataset.act) return doAct(t.dataset.act, t);
+      if (UI.modalHandler) UI.modalHandler(t.dataset.m, t);
+    };
+  };
+  UI.closeModal = () => { $('#modal').hidden = true; UI.modalLive = null; UI.modalHandler = null; };
+
+  UI.lockedModal = (cell) => {
+    const notes = {
+      'g-cafe': 'A kitchen extract fan interlocked with the gas supply, so the hob gas cuts off if the fan stops.',
+      'b1-cycle': 'Drying room heaters on a time schedule, and lockers with their own extract.',
+      'b1-change': 'A small AHU for the showers and changing rooms, plus pipe trace heating with its own alarms.',
+      'b1-comms': 'Duty/standby close-control cooling for the comms racks, on the essential supply.',
+      'b2-bins': 'A simple extract fan with a run-on timer and a fault alarm.',
+      'b3-dhw': 'Domestic hot water: plate heat exchangers fed from the boilers, with pasteurisation cycles to keep legionella away.',
+    };
+    UI.modal(`<div class="kick">Not commissioned yet</div><h2>${esc(cell.title)}</h2><p>${esc(cell.row.name)} · ${esc(cell.sub || '')}</p><p>${esc(notes[cell.id] || 'This room is coming in a later version.')}</p><p class="note">Rooms with hazard tape are on the list for future versions of Outstation.</p>`);
+  };
+
+  UI.routeHash = () => {
+    const h = location.hash.slice(1);
+    if (!h || h === 'overview') { if (UI.cell) UI.closeRoom(); return; }
+    if (UI.cell && UI.cell.id === h) return;
+    if (UI.cellEls && UI.cellEls[h]) UI.goLoc(h);
+  };
+
+  /* ---------- Dock menus ---------- */
+  UI.goalsModal = () => {
+    const B = UI.B, sc = B.scenario;
+    if (!sc) return UI.scenarioPicker();
+    const st = B.st;
+    const render = () => {
+      const goals = sc.goals.length
+        ? `<ul class="goals">${sc.goals.map((g, i) => `<li class="${st.goals[i] ? 'ok' : ''}"><i></i><span>${esc(g.text)}</span></li>`).join('')}</ul>`
+        : '<p class="note">Free play has no goals. Use Break it to add faults.</p>';
+      const hints = sc.hints.slice(0, st.hintsShown).map((h) => `<div class="hint">${esc(h)}</div>`).join('');
+      const elapsed = B.sim.t - st.t0;
+      return `<div class="kick">${esc(sc.kicker)}</div><h2>${esc(sc.title)}</h2><p>${esc(sc.brief)}</p>${goals}
+        ${B.deadline ? `<p class="note">Deadline: ${OS.hhmm(B.deadline)} · elapsed ${OS.dur(elapsed)}</p>` : `<p class="note">Elapsed ${OS.dur(elapsed)}</p>`}
+        ${hints}<div class="acts">${st.hintsShown < sc.hints.length ? '<button class="btn" data-m="hint">Show a hint</button>' : ''}<button class="btn" data-m="restart">Restart</button><button class="btn primary" data-m="pick">All scenarios</button></div>`;
+    };
+    UI.modal(render(), () => { const c = $('#modal-card'); const x = c.querySelector('.x').outerHTML; c.innerHTML = x + render(); });
+    UI.modalHandler = (m) => {
+      if (m === 'hint') { st.hintsShown++; UI.goalsModal(); }
+      if (m === 'restart') { UI.closeModal(); UI.onStart(sc); }
+      if (m === 'pick') UI.scenarioPicker();
+    };
+  };
+
+  UI.scenarioPicker = (welcome) => {
+    let done = [];
+    try { done = JSON.parse(localStorage.getItem('outstation.done') || '[]'); } catch (e) { done = []; }
+    const cards = OS.SCENARIOS.map((sc) => `<button class="sccard ${done.includes(sc.id) ? 'done' : ''}" data-m="sc:${sc.id}"><small>${esc(sc.kicker)}</small><b>${esc(sc.title)}</b><span>${esc(sc.blurb || sc.brief)}</span><span class="lvlpips">${[1, 2, 3].map((i) => `<i class="${sc.level >= i ? 'on' : ''}"></i>`).join('')}</span></button>`).join('');
+    UI.modal(`${welcome ? `<div class="kick">Welcome to Outstation</div><h2>Halcyon House needs you</h2><p>This is a working office building in a side-on cutaway. Every room is live: boilers, pumps, an AHU, fan coils, metering, leak detection, fire alarm hooks and the BMS network all run on a real control strategy.</p><p>Tap a room to fly in. Tap any piece of kit to see what it is, its BMS points and what you would measure on its terminals. Then fix whatever breaks.</p>` : '<div class="kick">Scenarios</div><h2>Pick a job</h2>'}
+      <div class="sclist">${cards}</div>`);
+    UI.modalHandler = (m) => {
+      if (m.startsWith('sc:')) {
+        const sc = OS.SCENARIOS.find((s) => s.id === m.slice(3));
+        UI.closeModal();
+        UI.onStart(sc);
+        UI.briefing(sc);
+      }
+    };
+  };
+
+  UI.briefing = (sc) => {
+    const B = UI.B;
+    UI.modal(`<div class="kick">${esc(sc.kicker)} · ${OS.DAYS_LONG[B.sim.day]} ${B.sim.clock}</div><h2>${esc(sc.title)}</h2><p>${esc(sc.brief)}</p>
+      ${sc.goals.length ? `<ul class="goals">${sc.goals.map((g) => `<li><i></i><span>${esc(g.text)}</span></li>`).join('')}</ul>` : ''}
+      <div class="acts"><button class="btn primary" data-m="close">Start</button></div><p class="note">Goals and hints are always under Goals at the bottom. Speed up time with the speed control at the top.</p>`);
+  };
+
+  UI.debrief = () => {
+    const B = UI.B, sc = B.scenario, st = B.st, s = B.sim.stats;
+    try {
+      const done = JSON.parse(localStorage.getItem('outstation.done') || '[]');
+      if (!done.includes(sc.id)) { done.push(sc.id); localStorage.setItem('outstation.done', JSON.stringify(done)); }
+    } catch (e) { /* storage may be blocked */ }
+    const late = B.deadline && st.tDone > B.deadline;
+    UI.modal(`<div class="kick">Scenario complete</div><h2>${esc(sc.title)}</h2>
+      <p>${late ? 'Done — but after the deadline.' : 'Nicely done.'} ${s.nff ? 'Some callouts found nothing wrong, so try diagnosing before replacing parts.' : 'No wasted callouts.'}</p>
+      <div class="stats3">
+        <div class="tile"><small>Time taken</small><b>${OS.dur(st.tDone - st.t0)}</b></div>
+        <div class="tile"><small>Repairs</small><b>${s.repairs}</b></div>
+        <div class="tile"><small>No fault found</small><b>${s.nff}</b></div>
+        <div class="tile"><small>Hints used</small><b>${st.hintsShown}</b></div>
+        <div class="tile"><small>Tickets raised</small><b>${s.ticketsRaised}</b></div>
+        <div class="tile"><small>Comfort</small><b>${B.comfort == null ? '--' : f0(B.comfort) + '%'}</b></div>
+      </div>
+      <ul class="goals">${sc.goals.map((g, i) => `<li class="${st.goals[i] ? 'ok' : ''}"><i></i><span>${esc(g.text)}</span></li>`).join('')}</ul>
+      <div class="acts"><button class="btn" data-m="close">Keep playing</button><button class="btn primary" data-m="pick">Next scenario</button></div>`);
+    UI.modalHandler = (m) => { if (m === 'pick') UI.scenarioPicker(); };
+  };
+
+  UI.ticketsModal = () => {
+    const render = () => {
+      const T = UI.B.sim.tickets;
+      const li = (t, res) => `<li class="${res ? 'res' : ''}"><b>${esc(t.title)}</b><div class="meta">${esc(t.from)} · ${OS.hhmm(t.t)}${res ? ' · resolved ' + OS.hhmm(t.tClosed) : ''}</div><q>${esc(t.text)}</q>${!res && t.loc ? `<button class="btn small" data-act="go:${t.loc}">Go there</button>` : ''}</li>`;
+      return `<div class="kick">Helpdesk</div><h2>Tickets</h2>${T.open.length ? `<ul class="tlist">${T.open.map((t) => li(t)).join('')}</ul>` : '<p class="note">No open tickets. The tenants are happy.</p>'}
+        ${T.closed.length ? `<h3 class="sec">Recently resolved</h3><ul class="tlist">${T.closed.slice(0, 6).map((t) => li(t, true)).join('')}</ul>` : ''}
+        <p class="note">Tickets close by themselves once the problem has been gone for 10 minutes.</p>`;
+    };
+    UI.modal(render(), () => { const c = $('#modal-card'); const x = c.querySelector('.x').outerHTML; c.innerHTML = x + render(); });
+  };
+
+  UI.alarmsModal = () => {
+    const render = () => {
+      const A = UI.B.sim.alarms;
+      const act = A.active();
+      return `<div class="kick">BMS</div><h2>Active alarms</h2>${act.length ? `<ul class="alist">${act.map((a) => `<li class="${a.ack ? '' : 'unack'}"><span class="tm">${OS.hhmm(a.t)}</span><i class="pr pr${a.pri}"></i><span class="tx">${esc(a.text)}</span>${a.loc ? `<button class="go" data-act="go:${a.loc}">Go</button>` : '<span></span>'}</li>`).join('')}</ul>` : '<p class="note">No active alarms.</p>'}
+        <div class="acts"><button class="btn" data-act="ackall">Acknowledge all</button><button class="btn primary" data-act="go:g-head">Open head end</button></div>
+        <p class="legend-note">Red: critical. Amber: urgent. Grey: non-urgent.</p>`;
+    };
+    UI.modal(render(), () => { const c = $('#modal-card'); const x = c.querySelector('.x').outerHTML; c.innerHTML = x + render(); });
+  };
+
+  UI.breakModal = () => {
+    const B = UI.B;
+    const groups = {};
+    OS.FAULTS.forEach((f) => (groups[f.group] = groups[f.group] || []).push(f));
+    UI.breakLevel = UI.breakLevel || 4;
+    const render = () => `<div class="kick">Sandbox</div><h2>Break it</h2>
+      <p>Add a fault, then try to find it as if you didn't know. ${B.scenario && !B.scenario.sandbox ? '<b>Careful — this changes the current scenario.</b>' : ''}</p>
+      <div class="row-ctl"><span>Floor faults go on</span><span class="stepper"><button data-m="lvl:-1" aria-label="Lower floor">−</button><b>Level ${UI.breakLevel}</b><button data-m="lvl:1" aria-label="Higher floor">+</button></span>
+        <button class="btn warn" data-m="surprise">Surprise me</button><button class="btn" data-m="fixall">Fix everything</button></div>
+      <div class="row-ctl"><span>Season</span>${Object.keys(OS.SEASONS).map((k) => `<button class="btn small ${B.sim.season === k ? 'primary' : ''}" data-m="season:${k}">${OS.SEASONS[k].name}</button>`).join('')}</div>
+      <div class="flist">${Object.keys(groups).map((g) => `<div class="fgroup"><h4>${g}</h4>${groups[g].map((f) => `<button class="fbtn" data-m="f:${f.id}">${esc(f.name)}${f.lvl ? ' (L' + UI.breakLevel + ')' : ''}</button>`).join('')}</div>`).join('')}</div>`;
+    UI.modal(render());
+    UI.modalHandler = (m) => {
+      if (m.startsWith('lvl:')) { UI.breakLevel = OS.clamp(UI.breakLevel + +m.slice(4), 1, 8); return UI.breakModal(); }
+      if (m.startsWith('season:')) { B.sim.season = m.slice(7); UI.toast('Season set to ' + OS.SEASONS[B.sim.season].name + '. The weather will drift towards it.', 'green'); return UI.breakModal(); }
+      if (m === 'fixall') { fixEverything(B); UI.toast('Everything repaired, reset and put back to AUTO.', 'green'); return UI.closeModal(); }
+      if (m === 'surprise') {
+        const f = OS.FAULTS[Math.floor(Math.random() * OS.FAULTS.length)];
+        f.apply(B, 1 + Math.floor(Math.random() * 8));
+        UI.toast('Something somewhere just went wrong…', 'amber');
+        return UI.closeModal();
+      }
+      if (m.startsWith('f:')) {
+        const f = OS.FAULTS.find((x) => x.id === m.slice(2));
+        f.apply(B, UI.breakLevel);
+        UI.toast('Fault added: ' + f.name + (f.lvl ? ' on Level ' + UI.breakLevel : ''), 'amber');
+        UI.closeModal();
+      }
+    };
+  };
+  function fixEverything(B) {
+    for (const id in B.eq) {
+      const e = B.eq[id];
+      for (const k in e.faults) e.faults[k] = false;
+      e.ovr = {};
+      if (e.hoa !== undefined) e.hoa = 'AUTO';
+      if (e.trip) e.trip = false;
+      if (e.lockout) { e.lockout = false; e.reason = ''; }
+      if (e.dirt !== undefined) e.dirt = 0.2;
+      if (e.manualClosed) e.manualClosed = false;
+    }
+    B.lthw.ds1.resetFails(); B.lthw.ds2.resetFails(); B.chw.ds.resetFails();
+    B.ahu.frostTrip = false; B.ahu.fault = '';
+    B.floors.forEach((f) => { f.leakWet = false; f.valveCmdClosed = false; f.fireDamper = true; f.lightMode = 'AUTO'; f.zones.forEach((z) => { z.window = false; z.adj = 0; }); });
+    if (B.fire.active) B.fire.reset();
+    B.fire.gasOK = true;
+    B.lifts.cars.forEach((c) => (c.fault = false));
+    if (B.lv.gen === 'FAULT') B.lv.gen = 'STANDBY';
+  }
+
+  UI.guideModal = () => {
+    UI.modal(`<div class="kick">How to play</div><h2>Field guide</h2>
+      <p><b>The building.</b> The cutaway shows every floor of Halcyon House from the roof plant to basement 3. Office wings are tinted by temperature: blue is cold, orange is hot. Lit windows mean the lights are on. A red, pulsing room has an alarm. A yellow number is a helpdesk ticket.</p>
+      <p><b>Rooms.</b> Tap a room to fly in. Drag to pan, pinch or scroll to zoom. Tap any piece of kit to open it: what it is, its live status, its panel switch, and its BMS points — with what a meter would read on the terminals (volts, milliamps, ohms or a contact).</p>
+      <p><b>Fixing things.</b> Inspect is free: it tells you what an engineer would find. Repair costs a callout, and a callout that finds nothing wrong counts against you. Some things just need a reset, a switch put back to AUTO, or an override released.</p>
+      <p><b>Overrides.</b> OVR on a point forces a value from the BMS, just like on a real head end. Overrides left on are a classic cause of faults, so release them when you're done.</p>
+      <p><b>Time.</b> The clock runs while you play. Use the speed control to watch a whole day in minutes, or slow down to watch a PID loop settle.</p>
+      <h3 class="sec">Words you'll meet</h3>
+      <dl class="kv"><dt>AI / AO</dt><dd>analogue in / out</dd><dt>DI / DO</dt><dd>digital in / out</dd><dt>AV / BV / MV</dt><dd>software values</dd><dt>LTHW / CHW</dt><dd>heating / chilled water</dd><dt>DPS / DPT</dt><dd>pressure switch / transmitter</dd><dt>HOA</dt><dd>hand-off-auto switch</dd><dt>FCU / AHU</dt><dd>fan coil / air handler</dd><dt>VSD</dt><dd>variable speed drive</dd></dl>
+      <p class="note">Outstation is a training toy. The physics is simplified, but the control logic follows real BMS practice.</p>`);
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

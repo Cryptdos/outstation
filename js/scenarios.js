@@ -1,0 +1,261 @@
+/* Outstation — scenarios: a story, a starting state, faults on a timeline, goals and hints. No DOM. */
+(function (G) {
+  const OS = G.OS;
+  const H = 3600;
+  const at = (B, hhmm) => {
+    const [h, m] = hhmm.split(':').map(Number);
+    return Math.floor(B.sim.t / 86400) * 86400 + h * H + m * 60;
+  };
+  const comfy = (B, min = 90) => B.comfortNow == null || B.comfortNow >= min;
+  const zonesOK = (B, zs, band = 1.5) => zs.every((z) => Math.abs(z.T - (B.fcuSp + z.adj)) <= band);
+
+  OS.SCENARIOS = [
+    {
+      id: 'monday', blurb: 'Your first day. Watch the building wake up and learn your way around.', title: 'Monday morning', kicker: 'Start here', level: 1,
+      season: 'winter', day: 0, hour: 6.4, pre: 10 * H,
+      brief: 'It is your first day looking after Halcyon House. The building is waking up after a cold weekend. Watch the plant start, find your way around, and get to know the head end before the tenants arrive.',
+      goals: [
+        { text: 'Open the energy centre in basement 3', check: (B) => B.visited.has('energy') },
+        { text: 'Open AHU-01 on the roof and watch its start sequence', check: (B) => B.visited.has('ahu') },
+        { text: 'See AHU-01 reach “Running”', check: (B) => B.ahu.mode === 'RUN' },
+        { text: 'Tap any pump and read what its BMS points look like on the wire', check: (B, st) => st['open:pump'] },
+        { text: 'Open the head end in the security office', check: (B) => B.visited.has('head') },
+        { text: 'Have the occupied floors comfortable at 09:00', check: (B) => B.sim.hour >= 9 && comfy(B, 90) },
+      ],
+      hints: [
+        'Tap a room in the cutaway to fly into it. The arrow at the top takes you back to the building.',
+        'In the energy centre, the boilers heat water and the pumps send it up the risers to the floors and the AHU.',
+        'The AHU starts in steps. On a cold morning it preheats its coil before opening the dampers.',
+        'Every piece of kit has points. Tap one to see its value and what a meter would read on the terminals.',
+      ],
+    },
+    {
+      id: 'coldsnap', blurb: '04:30, minus five outside, and the heating pumps have stopped.', title: 'Cold snap', kicker: 'Heating fault', level: 2,
+      season: 'winter', day: 1, hour: 4.5, pre: 8 * H, oatOffset: -6,
+      brief: '04:30 on a freezing Tuesday. The heating contractor serviced the pumps yesterday. Overnight, the BMS starts beeping. If the heating is not sorted before 07:00, the AHU will try to start with a cold coil — and the tenants arrive at 08:00.',
+      setup: (B) => { B.eq.P2B.hoa = 'OFF'; },
+      start: (B) => {
+        B.sim.at(B.sim.t + 900, () => { B.eq.P2A.trip = true; });
+      },
+      goals: [
+        { text: 'Get heating water flowing to the building again', check: (B) => B.lthw.alpha > 0.7 && B.sim.t > B.sim.t0 + 1200 },
+        { text: 'Leave both secondary pumps in AUTO, with no fail latches', check: (B) => B.eq.P2A.hoa === 'AUTO' && B.eq.P2B.hoa === 'AUTO' && !B.lthw.ds2.fail[0] && !B.lthw.ds2.fail[1] && !B.eq.P2A.trip },
+        { text: 'Have AHU-01 running by 08:00', check: (B) => B.ahu.mode === 'RUN' },
+        { text: 'Occupied floors comfortable', check: (B) => B.sim.hour >= 8.25 && comfy(B, 85) },
+      ],
+      deadline: '10:00',
+      hints: [
+        'Start at the alarms. What does the head end say about the LTHW pumps?',
+        'The duty pump tripped. Why didn’t the standby take over? Look at its panel switch.',
+        'A pump fail latch stays set until someone resets it at the BMS — tap the duty/standby block.',
+        'If the frost stat trips, it will only reset once there is heat at the coil.',
+      ],
+    },
+    {
+      id: 'hot4', blurb: 'Level 4 south is roasting. Everywhere else is fine.', title: 'Roasting on four', kicker: 'FCU fault', level: 1,
+      season: 'spring', day: 2, hour: 10.0, pre: 6 * H,
+      brief: 'Kite Analytics on Level 4 have been complaining since 9 o’clock that the south side is like a sauna. The rest of the building is fine. Find out why, and fix it without changing anything that is working.',
+      setup: (B) => { B.floor(4).zones[3].faults.sensorOpen = true; },
+      goals: [
+        { text: 'Find and fix the cause', check: (B) => !B.floor(4).zones[3].faults.sensorOpen },
+        { text: 'Level 4 south back within 1.5 K of setpoint', check: (B) => zonesOK(B, B.floor(4).zones.slice(2)) },
+        { text: 'No wasted callouts', check: (B, st) => st.done && B.sim.stats.nff === 0, final: true },
+      ],
+      hints: [
+        'Fly to Level 4 and tap the FCUs on the south side.',
+        'Compare the room temperature the controller sees with the real temperature.',
+        'A 10k thermistor that reads −40 °C is an open circuit. A meter would show OL.',
+      ],
+    },
+    {
+      id: 'lights', blurb: 'Friday night. Two floors are lit up and nobody is in.', title: 'Lights out', kicker: 'Lighting', level: 1,
+      season: 'winter', day: 4, hour: 21.1, pre: 4 * H,
+      brief: 'Friday night. Security on patrol report that two floors are lit up like a Christmas tree, and the building is meant to be empty. The landlord pays for the night-time electricity. Get the building dark.',
+      setup: (B) => { B.floor(2).lightMode = 'ON'; },
+      start: (B) => { B.eq['LTG-5'].faults.ovrStuck = true; },
+      goals: [
+        { text: 'Level 2 lights back on automatic', check: (B) => B.floor(2).lightMode === 'AUTO' },
+        { text: 'Fix what is holding Level 5 on', check: (B) => !B.eq['LTG-5'].faults.ovrStuck },
+        { text: 'Whole building dark by 22:30', check: (B) => B.floors.every((f) => f.zones.every((z) => z.light === 0)) },
+      ],
+      deadline: '23:30',
+      hints: [
+        'The core of each floor shows its power. Which floors are using more than the rest?',
+        'Tap the lighting controller on each lit floor. What mode is it in?',
+        'If a floor will not go off even in AUTO, inspect the controller.',
+      ],
+    },
+    {
+      id: 'leak3', blurb: 'A leak alarm on Level 3 — and the water is still running.', title: 'Leak on three', kicker: 'Water', level: 2,
+      season: 'spring', day: 3, hour: 10.3, pre: 4 * H,
+      brief: 'A leak alarm has just come up on Level 3. The BMS is meant to shut the floor’s water off by itself. Arden Mutual are on Level 3 — and Pinecone Studio are directly underneath.',
+      start: (B) => { B.eq['LEAK-3'].faults.leak = true; B.eq['WV-3'].faults.manual = true; },
+      goals: [
+        { text: 'Stop the water running on Level 3', check: (B) => B.floor(3).leakFlow < 0.5 },
+        { text: 'Get the leak repaired', check: (B) => !B.eq['LEAK-3'].faults.leak },
+        { text: 'Dry the cable and reset the leak alarm', check: (B) => !B.floor(3).leakWet },
+        { text: 'Put the valve back on BMS control and the water back on', check: (B) => !B.eq['WV-3'].faults.manual && !B.eq['WV-3'].manualClosed && B.floor(3).valveOpen > 0.95 && !B.floor(3).valveCmdClosed },
+      ],
+      hints: [
+        'Go to the Level 3 core. The water isolation valve is in the riser cupboard.',
+        'The BMS has told the valve to close. Is it closed? Inspect it.',
+        'You can close the valve by hand while you sort out the actuator.',
+        'Once everything is fixed, the BMS close command needs releasing — tap the valve.',
+      ],
+    },
+    {
+      id: 'offline', blurb: 'Three floor controllers have dropped off the network.', title: 'Top floors offline', kicker: 'Network', level: 2,
+      season: 'winter', day: 0, hour: 16.4, pre: 6 * H,
+      brief: 'The electricians have been pulling cables in the riser all afternoon. Now the head end has three floor controllers offline. They are running on their local defaults — and they will stay in “occupied” all night unless you sort it.',
+      start: (B) => { B.eq['NET:FC-6'].faults.cut = true; },
+      goals: [
+        { text: 'Find where the comms stop on the riser trunk', check: (B, st) => st.traced || B.visited.has('net') },
+        { text: 'Repair the riser cable', check: (B) => !B.eq['NET:FC-6'].faults.cut },
+        { text: 'All floor controllers back online', check: (B) => B.net.nodes.filter((n) => n.kind === 'fc').every((n) => n.status !== 'offline') },
+      ],
+      hints: [
+        'Open the head end and look at the network tab. Watch where the polls stop.',
+        'Floor controllers are daisy-chained up the riser. One break cuts off every floor above it.',
+        'Inspect the lowest controller that is offline — the break is in the cable just below it.',
+      ],
+    },
+    {
+      id: 'flaky', blurb: 'Values on the upper floors keep dropping out and coming back.', title: 'Flaky floors', kicker: 'Network', level: 3,
+      season: 'spring', day: 1, hour: 11.0, pre: 4 * H,
+      brief: 'Since a new controller went in on Level 7 last week, values on the upper floors keep dropping out and coming back. Nothing is completely offline, so it is easy to ignore. Do not ignore it.',
+      setup: (B) => { B.eq['NET:FC-7'].faults.dupAddr = true; B.eq['NET:FC-8'].faults.noTerm = true; },
+      goals: [
+        { text: 'Fix the duplicate MS/TP address', check: (B) => !B.eq['NET:FC-7'].faults.dupAddr },
+        { text: 'Fit the missing end-of-line terminator', check: (B) => !B.eq['NET:FC-8'].faults.noTerm },
+        { text: 'Every floor controller healthy', check: (B) => B.net.nodes.filter((n) => n.kind === 'fc').every((n) => n.status === 'ok') },
+      ],
+      hints: [
+        'Look at the error rates on the network tab. Which nodes are worst?',
+        'Two devices on one MS/TP trunk must never share an address.',
+        'An RS-485 trunk needs a 120 Ω terminator at each end. Where is the end of this one?',
+      ],
+    },
+    {
+      id: 'firedrill', blurb: 'A fire drill at 11:00. Watch the cause and effect, then put it all back.', title: 'Fire drill', kicker: 'Life safety', level: 2,
+      season: 'winter', day: 2, hour: 10.9, pre: 5 * H,
+      brief: 'There is a planned fire drill at 11:00 — someone will break a glass on Level 2. Watch what the fire alarm makes the building do (the cause and effect), then make sure everything comes back afterwards.',
+      start: (B) => {
+        B.sim.at(at(B, '11:00'), () => { B.fire.trigger('L2'); B.eq['FD-2'].faults.fdStuck = true; });
+      },
+      goals: [
+        { text: 'Watch the cause & effect at the fire panel during the alarm', check: (B, st) => st.sawFire && B.visited.has('fire') },
+        { text: 'Silence and reset the fire panel', check: (B, st) => st.sawFire && !B.fire.active },
+        { text: 'AHU-01 running again', check: (B, st) => st.sawFire && !B.fire.active && B.ahu.mode === 'RUN' },
+        { text: 'Level 2 getting fresh air again', check: (B, st) => st.sawFire && B.floor(2).fireDamper && B.floor(2).damper > 0.9 },
+      ],
+      hints: [
+        'Open the reception fire panel before 11:00 so you see it happen.',
+        'After the reset, does every floor damper reopen? Look at the Level 2 core.',
+        'A fire damper that will not reset needs an engineer.',
+      ],
+    },
+    {
+      id: 'powercut', blurb: 'A summer power cut. Make sure everything really comes back.', title: 'Power cut', kicker: 'Electrical', level: 2,
+      season: 'summer', day: 3, hour: 13.8, pre: 6 * H,
+      brief: 'A hot Thursday afternoon. The network operator has warned of possible outages. If the mains goes, the generator should carry the essentials, and the BMS should bring everything back in stages afterwards. Make sure it all really comes back.',
+      setup: (B) => { B.eq['CH-01'].faults.phaseLatch = true; B.eq['CH-02'].faults.phaseLatch = true; },
+      start: (B) => {
+        B.sim.at(at(B, '14:05'), () => { B.lv.faults.mainsFail = true; });
+        B.sim.at(at(B, '14:17'), () => { B.lv.faults.mainsFail = false; });
+      },
+      goals: [
+        { text: 'Ride out the power cut', check: (B, st) => st.sawCut && B.lv.mains },
+        { text: 'Get the chillers running again', check: (B, st) => st.sawCut && (B.chw.c1.run || B.chw.c2.run) },
+        { text: 'Building comfortable again', check: (B, st) => st.sawCut && B.lv.mains && comfy(B, 85) && B.sim.t > st.cutEnd + 1800 },
+      ],
+      hints: [
+        'During the cut, look at the LV switchroom to see what the generator is carrying.',
+        'After the mains returns, plant restarts in stages. Wait a few minutes, then check what did not come back.',
+        'A chiller that latched out when it lost power needs a reset.',
+      ],
+    },
+    {
+      id: 'sump', blurb: '01:30, pouring with rain, and the sump high level alarm is on.', title: 'Rising water', kicker: 'Drainage', level: 2,
+      season: 'spring', day: 5, hour: 1.5, pre: 3 * H,
+      brief: '01:30 on a Saturday and it is pouring with rain. The sump high level alarm has gone off in basement 3. Nobody is in the building. If the pit overflows, it floods the plant room.',
+      setup: (B) => { B.eq['LS-01'].faults.stuckLow = true; B.sump.level = 72; },
+      start: (B) => { B.eq['SP-1'].faults.seized = true; B.sump.storm = 1.4; },
+      goals: [
+        { text: 'Get water pumping out of the pit', check: (B) => B.sump.pa.run || B.sump.pb.run },
+        { text: 'Fix the level sensor', check: (B) => !B.eq['LS-01'].faults.stuckLow },
+        { text: 'Fix SP-1', check: (B) => !B.eq['SP-1'].faults.seized },
+        { text: 'Pit back below 40 %', check: (B) => B.sump.level < 40 },
+      ],
+      hints: [
+        'The independent high level float alarmed, so the pit really is high. What does the level sensor say?',
+        'If the sensor reads low, the pumps never get called. You can run a pump in HAND while you sort it out.',
+        'Don’t forget to put the switches back to AUTO.',
+      ],
+    },
+    {
+      id: 'slowleak', blurb: 'Nothing is broken yet, but something in the energy centre is not right.', title: 'The slow leak', kicker: 'Heating', level: 3,
+      season: 'winter', day: 2, hour: 9.0, pre: 8 * H,
+      brief: 'Nothing is broken… yet. But something is not right in the energy centre. The night shift said they heard a pump clicking on and off. Find the problem before it becomes a breakdown.',
+      setup: (B) => { B.eq['PU-01'].faults.leakSmall = true; },
+      goals: [
+        { text: 'Find what is wrong', check: (B, st) => st['insp:PU-01'] },
+        { text: 'Get it repaired', check: (B) => !B.eq['PU-01'].faults.leakSmall },
+        { text: 'System pressure back between 1.3 and 2.5 bar', check: (B) => B.lthw.pu.P > 1.3 && B.lthw.pu.P < 2.5 && !B.eq['PU-01'].faults.leakSmall },
+      ],
+      hints: [
+        'Watch the pressurisation unit and its starts in the last hour.',
+        'The trend of system pressure tells a story. Open it.',
+        'A pressurisation unit that cycles is replacing water that is escaping. Inspect it.',
+      ],
+    },
+    {
+      id: 'sandbox', blurb: 'The whole building, no script. Break anything you like.', title: 'Free play', kicker: 'Sandbox', level: 0, sandbox: true,
+      season: 'winter', day: 0, hour: 8.0, pre: 10 * H,
+      brief: 'The whole building, no script. Break anything you like from the Break it menu, change the season, set the clock running and see what happens.',
+      goals: [],
+      hints: ['Use Break it to add faults — then try to find them as if you did not know.'],
+    },
+  ];
+
+  // Per-scenario progress flags the goals can use.
+  OS.scenarioTick = (B, sc, st) => {
+    if (B.fire.active) st.sawFire = true;
+    if (!B.lv.mains) { st.sawCut = true; st.cutEnd = B.sim.t; }
+  };
+
+  OS.newScenario = (sc, opts = {}) => {
+    const season = opts.season || sc.season;
+    const B = new OS.Building({ season, day: sc.day, hour: opts.hour != null ? opts.hour : sc.hour, seed: opts.seed || 11, oatOffset: sc.oatOffset || 0 });
+    B.visited = new Set();
+    if (sc.setup) sc.setup(B);
+    B.prewarm(sc.pre || 6 * H);
+    if (sc.start) sc.start(B);
+    B.scenario = sc;
+    B.st = { done: false, goals: sc.goals.map(() => false), t0: B.sim.t, hintsShown: 0, cutEnd: 0 };
+    B.deadline = sc.deadline ? at(B, sc.deadline) : null;
+    return B;
+  };
+
+  // Returns true when the scenario has just been completed.
+  OS.checkGoals = (B) => {
+    const sc = B.scenario, st = B.st;
+    if (!sc || st.done) return false;
+    OS.scenarioTick(B, sc, st);
+    sc.goals.forEach((g, i) => {
+      if (g.final) return;
+      if (!st.goals[i]) {
+        let ok = false;
+        try { ok = !!g.check(B, st); } catch (e) { ok = false; }
+        if (ok) { st.goals[i] = true; B.sim.emit('goal', { i, text: g.text }); }
+      }
+    });
+    const main = sc.goals.filter((g) => !g.final);
+    if (main.length && main.every((g) => st.goals[sc.goals.indexOf(g)])) {
+      st.done = true;
+      st.tDone = B.sim.t;
+      sc.goals.forEach((g, i) => { if (g.final) st.goals[i] = !!g.check(B, st); });
+      return true;
+    }
+    return false;
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
