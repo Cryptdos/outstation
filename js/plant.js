@@ -1420,14 +1420,29 @@
         ],
       });
       this.fd.hands = { pos: { kind: 'pos', label: 'Supply damper actuator' } };
+      // The floor controller polls its meter over Modbus RTU (RS-485, 9600 baud, 8N1), slave address 10 + floor.
+      // Power is a 32-bit float in two input registers (function 04, register 30053).
+      const fmtV = (v) => (Math.abs(v) > 1e6 || (v !== 0 && Math.abs(v) < 0.001) ? v.toExponential(2) : OS.f1(v));
       this.em = new Part(B, 'EM-' + n, `Level ${n} electricity sub-meter`, 'elecmeter', L, N, {
         points: () => [
-          P('KW', 'Power', 'AI', () => f.emSeen.kw, 'kW', () => (f.em.hand.net ? 'no Modbus reply' : OS.wire.modbus())),
-          P('KWH', 'Energy', 'AI', () => f.emSeen.kwh, 'kWh', () => (f.em.hand.net ? 'no Modbus reply' : OS.wire.modbus())),
+          P('KW', 'Power', 'AI', () => f.emSeen.kw, 'kW', () => (f.emReplies ? OS.wire.modbus() : 'no Modbus reply')),
+          P('KWH', 'Energy', 'AI', () => f.emSeen.kwh, 'kWh', () => (f.emReplies ? OS.wire.modbus() : 'no Modbus reply')),
         ],
-        status: () => [['Meter display', OS.f1(f.kw) + ' kW'], ['BMS reading', OS.f1(f.emSeen.kw) + ' kW' + (f.em.hand.net ? ' (frozen)' : '')], ['Today', OS.f0(f.today) + ' kWh']],
+        status: () => {
+          const w = OS.f32words(f.kw), sw = f.emSwapped;
+          return [
+            ['Meter display', OS.f1(f.kw) + ' kW'],
+            ['BMS reading', fmtV(f.emSeen.kw) + ' kW' + (f.emReplies ? '' : ' (frozen)')],
+            ['Modbus request', `slave ${10 + n}, function 04 read input registers, 30053, 2 registers, CRC`],
+            ['Modbus reply', !f.em.hand.net && !f.em.faults.mbAddr && !f.em.faults.mbParity ? `${OS.hex4(w[0])} ${OS.hex4(w[1])} → read ${sw ? 'CDAB (words swapped)' : 'ABCD'} = ${fmtV(sw ? OS.f32swap(f.kw) : f.kw)} kW` : f.em.hand.net ? 'none: cable unplugged' : f.em.faults.mbParity ? 'none: the meter drops every frame (parity error)' : `none: nothing answers at address ${10 + n}`],
+            ['Today', OS.f0(f.today) + ' kWh'],
+          ];
+        },
       });
-      this.em.hands = { net: { kind: 'opt', label: 'Modbus cable to the meter', opts: [[null, 'Connected'], ['unplug', 'Unplugged']] } };
+      this.em.hands = {
+        net: { kind: 'opt', label: 'Modbus cable to the meter', opts: [[null, 'Connected'], ['unplug', 'Unplugged']] },
+        order: { kind: 'opt', label: 'Float word order at the controller', opts: [[null, 'ABCD (as set up)'], ['flip', 'Flipped']] },
+      };
       this.hmf = new Part(B, 'HMF-' + n, `Level ${n} tenant heat meter`, 'heatmeter', L, N, {
         points: () => [
           P('HKWH', 'Heating energy', 'AI', () => f.hmSeen.h, 'kWh', () => (f.hmf.hand.net ? 'no M-Bus reply' : OS.wire.mbus())),
@@ -1557,7 +1572,13 @@
       this.heatKwh += (qh * dt) / 3600;
       this.coolKwh += (qc * dt) / 3600;
       // What the floor controller reads from its meters. With a bus cable off, it holds the last reading.
-      if (!this.em.hand.net || !this.emSeen) this.emSeen = { kw: this.kw, kwh: this.kwh, today: this.today };
+      // What the floor controller reads from its meter: nothing at all if the cable is off or the meter's address
+      // or parity is wrong (it holds the last reading), nonsense if the float's two words are read the wrong way round.
+      const emF = this.em.faults;
+      this.emReplies = !this.em.hand.net && !emF.mbAddr && !emF.mbParity;
+      this.emSwapped = !!emF.mbSwap !== (this.em.hand.order === 'flip');
+      const rd = (v) => (this.emSwapped ? OS.f32swap(v) : v);
+      if (this.emReplies || !this.emSeen) this.emSeen = { kw: rd(this.kw), kwh: rd(this.kwh), today: this.today };
       if (!this.hmf.hand.net || !this.hmSeen) this.hmSeen = { h: this.heatKwh, c: this.coolKwh };
       // Neighbours fighting: one heating while the zone next to it cools.
       const fights = [];
@@ -1578,7 +1599,7 @@
       A.set('fd:' + this.n, !this.fireDamper && !this.B.fire.active, { text: `Level ${this.n} fire damper closed`, pri: 2, loc: L });
       A.set('wv:' + this.n, this.valveCmdClosed && this.valveOpen > 0.5 && this.wvT > 40, { text: `Level ${this.n} water valve failed to close`, pri: 1, loc: L });
       A.set('leakc:' + this.n, !!this.leak.hand.net, { text: `Level ${this.n} leak detection cable fault`, pri: 2, loc: L });
-      A.set('em:' + this.n, !!this.em.hand.net, { text: `Level ${this.n} electricity meter not replying (Modbus)`, pri: 3, loc: L });
+      A.set('em:' + this.n, !this.emReplies, { text: `Level ${this.n} electricity meter not replying (Modbus)`, pri: 3, loc: L });
       A.set('hmf:' + this.n, !!this.hmf.hand.net, { text: `Level ${this.n} heat meter not replying (M-Bus)`, pri: 3, loc: L });
       for (const z of this.zones) {
         A.set(z.id + ':rt', z.Tmeas < -30 || z.Tmeas > 60, { text: `${z.id} room sensor out of range`, pri: 2, loc: z.loc, node: z.id });

@@ -186,6 +186,7 @@
       }
       if (this.shed.stage) add(`Demand limiting is shedding load (stage ${this.shed.stage}): ${this.shed.stage >= 2 ? 'the lag chiller is held off and the FCUs cool 1 K later' : 'the lag chiller is held off'}.`, 'g-head', 3);
       if (this.peak.redKw > this.eff.kwLimit) add(`Demand reached ${OS.f0(this.peak.redKw)} kW in the red band today, over the ${OS.f0(this.eff.kwLimit)} kW limit.`, 'g-head');
+      for (const f of this.floors) if (f.emReplies && Math.abs(f.emSeen.kw - f.kw) > 2) add(`The Level ${f.n} sub-meter reads ${Math.abs(f.emSeen.kw) > 1e5 || Math.abs(f.emSeen.kw) < 0.01 ? f.emSeen.kw.toExponential(1) : OS.f1(f.emSeen.kw)} kW at the BMS, but its display shows ${OS.f1(f.kw)} kW. Look at its Modbus set-up.`, `L${f.n}-c`, 2);
       if (this.dry.kw > 0 && !this.dry.inHours) add('The drying room heaters are on outside their schedule: 6 kW for nobody.', 'b1-cycle');
       if (this.bins.doorEq.hand.wedge) add('The bin store door is wedged open: the extract fan runs all day.', 'b2-bins', 3);
       const Cm = this.comms;

@@ -238,6 +238,20 @@ const cOk = cold(), cBad = cold((C) => { C.eq['TH-1'].hand.iso = true; C.eq['TH-
 check('trace heating healthy in a cold snap: pipes stay above freezing', cOk.chg.Tp > 1 && !cOk.chg.frozen, OS.f1(cOk.chg.Tp) + ' °C');
 check('two trace heating circuits off in a cold snap: the pipe freezes', cBad.chg.frozen && alarm(cBad, 'pipe frozen'), OS.f1(cBad.chg.Tp) + ' °C');
 
+// Modbus: a swapped float word order gives nonsense; flipping the word order at the controller fixes it.
+B = fresh();
+B.eq['EM-3'].faults.mbSwap = true;
+run(B, 30);
+const kwReal = B.floor(3).kw, kwSeen = B.floor(3).emSeen.kw;
+check('meter float word order swapped: the BMS reads nonsense', Math.abs(kwSeen - kwReal) > 5 || Math.abs(kwSeen) < 0.01, kwSeen.toExponential(2) + ' kW vs ' + OS.f1(kwReal));
+B.eq['EM-3'].hand.order = 'flip';
+run(B, 30);
+check('word order flipped at the controller: the reading matches the meter', Math.abs(B.floor(3).emSeen.kw - B.floor(3).kw) < 0.01, OS.f1(B.floor(3).emSeen.kw) + ' kW');
+B = fresh();
+B.eq['EM-6'].faults.mbAddr = true;
+run(B, 30);
+check('meter on the wrong Modbus address: not replying alarm', alarm(B, 'Level 6 electricity meter not replying'));
+
 // Hot water: switch off both secondary pumps and the loop goes cold.
 B = fresh();
 B.eq.P5A.hand.iso = true; B.eq.P5B.hand.iso = true;

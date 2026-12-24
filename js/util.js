@@ -5,6 +5,10 @@
   // Condensing boiler efficiency (net) from the return water temperature: the flue gas only
   // condenses, giving up its latent heat, when the return is below about 55 °C.
   OS.condEff = (tr) => Math.min(0.97, Math.max(0.86, 0.97 - 0.004 * Math.max(0, tr - 30)));
+  // Modbus floats come as two 16-bit registers. Read them in the wrong order and you get nonsense.
+  OS.f32words = (x) => { const d = new DataView(new ArrayBuffer(4)); d.setFloat32(0, x); return [d.getUint16(0), d.getUint16(2)]; };
+  OS.f32swap = (x) => { const d = new DataView(new ArrayBuffer(4)); d.setFloat32(0, x); const a = d.getUint16(0); d.setUint16(0, d.getUint16(2)); d.setUint16(2, a); return d.getFloat32(0); };
+  OS.hex4 = (w) => w.toString(16).toUpperCase().padStart(4, '0');
   OS.clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
   OS.lerp = (a, b, t) => a + (b - a) * t;
   // Map x from [x0,x1] to [y0,y1], clamped by default.
