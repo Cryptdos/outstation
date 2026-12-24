@@ -985,7 +985,7 @@
     try { done = JSON.parse(localStorage.getItem('outstation.done') || '[]'); } catch (e) { done = []; }
     const cards = OS.SCENARIOS.map((sc) => `<button class="sccard ${done.includes(sc.id) ? 'done' : ''}" data-m="sc:${sc.id}"><small>${esc(sc.kicker)}</small><b>${esc(sc.title)}</b><span>${esc(sc.blurb || sc.brief)}</span><span class="lvlpips">${[1, 2, 3].map((i) => `<i class="${sc.level >= i ? 'on' : ''}"></i>`).join('')}</span></button>`).join('');
     UI.modal(`${welcome ? `<div class="kick">Welcome to Outstation</div><h2>Halcyon House needs you</h2><p>This is a working office building in a side-on cutaway. Every room is live: boilers, pumps, an AHU, fan coils, metering, leak detection, fire alarm hooks and the BMS network all run on a real control strategy.</p><p>Tap a room to fly in. Tap any piece of kit to see what it is, its BMS points and what you would measure on its terminals. Then fix whatever breaks.</p>` : '<div class="kick">Scenarios</div><h2>Pick a job</h2>'}
-      <div class="sclist"><button class="sccard bench" data-m="bench"><small>New to controls? Start here</small><b>Training room</b><span>One outstation wired to a valve, a sensor, a pressure transmitter and a fan. Move the signals, read them with a meter, tune a PID loop, find a hidden fault.</span></button>${cards}</div>`);
+      <div class="sclist"><button class="sccard train" data-m="bench"><small>New to controls? Start here</small><b>Training room</b><span>One outstation wired to a valve, a sensor, a pressure transmitter and a fan. Move the signals, read them with a meter, tune a PID loop, find a hidden fault.</span></button>${cards}</div>`);
     UI.modalHandler = (m) => {
       if (m === 'bench') {
         UI.closeModal();
