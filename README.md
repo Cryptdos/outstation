@@ -11,6 +11,7 @@ It's made for people who install, commission or look after building controls and
 | Roof | AHU-01 with a full start sequence, frost protection, filter DPSs, a thermal wheel, a sequenced PI loop (cool → deadband → heat recovery → heat), duct static pressure reset and supply air reset · two chillers with lead/lag and duty/standby pumps · lift monitoring |
 | Levels 1–8 | Each floor is three rooms: a north wing, a core and a south wing · ten FCUs per floor, each with its own controller and room sensor, daisy-chained on a BACnet MS/TP trunk per wing · a floor panel in the core with the floor controller, leak detection, the water valve, the supply damper, meters and lighting · optimum start, standby, setback and night cooling on every floor |
 | Ground | Fire alarm panel with live cause and effect · the BMS head end (alarms, network, energy, schedules, overrides) · the training room's signal bench |
+| Basement 1 | Comms room: duty/standby close-control cooling units on the essential supply, with fail-over, a high temperature thermostat, compressor restart timers, a safe default on sensor failure, and servers on the UPS |
 | Basement 2 | LV switchboard with a standby generator, essential and non-essential boards, and a staggered restart · cold water tanks, booster set and a pulse water meter with out-of-hours leak checking |
 | Basement 3 | Energy centre: two condensing boilers with lead/lag, primary and VSD secondary pumps on duty/standby, index DP control, weather compensation, a pressurisation unit and a heat meter · hot water plant: a 1500 L calorifier heated from the boilers, a secondary loop on duty/standby pumps, and weekly pasteurisation with a destratification pump · sump pit with level control and hysteresis |
 
@@ -54,7 +55,7 @@ New to controls? Start in the training room on the ground floor. It's one outsta
 
 ## Scenarios
 
-Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Heatwave · Out of hours · Fighting FCUs · Free play.
+Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Hot comms room · Heatwave · Out of hours · Fighting FCUs · Free play.
 
 Free play has a **Break it** menu with about 65 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, swapped trunk polarity, a water valve left in manual, a generator with flat batteries, a slipping heat wheel belt, schedules left on 24/7, and plenty more.
 

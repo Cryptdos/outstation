@@ -708,6 +708,54 @@
     };
   }
 
+  /* ---------- Comms room: duty/standby close-control cooling ---------- */
+  function comms(B) {
+    const C = B.comms, Lv = B.lv;
+    const unitT = (u, i) => (u.iso ? 'ISOLATED' : u.trip ? 'TRIPPED' : u.run ? `COOLING ${f0(u.Q)} kW` : u.cmd ? (u.asc > 0 ? `RESTART IN ${f0(180 - u.asc)} s` : 'CALLED') : C.duty === i ? 'DUTY' : 'STANDBY');
+    const Gt = {
+      t: () => f1(C.T) + ' °C', tcls: () => (C.T > 27 ? 'bad' : C.T < 15 ? '' : 'ok'),
+      sp: () => 'setpoint ' + f1(C.o('SP', C.sp)) + ' °C', meas: () => 'sensor reads ' + f1(C.Tmeas) + ' °C',
+      it: () => f0(C.it) + ' kW of servers', ups: () => (Lv.mains ? 'mains' : Lv.gen === 'RUNNING' ? 'on the generator' : 'on the UPS battery'),
+      pw: () => (Lv.ok('ess') ? (Lv.mains ? 'on' : 'amber') : 'red'), pwT: () => (Lv.mains ? 'Essential board: mains' : Lv.gen === 'RUNNING' ? 'Essential board: generator' : 'Essential board: NO POWER'),
+      fa: () => (C.a.run ? 'run' : C.a.trip ? 'fault' : ''), fb: () => (C.b.run ? 'run' : C.b.trip ? 'fault' : ''),
+      ua: () => unitT(C.a, 0), ub: () => unitT(C.b, 1),
+      la: () => (C.a.run ? 'on' : C.a.trip || C.fail[0] ? 'red' : C.a.cmd ? 'amber' : ''), lb: () => (C.b.run ? 'on' : C.b.trip || C.fail[1] ? 'red' : C.b.cmd ? 'amber' : ''),
+      hts: () => (C.assist ? 'red' : ''), htsT: () => (C.assist ? 'High temp stat MADE: both units on' : 'High temp stat (27 °C) normal'),
+      airA: () => (C.a.run ? 'on' : ''), airB: () => (C.b.run ? 'on' : ''), hot: () => 'on',
+    };
+    let s = `<rect x="40" y="110" width="920" height="400" rx="8" fill="#0a1316" stroke="#22363c"/>`;
+    // Racks with blinking lights; cold air in at the front, hot air out of the back.
+    for (let k = 0; k < 4; k++) {
+      const x = 330 + k * 90;
+      s += `<rect x="${x}" y="170" width="70" height="280" rx="4" fill="#10191c" stroke="#3a5258" stroke-width="2"/>`;
+      for (let r = 0; r < 9; r++) s += `<rect x="${x + 8}" y="${182 + r * 30}" width="54" height="20" rx="2" fill="#16252a"/><circle class="rackled" cx="${x + 54}" cy="${192 + r * 30}" r="2.5" style="animation-delay:${((k * 9 + r) * 0.37) % 2}s"/>`;
+    }
+    s += T(500, 476, 'Comms racks · servers run on the UPS, so their heat never stops', 'small', 'middle');
+    s += pipe('M220 300H320', 'cf', 'airA') + pipe('M780 300H680', 'cf', 'airB') + pipe('M500 160V128', 'dr', 'hot');
+    const unit = (x, id, i, fk, lk, uk) => `<g data-eq="${id}"><rect class="hit" x="${x - 4}" y="146" width="168" height="308"/><rect class="box" x="${x}" y="150" width="160" height="300" rx="6"/>${T(x + 12, 174, id, 'ttl')}${led(x + 140, 168, lk)}
+      ${T(x + 12, 196, 'Close-control unit', 'small')}${V(x + 12, 432, uk, 'small')}</g>${fan(x + 80, 300, 44, id, fk, i ? 'evaporator fan' : 'evaporator fan')}`;
+    s += unit(60, 'AC-1', 0, 'fa', 'la', 'ua') + unit(780, 'AC-2', 1, 'fb', 'lb', 'ub');
+    s += `<g data-eq="COMMS"><rect class="hit" x="396" y="16" width="208" height="92"/><text class="val big" x="500" y="58" text-anchor="middle" data-t="t" data-c="tcls">--</text>${V(500, 80, 'sp', 'small', 'middle')}${V(500, 98, 'meas', 'small', 'middle')}</g>`;
+    s += sensor(280, 140, 'TT-COMMS', 'tm', 'sensor', false);
+    Gt.tm = () => f1(C.Tmeas) + ' °C';
+    s += `<g data-eq="COMMS">${led(60, 540, 'hts')}${V(76, 545, 'htsT', 'small')}</g>`;
+    s += `<g data-eq="LV">${led(60, 570, 'pw')}${V(76, 575, 'pwT', 'small')}</g>`;
+    s += `<g transform="translate(600 528)">${T(0, 16, 'UPS', 'lbl w')}${V(44, 16, 'it', 'small')}${T(0, 36, 'Supply now:', 'small')}${V(80, 36, 'ups', 'small')}</g>`;
+    return {
+      key: 'comms', title: 'Comms room', level: 'Basement 1 · critical cooling', w: 1000, h: 600, svg: svgWrap(1000, 600, s), G: Gt,
+      equips: () => ['COMMS', 'AC-1', 'AC-2', 'TT-COMMS'],
+      trends: [[{ key: 'comms.t' }], [{ key: 'comms.q' }]],
+      side: () => kv([
+        ['Room', f1(C.T) + ' °C', C.T > 27 ? 'bad' : ''],
+        ['Setpoint', `<span class="stepper sm"><button data-act="crsp:-0.5" aria-label="Lower setpoint">−</button><b>${f1(C.o('SP', C.sp))} °C</b><button data-act="crsp:0.5" aria-label="Raise setpoint">+</button></span>`],
+        ['Duty unit', C.duty ? 'AC-2' : 'AC-1'],
+        ['AC-1', unitT(C.a, 0), C.fail[0] ? 'bad' : ''],
+        ['AC-2', unitT(C.b, 1), C.fail[1] ? 'bad' : ''],
+        ['Cooling power', f1(C.a.kwe + C.b.kwe) + ' kW electrical'],
+      ]) + `<div class="acts">${act('eq:COMMS', 'Cooling control')}</div><p class="note">Duty/standby: if the duty unit fails, the standby takes over after 5 minutes. Compressors wait 3 minutes between starts, so a power cut means a few warm minutes. At 27 °C a separate thermostat runs both. Servers are happy up to about 27 °C at their inlets: every degree warmer you run the room saves about 3 % of the cooling power.</p>`,
+    };
+  }
+
   /* ---------- Lifts ---------- */
   function lifts(B) {
     const Lf = B.lifts;
@@ -1127,5 +1175,5 @@
     x.setLineDash([]);
   }
 
-  OS.VIEWS = { energy, ahu, wing: wingView, core: coreView, chw, lv, water, sump, dhw, lifts, fire, head, bench: benchView };
+  OS.VIEWS = { energy, ahu, wing: wingView, core: coreView, chw, lv, water, sump, dhw, comms, lifts, fire, head, bench: benchView };
 })(typeof window !== 'undefined' ? window : globalThis);

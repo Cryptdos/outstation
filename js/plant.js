@@ -1970,6 +1970,139 @@
   }
   OS.DHW = DHW;
 
+  /* ---------- Comms room: duty/standby close-control cooling on the essential supply ---------- */
+  class CracUnit extends Equip {
+    constructor(B, id, name, loc, node) {
+      super(B, id, name, 'crac', loc, node);
+      Object.assign(this, { cmd: false, run: false, Q: 0, kwe: 0, trip: false, reason: '', asc: 0, load: 0, hoa: 'AUTO' });
+      this.hands = { iso: { kind: 'iso', label: 'Unit isolator' } };
+    }
+    // Compressor protection: at least 3 minutes between starts, and a high-pressure trip if the condenser fan has failed.
+    update(dt, power, want, demand, Troom) {
+      const ok = power && !this.iso;
+      if (!ok) { this.run = false; this.asc = 0; }
+      const call = this.hoa === 'HAND' || (this.hoa === 'AUTO' && want);
+      if (call && ok && !this.trip) {
+        if (!this.run) { this.asc += dt; if (this.asc >= 180) this.run = true; }
+      } else if (!call || this.trip) { if (this.run) this.asc = 0; this.run = false; }
+      if (this.run && this.faults.condFan && this.load > 30) { this.trip = true; this.reason = 'High pressure trip'; this.run = false; this.asc = 0; }
+      const cap = 25 * (this.faults.gasLeak ? 0.3 : 1) * (this.faults.filter ? 0.6 : 1);
+      this.load = this.run ? ramp(this.load, this.hoa === 'HAND' ? 100 : demand, dt * 4) : 0;
+      // A DX coil can't cool the air much below 10 °C: its output falls away as the room gets cold.
+      this.Q = (this.load / 100) * cap * clamp((Troom - 8) / 10, 0, 1);
+      // Efficiency improves as the room runs warmer: about 3 % per degree.
+      const cop = clamp(3 + 0.09 * (Troom - 21), 2.2, 4);
+      this.kwe = this.run ? 0.9 + this.Q / cop : (ok ? 0.05 : 0);
+    }
+    reset() { if (!this.trip) return 'Nothing to reset.'; this.trip = false; this.reason = ''; return this.faults.condFan ? 'Reset. If the condenser fan is still dead it will trip again under load.' : 'High pressure trip reset.'; }
+    points() {
+      return [
+        P('EN', 'Enable', 'DO', () => this.cmd, '', () => OS.wire.relay(this.cmd)),
+        P('RUN', 'Compressor running', 'DI', () => this.run, '', () => OS.wire.contact(this.run)),
+        P('ALM', 'Common alarm', 'DI', () => this.trip, '', () => OS.wire.contact(this.trip)),
+      ];
+    }
+    status() {
+      return [
+        ['Panel switch', this.hoa],
+        ['State', this.iso ? 'Isolated' : this.trip ? 'TRIPPED — ' + this.reason : this.run ? 'Cooling' : this.cmd ? (this.asc > 0 ? `Waiting — restart timer ${OS.f0(180 - this.asc)} s` : 'Called') : 'Standby'],
+        ['Cooling', OS.f1(this.Q) + ' kW of ' + OS.f0(25 * (this.faults.gasLeak ? 0.3 : 1) * (this.faults.filter ? 0.6 : 1))],
+        ['Electrical', OS.f1(this.kwe) + ' kW'],
+      ];
+    }
+    actions() { return this.trip ? [{ label: 'Reset high pressure trip', fn: () => this.reset() }] : []; }
+    findings() { const f = []; if (this.hoa !== 'AUTO') f.push(`The unit switch is in ${this.hoa}.`); if (this.trip) f.push('Alarm lamp lit: ' + this.reason + '.'); return f; }
+  }
+  OS.CracUnit = CracUnit;
+
+  class Comms extends Equip {
+    constructor(B) {
+      const L = 'b1-comms', N = 'OS-02';
+      super(B, 'COMMS', 'Comms room cooling control', 'comms', L, N);
+      Object.assign(this, { T: 23, sp: 24, it: 18, duty: 0, assist: false, failT: [0, 0], fail: [false, false], lastSwapDay: -1, pi: new OS.PI(14, 240, 0, 100, true), demand: 0, hiT: 0 });
+      this.a = new CracUnit(B, 'AC-1', 'Close-control unit AC-1', L, N);
+      this.b = new CracUnit(B, 'AC-2', 'Close-control unit AC-2', L, N);
+      const c = this;
+      this.sensor = new Part(B, 'TT-COMMS', 'Comms room sensor', 'sensor', L, N, {
+        points: () => [P('T', 'Comms room temperature', 'AI', () => c.Tmeas, '°C', () => OS.wire.ntc(c.Tmeas))],
+        status: () => [['Reads', OS.f1(c.Tmeas) + ' °C'], ['Actual', OS.f1(c.T) + ' °C']],
+      });
+      this.sensor.hands = { sens: { kind: 'sens', label: 'Sensor wires' } };
+    }
+    get Tmeas() { const h = this.sensor.hand.sens; return h === 'open' ? -40 : h === 'short' ? 150 : this.T; }
+    get sensorBad() { const t = this.Tmeas; return t < 0 || t > 60; }
+    control(dt) {
+      const B = this.B, s = this.sim, pw = B.lv.ok('ess');
+      const units = [this.a, this.b];
+      // Weekly duty changeover, Tuesday 10:00, so both units share the hours.
+      // The old duty unit keeps running for 5 minutes, until the new one is past its restart timer.
+      if (s.day === 1 && s.hour >= 10 && s.hour < 10.1 && this.lastSwapDay !== B.today && !this.fail[0] && !this.fail[1]) { this.lastSwapDay = B.today; this.duty = 1 - this.duty; this.overlap = 300; }
+      this.overlap = Math.max(0, (this.overlap || 0) - dt);
+      // A unit that is called but not cooling for 5 minutes (after its restart timer) is failed: the standby takes over.
+      for (let i = 0; i < 2; i++) {
+        const u = units[i];
+        this.failT[i] = u.cmd && pw && !u.run && (u.trip || u.iso || u.asc === 0 || u.asc >= 180) ? this.failT[i] + dt : 0;
+        if (u.trip || this.failT[i] > 300) this.fail[i] = true;
+        if (u.run) { this.fail[i] = false; this.failT[i] = 0; }
+      }
+      // High temperature: an independent thermostat brings both units on at 27 °C until 25 °C.
+      if (this.T > 27) this.assist = true;
+      if (this.T < 25) this.assist = false;
+      // If the room sensor fails, cool flat out rather than trust it: the safe default.
+      const sp = this.o('SP', this.sp);
+      this.demand = this.sensorBad ? 100 : this.pi.update(sp, this.Tmeas, dt);
+      let d = this.duty;
+      if (this.fail[d]) d = 1 - d;
+      for (let i = 0; i < 2; i++) {
+        const u = units[i];
+        u.cmd = i === d || this.overlap > 0 || this.assist || this.sensorBad || this.fail[1 - i];
+        if (this.fail[0] && this.fail[1]) u.cmd = true;
+        u.update(dt, pw, u.cmd, this.assist || this.sensorBad ? 100 : this.demand, this.T);
+      }
+    }
+    thermal(dt) {
+      // The servers run on the UPS, so their heat never stops. The room has little mass: it warms in minutes.
+      const Q = this.a.Q + this.b.Q;
+      const gain = this.it + 0.15 * (this.B.oat - this.T) + 0.1 * (21 - this.T);
+      this.T += ((gain - Q) * dt) / 1500;
+      this.hiT = this.T > 27 ? this.hiT + dt : 0;
+    }
+    alarms() {
+      const A = this.sim.alarms, L = this.loc;
+      A.set('comms:hi', this.T > 27, { text: 'Comms room high temperature', pri: 2, loc: L });
+      A.set('comms:crit', this.T > 32, { text: 'Comms room CRITICAL temperature — servers at risk', pri: 1, loc: L });
+      A.set('comms:both', this.fail[0] && this.fail[1], { text: 'Comms room: both cooling units failed', pri: 1, loc: L });
+      A.set('comms:sens', this.sensorBad, { text: 'Comms room sensor fault — units running flat out', pri: 2, loc: L });
+      A.set('comms:lo', this.T < 15, { text: 'Comms room low temperature — condensation risk', pri: 3, loc: L });
+      for (const [i, u] of [this.a, this.b].entries()) A.set(u.id + ':fail', this.fail[i], { text: `${u.id} failed — ${u.trip ? u.reason.toLowerCase() : u.iso ? 'no power at the unit' : 'not cooling'}`, pri: 2, loc: L });
+    }
+    points() {
+      return [
+        P('T', 'Comms room temperature', 'AI', () => this.Tmeas, '°C', () => OS.wire.ntc(this.Tmeas)),
+        P('SP', 'Setpoint', 'AV', () => this.o('SP', this.sp), '°C', OS.wire.soft, { ovr: 'num', min: 18, max: 27 }),
+        P('HTS', 'High temperature stat (27 °C)', 'DI', () => this.assist, '', () => OS.wire.contact(!this.assist) + ' (opens hot)'),
+        P('IT', 'IT load (from the UPS)', 'AI', () => this.it, 'kW', OS.wire.modbus),
+        P('DUTY', 'Duty unit', 'MV', () => (this.duty ? 'AC-2' : 'AC-1'), '', OS.wire.soft),
+      ];
+    }
+    status() {
+      return [
+        ['Room', OS.f1(this.T) + ' °C (setpoint ' + OS.f1(this.o('SP', this.sp)) + ')'],
+        ['IT load', OS.f0(this.it) + ' kW, on the UPS'],
+        ['Duty unit', this.duty ? 'AC-2' : 'AC-1'],
+        ['High temperature stat', this.assist ? 'MADE — both units on' : 'Normal'],
+        ['Fail latches', (this.fail[0] ? 'AC-1 ' : '') + (this.fail[1] ? 'AC-2' : '') || 'None'],
+      ];
+    }
+    actions() {
+      return [
+        { label: 'Swap duty unit', fn: () => { this.duty = 1 - this.duty; this.overlap = 300; return 'Duty unit is now ' + (this.duty ? 'AC-2' : 'AC-1') + '. Both run for 5 minutes while it changes over.'; } },
+        { label: 'Reset unit fails', fn: () => { this.fail = [false, false]; this.failT = [0, 0]; return 'Fail latches reset at the BMS.'; }, show: this.fail[0] || this.fail[1] },
+      ];
+    }
+  }
+  OS.Comms = Comms;
+
   /* ---------- Fire alarm interface ---------- */
   class Fire extends Equip {
     constructor(B) {

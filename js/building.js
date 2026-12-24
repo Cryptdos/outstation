@@ -37,7 +37,7 @@
       lv: 'B1', name: 'Basement 1', below: true, cells: [
         { id: 'b1-cycle', title: 'Cycle store', sub: 'Lockers · drying room', locked: true, icon: 'cycle' },
         { id: 'b1-change', title: 'Changing rooms', sub: 'AHU · trace heating', locked: true, icon: 'shower' },
-        { id: 'b1-comms', title: 'Comms room', sub: 'Critical cooling', locked: true, icon: 'rack' },
+        { id: 'b1-comms', title: 'Comms room', sub: 'Critical cooling', view: 'comms', icon: 'rack' },
       ],
     },
     {
@@ -96,6 +96,7 @@
       this.ahu = new OS.AHU(this);
       this.sump = new OS.Sump(this);
       this.dhw = new OS.DHW(this);
+      this.comms = new OS.Comms(this);
       this.lifts = new OS.Lifts(this);
       this.bench = OS.Bench ? new OS.Bench() : null;
       this.zones = [];
@@ -182,6 +183,9 @@
       }
       if (this.shed.stage) add(`Demand limiting is shedding load (stage ${this.shed.stage}): ${this.shed.stage >= 2 ? 'the lag chiller is held off and the FCUs cool 1 K later' : 'the lag chiller is held off'}.`, 'g-head', 3);
       if (this.peak.redKw > this.eff.kwLimit) add(`Demand reached ${OS.f0(this.peak.redKw)} kW in the red band today, over the ${OS.f0(this.eff.kwLimit)} kW limit.`, 'g-head');
+      const Cm = this.comms;
+      if (Cm.o('SP', Cm.sp) < 22) add(`The comms room is held at ${OS.f1(Cm.o('SP', Cm.sp))} °C. Servers are fine at 24–27 °C, and every degree cooler costs about 3 % more cooling power.`, 'b1-comms', 3);
+      if (Cm.a.run && Cm.b.run && !Cm.assist && !Cm.sensorBad && !(Cm.overlap > 0)) add('Both comms room cooling units are running. Is the duty unit short of capacity?', 'b1-comms', 3);
       if (C.enable && oat < this.eff.chLockT) add(`The chillers are running with ${OS.f1(oat)} °C outside. Fresh air could do this cooling for free.`, 'rf-chw', 3);
       const open = this.zones.filter((z) => z.window && z.occ);
       if (open.length) add(`Windows open in occupied zones: ${open.map((z) => z.id).join(', ')}.`, open[0].loc, 3);
@@ -295,6 +299,7 @@
       this.chw.control(dt);
       this.water.update(dt);
       this.sump.update(dt);
+      this.comms.control(dt);
       this.lthw.hydraulics(dt);
       this.chw.hydraulics(dt);
       this.ahu.physics(dt);
@@ -303,6 +308,7 @@
       for (const f of this.floors) S += f.damperC();
       for (const f of this.floors) f.physics(dt, this.ahu.Q > 0 ? (this.ahu.Q * f.damperC()) / S : 0);
       this.dhw.thermal(dt);
+      this.comms.thermal(dt);
       this.lthw.thermal(dt);
       this.chw.thermal(dt);
       this.lifts.update(dt);
@@ -385,9 +391,9 @@
       const pumps = [L.p1a, L.p1b, L.p2a, L.p2b, C.pa, C.pb, W.bp1, W.bp2, S.pa, S.pb, D.pp, D.sa, D.sb, D.dp].reduce((s, p) => s + p.elecKw, 0);
       const boilers = (L.b1.run ? 0.4 : 0) + (L.b2.run ? 0.4 : 0);
       const lifts = this.lifts.cars.reduce((s, c) => s + (c.state === 'IN SERVICE' || c.state === 'FIRE RECALL' ? (Math.abs(c.pos - c.target) > 0.02 ? 7 : 0.5) : 0.1), 0);
-      this.mechKw = pumps + boilers + C.c1.kwe + C.c2.kwe + A.kwe + lifts;
+      this.mechKw = pumps + boilers + C.c1.kwe + C.c2.kwe + A.kwe + lifts + this.comms.a.kwe + this.comms.b.kwe + this.comms.it;
       const floors = this.floors.reduce((s, f) => s + f.kw, 0);
-      this.kw = this.mechKw + floors + 22;
+      this.kw = this.mechKw + floors; // the comms room (IT load and cooling) is most of the old base load
       this.lv.meter(dt, this.kw);
       // Half-hourly demand: the average kW over each half hour. The day's highest sets the peak.
       const hn = Math.floor(this.sim.t / 1800);
@@ -446,7 +452,7 @@
       const A = this.sim.alarms;
       // Plant alarms travel from the outstations to the head end. One it cannot reach stays as it was.
       A.seen = (node) => this.net.commsOK(node);
-      for (const eq of [this.lthw, this.chw, this.ahu, ...this.floors, this.lv, this.water, this.sump, this.dhw, this.fire, this.lifts]) {
+      for (const eq of [this.lthw, this.chw, this.ahu, ...this.floors, this.lv, this.water, this.sump, this.dhw, this.comms, this.fire, this.lifts]) {
         A.src = eq.node || null;
         eq.alarms();
       }
@@ -541,6 +547,8 @@
       T.add('dhw.tt', 'Calorifier top', '°C', () => this.dhw.Tt);
       T.add('dhw.tb', 'Calorifier bottom', '°C', () => this.dhw.Tb);
       T.add('dhw.tr', 'HWS return', '°C', () => this.dhw.Tr);
+      T.add('comms.t', 'Comms room', '°C', () => this.comms.T);
+      T.add('comms.q', 'Comms cooling', 'kW', () => this.comms.a.Q + this.comms.b.Q);
       for (const z of this.zones) {
         T.add(`${z.id}.T`, `${z.label} room`, '°C', () => z.T);
         T.add(`${z.id}.sp`, `${z.label} setpoint`, '°C', () => z.sp);

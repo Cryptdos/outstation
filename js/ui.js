@@ -337,6 +337,7 @@
       case 'g-head': { const n = B.sim.alarms.count(); info.v = n ? n + ' alarm' + (n > 1 ? 's' : '') : 'OK'; info.pips = n ? pip('r') : pip('g'); info.lit = true; break; }
       case 'b2-lv': info.v = !B.lv.mains ? (B.lv.gen === 'RUNNING' ? 'ON GEN' : 'NO POWER') : f0(B.lv.kw) + ' kW'; info.pips = pip(B.lv.mains ? 'g' : 'r') + (B.lv.gen === 'RUNNING' ? pip('l') : ''); break;
       case 'b2-water': info.lvl = B.water.level / 100; info.v = f0(B.water.level) + '%'; info.pips = pip(B.water.boosterOK ? 'g' : 'r') + (B.floors.some((f) => f.leakWet) ? pip('r') : ''); break;
+      case 'b1-comms': { const C = B.comms; info.v = f1(C.T) + '°'; info.pips = [C.a, C.b].map((u, i) => (u.run ? pip('c') : C.fail[i] ? pip('r') : pip(''))).join('') + (C.T > 27 ? pip('r') : ''); break; }
       case 'b3-dhw': { const D = B.dhw; info.v = f0(D.Tt) + '°'; info.pips = (D.call ? pip('h') : pip('')) + (D.qsec > 0.01 ? pip('g') : pip('r')) + (D.past.active ? pip('h') : ''); break; }
       case 'b3-energy': { const L = B.lthw; info.anim = (L.b1.run && L.b1.fire > 0 ? 'f1' : '') + (L.b2.run && L.b2.fire > 0 ? ' f2' : ''); info.v = f0(L.T) + '°'; info.pips = [L.b1, L.b2].map((b) => (b.lockout ? pip('r') : b.run && b.fire > 0 ? pip('h') : pip(''))).join('') + (L.p2a.run || L.p2b.run ? pip('g') : pip('')); break; }
       case 'b3-sump': info.lvl = B.sump.level / 100; info.v = f0(B.sump.level) + '%'; info.pips = [B.sump.pa, B.sump.pb].map((p) => (p.trip ? pip('r') : p.run ? pip('g') : pip(''))).join(''); break;
@@ -750,6 +751,7 @@
     if (a.startsWith('eff:')) { const k = a.slice(4); B.eff[k] = !B.eff[k]; return UI.renderView(); }
     if (a.startsWith('setb:')) { B.eff.setback = OS.clamp(B.eff.setback + +a.slice(5), 8, 22); return UI.renderView(); }
     if (a.startsWith('setu:')) { B.eff.setup = OS.clamp(B.eff.setup + +a.slice(5), 22, 34); return UI.renderView(); }
+    if (a.startsWith('crsp:')) { B.comms.sp = OS.clamp(B.comms.sp + +a.slice(5), 18, 27); return UI.renderView(); }
     if (a.startsWith('kwl:')) { B.eff.kwLimit = OS.clamp(B.eff.kwLimit + +a.slice(4), 150, 400); return UI.renderView(); }
     if (a.startsWith('chlt:')) { B.eff.chLockT = OS.clamp(B.eff.chLockT + 2 * +a.slice(5), 6, 18); return UI.renderView(); }
     if (a.startsWith('day:')) { const [, k, i] = a.split(':'); const d = B.sched[k].days; d[+i] = d[+i] ? 0 : 1; return UI.renderView(); }

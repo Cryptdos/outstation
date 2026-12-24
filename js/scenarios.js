@@ -343,6 +343,24 @@
       ],
     },
     {
+      id: 'comms', blurb: 'The comms room is at 29 °C and climbing.', title: 'Hot comms room', kicker: 'Critical cooling', level: 2,
+      season: 'summer', day: 3, hour: 14.0, pre: 6 * H,
+      brief: 'IT have rung: the comms room is at 29 °C and their servers are complaining. The cooling engineer serviced both units yesterday. Get the room back under 25 °C before something shuts down, and find out what went wrong so it doesn’t happen tonight.',
+      start: (B) => { const C = B.comms, du = C.duty ? C.b : C.a, sb = C.duty ? C.a : C.b; du.faults.condFan = true; du.trip = true; du.reason = 'High pressure trip'; sb.hand.iso = true; C.T = 29; C.fail = [true, true]; },
+      goals: [
+        { text: 'Find out why the duty unit is off', check: (B, st) => st['insp:AC-1'] || st['insp:AC-2'] },
+        { text: 'Get a cooling unit running', check: (B) => B.comms.a.run || B.comms.b.run },
+        { text: 'Comms room back under 25 °C', check: (B) => B.comms.T < 25 },
+        { text: 'Get the tripped unit repaired', check: (B) => !B.comms.a.faults.condFan && !B.comms.b.faults.condFan && !B.comms.a.trip && !B.comms.b.trip },
+        { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Open the comms room in basement 1. Which unit should be cooling, and what does it say?',
+        'One unit has tripped. Before calling anyone out, look at the other: why isn’t it running?',
+        'Once a unit has power, it waits 3 minutes before the compressor starts. Then reset the fail latches at the cooling control.',
+      ],
+    },
+    {
       id: 'heatwave', blurb: 'A heatwave, a warm building at 20:00, and night cooling switched off.', title: 'Heatwave', kicker: 'Energy', level: 2,
       season: 'summer', day: 1, hour: 20.0, pre: 10 * H, oatOffset: 3,
       brief: 'Third day of a heatwave. A chiller was out of action this afternoon, the offices hit 26 °C, and the concrete is still holding all that heat. Night cooling has been switched off since someone complained about fan noise. Use the cool night air to get ahead of tomorrow, so the chillers are not pre-cooling before the tenants even arrive.',

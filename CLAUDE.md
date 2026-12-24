@@ -14,6 +14,7 @@ A 2D BMS training game: a cutaway office building (Halcyon House) where every ro
 ## How it fits together
 
 - `Building.step(dt)` runs once per simulated second, in this order: LV → network → demand limiting → night purge → floor controls → AHU control → DHW control → LTHW/CHW control → water/sump → hydraulics → AHU physics → floor physics → DHW/LTHW/CHW thermal → lifts → meters → alarms (every 2 s) → tickets → trends.
+- The comms room (`B.comms`, room `b1-comms`) has two `CracUnit`s on the essential board with 3-minute compressor restart timers; `Comms.control` does duty/standby, fail-over after 5 minutes and the 27 °C assist. Its IT load and cooling are part of the building's kW.
 - The hot water calorifier (`B.dhw`, room `b3-dhw`) charges from the LTHW: while `dhw.call` is on, the LTHW runs for hot water (`lthw.dhwCall`) at 75 °C (82 °C when pasteurising) and its secondary pumps stay off unless there is space heating demand (`lthw.spaceDemand`). Its coil heat goes in `lthw.loadDhw`, mixed into the boiler return separately.
 - Equipment extends `Equip` (or `Part` for pieces of a bigger unit). Each provides `points()`, `status()`, `actions()` and `findings()`, and keeps its faults as flags in `faults`. `OS.FAULT_INFO[flag]` gives the inspection finding and the repair text. Overrides live in `eq.ovr[tag]` and are read with `eq.o(tag, value)`.
 - Views (`js/views.js`) return SVG with `data-t`, `data-c`, `data-w`, `data-lvl`, `data-rot`, `data-op`, `data-fill`, `data-show` and `data-tr` attributes. `UI.makeBinder` updates these from the getters in each view's `G` object. `data-eq="ID"` makes an element open that equipment's sheet.
@@ -37,4 +38,4 @@ node tools/play.js /tmp/play     # real clicks through a scenario
 
 ## Ideas not done yet
 
-The locked rooms with hazard tape are the roadmap: changing-room AHU and trace heating, comms room critical cooling, and bin store extract. Further ideas: a café kitchen extract with a gas interlock, a drag-and-wire sandbox for I/O, taking the bench's multimeter out into the plant rooms, BACnet/Modbus packet detail, boiler sequencing on return temperature, and pre-cooling before the red band.
+The locked rooms with hazard tape are the roadmap: changing-room AHU and trace heating, the cycle store's drying room, and the bin store extract. Further ideas: a café kitchen extract with a gas interlock, a drag-and-wire sandbox for I/O, taking the bench's multimeter out into the plant rooms, BACnet/Modbus packet detail, boiler sequencing on return temperature, and pre-cooling before the red band.

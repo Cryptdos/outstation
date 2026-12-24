@@ -203,6 +203,26 @@ const Hon = hot(true), Hoff = hot(false);
 check('demand limiting off: the red band peak goes over the limit', Hoff.peak.redKw > Hoff.eff.kwLimit, OS.f0(Hoff.peak.redKw) + ' kW');
 check('demand limiting on: the red band peak stays near the limit', Hon.peak.redKw < Hon.eff.kwLimit + 8 && Hon.peak.redKw < Hoff.peak.redKw, OS.f0(Hon.peak.redKw) + ' kW, limit ' + Hon.eff.kwLimit);
 
+// Comms room: the standby takes over when the duty unit is isolated; with both off the room overheats.
+B = fresh();
+const Cd = B.comms.duty ? B.comms.b : B.comms.a, Cs = Cd === B.comms.a ? B.comms.b : B.comms.a;
+Cd.hand.iso = true;
+run(B, 900);
+check('comms duty unit isolated: the standby takes over', Cs.run && B.comms.T < 28, OS.f1(B.comms.T) + ' °C');
+check('comms duty unit isolated: the BMS raises a unit fail alarm', alarm(B, Cd.id + ' failed'));
+Cs.hand.iso = true;
+run(B, 1200);
+check('both comms units isolated: the room passes 32 °C', B.comms.T > 32, OS.f1(B.comms.T) + ' °C');
+check('both comms units isolated: critical temperature alarm', alarm(B, 'CRITICAL temperature'));
+B = fresh();
+B.eq['TT-COMMS'].hand.sens = 'open';
+run(B, 900);
+check('comms room sensor disconnected: both units run flat out (safe default)', B.comms.a.run && B.comms.b.run && B.comms.T < 20, OS.f1(B.comms.T) + ' °C');
+B = fresh();
+B.eq.LV.hand.iso = true;
+run(B, 600);
+check('power cut: comms cooling back on the generator after the restart timer', B.lv.gen === 'RUNNING' && (B.comms.a.run || B.comms.b.run) && B.comms.T < 27, OS.f1(B.comms.T) + ' °C');
+
 // Hot water: switch off both secondary pumps and the loop goes cold.
 B = fresh();
 B.eq.P5A.hand.iso = true; B.eq.P5B.hand.iso = true;
