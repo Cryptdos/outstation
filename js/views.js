@@ -638,6 +638,12 @@
         <div class="row"><span><b>FCU setpoint</b><br><span class="legend-note">Whole building</span></span><span></span><span class="stepper"><button data-act="fsp:-0.5" aria-label="Lower">−</button><b>${f1(B.fcuSp)} °C</b><button data-act="fsp:0.5" aria-label="Higher">+</button></span></div>
         <div class="row"><span><b>Leak auto-isolate</b><br><span class="legend-note">Close a floor's water valve on a leak alarm</span></span><span></span><button class="switch ${B.autoIsolate ? 'on' : ''}" data-act="iso" aria-label="Leak auto-isolate"></button></div></div>`;
     };
+    const ovrHtml = () => {
+      const list = B.overrides();
+      if (!list.length) return '<p class="note">Nothing is in override. Every point is under automatic control.</p>';
+      const fmt = (v) => (v === true ? 'ON' : v === false ? 'OFF' : typeof v === 'number' ? f1(v) : String(v));
+      return `<p class="note">Points forced from the head end. They stay like this until someone releases them.</p><ul class="alist">${list.map((o) => `<li><span class="tm">${o.tag}</span><i class="pr pr2"></i><span class="tx">${o.name} — held at <b>${fmt(o.v)}</b></span><button class="go" data-act="rel:${o.id}|${o.tag}">Release</button></li>`).join('')}</ul>`;
+    };
     const hm = (h) => OS.pad2(Math.floor(h)) + ':' + OS.pad2(Math.round((h % 1) * 60));
     const netSvg = () => {
       // HEAD → switch → outstations; router → floor controllers daisy-chained up the riser.
@@ -660,12 +666,13 @@
       if (tab === 'net') return `<p class="note">The head end polls every device in turn. Tap a device to ping it, trace the route to it, or inspect it.</p>${netSvg()}`;
       if (tab === 'energy') return `<div id="he-live">${energyHtml()}</div>`;
       if (tab === 'sched') return schedHtml();
+      if (tab === 'ovr') return `<div id="he-live">${ovrHtml()}</div>`;
       return '';
     };
     return {
       key: 'head', title: 'BMS head end', level: 'Ground · security office', html: true,
-      render: () => `<div class="html-view"><div class="he-tabs">${[['alarms', 'Alarms'], ['net', 'Network'], ['energy', 'Energy'], ['sched', 'Schedules']].map(([k, l]) => `<button data-act="htab:${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>${body()}</div>`,
-      live: () => (tab === 'alarms' ? { '#he-live': alarmsHtml() } : tab === 'energy' ? { '#he-live': energyHtml() } : {}),
+      render: () => `<div class="html-view"><div class="he-tabs">${[['alarms', 'Alarms'], ['net', 'Network'], ['energy', 'Energy'], ['sched', 'Schedules'], ['ovr', 'Overrides (' + B.overrides().length + ')']].map(([k, l]) => `<button data-act="htab:${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>${body()}</div>`,
+      live: () => (tab === 'alarms' ? { '#he-live': alarmsHtml() } : tab === 'energy' ? { '#he-live': energyHtml() } : tab === 'ovr' ? { '#he-live': ovrHtml() } : {}),
       netPos: tab === 'net',
       equips: () => B.net.nodes.map((n) => 'NET:' + n.id), trends: [[{ key: 'kw' }, { key: 'gas' }], [{ key: 'lthw.kw' }, { key: 'chw.kw' }], [{ key: 'water.flow' }]],
       side: () => kv([
@@ -673,10 +680,210 @@
         ['Unacknowledged', B.sim.alarms.unacked()],
         ['Open tickets', B.sim.tickets.open.length],
         ['Devices offline', B.net.nodes.filter((n) => n.status === 'offline').length],
+        ['Points in override', B.overrides().length, B.overrides().length ? 'warnc' : ''],
         ['Comfort today', B.comfort == null ? '--' : f0(B.comfort) + ' %'],
       ]) + `<p class="note">This is the BMS front end. Everything you see in the building also arrives here as points, alarms and trends.</p>`,
     };
   }
 
-  OS.VIEWS = { energy, ahu, floor: floorView, chw, lv, water, sump, lifts, fire, head };
+  /* ---------- Training room: the signal bench (HTML + SVG) ---------- */
+  // Two drawings of the same rig: landscape for wide screens, portrait for phones.
+  const BENCH_TERMS = [
+    { id: 'AO1', name: 'AO1', sub: '0–10 V out', short: '0–10 V', key: 'aoV' },
+    { id: 'AI1', name: 'AI1', sub: '0–10 V in', short: '0–10 V', key: 'fbV' },
+    { id: 'AI2', name: 'AI2', sub: '10k thermistor', short: '10k NTC', key: 'aiT' },
+    { id: 'AI3', name: 'AI3', sub: '4–20 mA in', short: '4–20 mA', key: 'mA', pkey: 'mA1' },
+    { id: 'DI1', name: 'DI1', sub: 'volt-free in', short: 'volt-free', key: 'dps', led: 'dpsLed' },
+    { id: 'DO1', name: 'DO1', sub: 'relay out', short: 'relay', key: 'do1', led: 'do1Led' },
+    { id: 'SUP', name: '24 V', sub: 'AC supply in', short: 'AC supply', key: 'sup', pkey: 'sup1' },
+  ];
+  const BENCH_ROWS = { AO1: 76, AI1: 124, AI2: 180, AI3: 228, DI1: 276, DO1: 336, SUP: 392 };
+  const BENCH_COLS = { AO1: 34, AI1: 88, AI2: 142, AI3: 196, DI1: 250, DO1: 304, SUP: 358 };
+  const termDot = (x, y) => `<circle cx="${x}" cy="${y}" r="6" fill="#c9b13a" stroke="#6b5a14" stroke-width="2"/>`;
+  const wireLine = (d, col, key) => `<path d="${d}" stroke="${col}" stroke-width="3" fill="none"/>${key ? `<path class="sig" d="${d}" data-c="${key}"/>` : ''}`;
+  const coilSvg = (x, y, w, h) => {
+    let z = `M${x + w / 2} ${y + 4}`;
+    for (let yy = y + 4; yy < y + h - 10; yy += 10) z += `l${w / 3} 5l${-w / 3} 5`;
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#141f23" stroke="#6b8a90" stroke-width="2"/><rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" fill="#ff7b3f" data-op="coilGlow" opacity="0"/><path d="${z}" fill="none" stroke="#ff7b3f" stroke-width="2"/>`;
+  };
+  const fanSvg = (x, y, r) => `<g class="fan" data-c="fanRun" transform="translate(${x} ${y})"><circle r="${r}" fill="#0d1a1e" stroke="#5f8188" stroke-width="3"/><g class="blades">${blades(r - 6)}</g><circle r="6" fill="#5f8188"/></g>`;
+  const valveV = (x, y) => `<g transform="translate(${x} ${y})"><path d="M-8 -12L8 12H-8L8 -12z" fill="#0d1a1e" stroke="#6b8a90" stroke-width="2"/></g>`;
+  const valveH = (x, y) => `<g transform="translate(${x} ${y})"><path d="M-12 -8L12 8V-8L-12 8z" fill="#0d1a1e" stroke="#6b8a90" stroke-width="2"/></g>`;
+
+  function benchRigLand() {
+    const R = BENCH_ROWS;
+    let g = `<rect x="16" y="16" width="236" height="408" rx="8" fill="#0e1a1e" stroke="#48636a" stroke-width="2"/>${T(32, 38, 'OUTSTATION', 'ttl')}${T(32, 54, 'I/O module · terminals', 'small')}`;
+    for (const t of BENCH_TERMS) {
+      const y = R[t.id];
+      g += T(32, y - 2, t.name, 'lbl w') + T(32, y + 15, t.sub, 'small') + V(206, y + 5, t.key, 'val', 'end') + (t.led ? led(214, y - 14, t.led) : '') + termDot(226, y);
+    }
+    // Wires.
+    g += wireLine(`M232 ${R.AO1}H540`, '#e0b83a', 'wAO') + wireLine(`M232 ${R.AI1}H540`, '#e6e6e6', 'wAI1') + wireLine(`M232 ${R.AI2}H322`, '#52b6ff');
+    g += wireLine(`M232 ${R.AI3}H318`, '#5ee38a', 'wAI3') + wireLine(`M232 ${R.DI1}H318`, '#ff9f45') + wireLine(`M232 ${R.DO1}H330`, '#ff5a50', 'wDO') + wireLine(`M232 ${R.SUP}H333`, '#8d8d8d');
+    // Actuator on the valve. The valve feeds the heating coil.
+    g += `<rect class="box" x="540" y="52" width="122" height="96" rx="6"/>${T(550, 46, 'Valve actuator', 'small')}${T(550, 80, 'Y', 'small')}${T(550, 128, 'U', 'small')}
+      <rect x="566" y="94" width="86" height="8" rx="4" fill="#22333a"/><rect x="566" y="94" height="8" rx="4" width="0" fill="#e0b83a" data-w="pos" data-w0="86"/>${V(566, 86, 'posT', 'small')}${V(566, 120, 'dipA', 'small')}${V(566, 136, 'dipB', 'small')}`;
+    g += `<path d="M662 100H688" stroke="#8aa4a9" stroke-width="4"/><path class="pipe lf" d="M696 24V168" style="stroke-width:6"/><path class="flow lf" d="M696 24V168" data-c="hot"/>${valveV(696, 100)}${T(706, 40, 'LTHW', 'small')}`;
+    // Duct: air comes in on the right, through the coil and the fan, past the sensors on the left.
+    g += `<rect class="duct" x="300" y="160" width="440" height="140"/><path class="air" d="M732 252H306" data-c="air"/>${T(740, 314, '← air in', 'small', 'end')}${T(306, 152, '← supply air', 'small')}`;
+    g += coilSvg(680, 168, 32, 124) + T(674, 286, 'coil', 'small', 'end');
+    g += fanSvg(560, 228, 48);
+    g += `<g><circle cx="330" cy="180" r="7" fill="#0d1a1e" stroke="#52b6ff" stroke-width="2"/>${T(344, 178, 'Duct sensor', 'small')}${V(344, 196, 'ohm', 'small')}${V(430, 178, 'gun', 'small')}</g>`;
+    g += `<rect x="318" y="216" width="44" height="24" rx="3" fill="#0d1a1e" stroke="#5ee38a" stroke-width="2"/>${T(340, 232, 'DPT', 'small', 'middle')}${T(370, 232, '0–500 Pa', 'small')}${V(370, 248, 'pa', 'small')}`;
+    g += `<rect x="318" y="264" width="44" height="24" rx="3" fill="#0d1a1e" stroke="#ff9f45" stroke-width="2"/>${T(340, 280, 'DPS', 'small', 'middle')}${T(370, 280, 'airflow switch', 'small')}`;
+    // Fan starter: contactor, overload, motor.
+    g += `<rect class="box" x="330" y="318" width="90" height="44" rx="4"/>${T(338, 336, 'Contactor', 'small')}${V(338, 354, 'cont', 'small')}${led(408, 350, 'contCls')}`;
+    g += `<path d="M420 340H440" stroke="#8aa4a9" stroke-width="2"/><rect class="box" x="440" y="318" width="80" height="44" rx="4"/>${T(448, 336, 'Overload', 'small')}${V(448, 354, 'ol', 'small')}`;
+    g += `<path d="M520 340H538" stroke="#8aa4a9" stroke-width="2"/><circle cx="560" cy="340" r="22" fill="#0d1a1e" stroke="#8aa4a9" stroke-width="2.5"/>${T(560, 346, 'M', 'lbl w', 'middle')}${V(590, 345, 'motor', 'small')}<path d="M560 318V280" stroke="#6b8a90" stroke-width="3" stroke-dasharray="5 4"/>`;
+    g += `<g><circle cx="344" cy="392" r="11" fill="none" stroke="#8aa4a9" stroke-width="2"/><circle cx="360" cy="392" r="11" fill="none" stroke="#8aa4a9" stroke-width="2"/>${T(380, 388, 'Transformer 230 / 24 V AC', 'small')}${T(380, 404, 'powers the actuator and the contactor coil', 'small')}</g>`;
+    // Meter probes on the chosen terminal.
+    g += `<g data-tr="probe"><path d="M226 0L248 -26" stroke="#ff5a50" stroke-width="3"/><circle cx="226" cy="0" r="5" fill="#ff5a50"/><path d="M240 12L262 -10" stroke="#222" stroke-width="3"/><circle cx="240" cy="12" r="5" fill="#111" stroke="#888"/></g>`;
+    return `<svg class="sv rig land" viewBox="0 0 760 440" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Wiring of the signal bench">${g}</svg>`;
+  }
+
+  function benchRigPort() {
+    const C = BENCH_COLS, ty = 116;
+    let g = `<rect x="8" y="8" width="384" height="120" rx="8" fill="#0e1a1e" stroke="#48636a" stroke-width="2"/>${T(20, 32, 'OUTSTATION', 'ttl')}${T(20, 48, 'I/O module · terminals', 'small')}`;
+    for (const t of BENCH_TERMS) {
+      const x = C[t.id];
+      g += T(x, 68, t.name, 'lbl w', 'middle') + V(x, 86, t.pkey || t.key, 'val sm', 'middle') + T(x, 101, t.short, 'tiny', 'middle') + (t.led ? led(x + 24, 63, t.led) : '') + termDot(x, ty);
+    }
+    const down = (x, y2, col, key) => wireLine(`M${x} ${ty + 6}V${y2}`, col, key);
+    g += down(C.AO1, 152, '#e0b83a', 'wAO') + down(C.AI1, 152, '#e6e6e6', 'wAI1') + down(C.AI2, 329, '#52b6ff') + down(C.AI3, 324, '#5ee38a', 'wAI3');
+    g += down(C.DI1, 324, '#ff9f45') + down(C.DO1, 152, '#ff5a50', 'wDO') + down(C.SUP, 150, '#8d8d8d');
+    // Actuator and valve.
+    g += `<rect class="box" x="10" y="152" width="104" height="88" rx="6"/>${T(C.AO1, 167, 'Y', 'small', 'middle')}${T(C.AI1, 167, 'U', 'small', 'middle')}${T(62, 188, 'Actuator', 'lbl w', 'middle')}
+      <rect x="20" y="196" width="84" height="8" rx="4" fill="#22333a"/><rect x="20" y="196" height="8" rx="4" width="0" fill="#e0b83a" data-w="pos" data-w0="84"/>${V(62, 220, 'posT', 'small', 'middle')}${V(62, 235, 'dipA', 'small', 'middle')}`;
+    g += `<path d="M34 240V258" stroke="#8aa4a9" stroke-width="4"/><path class="pipe lf" d="M2 270H66V338" style="stroke-width:6"/><path class="flow lf" d="M2 270H66V338" data-c="hot"/>${valveH(34, 270)}${T(76, 290, 'LTHW', 'small')}`;
+    // Duct: air left to right, coil first, then the sensors, then the fan.
+    g += `<rect class="duct" x="8" y="336" width="384" height="120"/><path class="air" d="M14 428H386" data-c="air"/>${T(10, 474, 'air in →', 'small')}${T(392, 474, 'supply air →', 'small', 'end')}`;
+    g += coilSvg(52, 342, 28, 108);
+    g += `<circle cx="${C.AI2}" cy="336" r="7" fill="#0d1a1e" stroke="#52b6ff" stroke-width="2"/><path d="M${C.AI2} 343V360" stroke="#52b6ff" stroke-width="2"/>${V(C.AI2, 378, 'ohm', 'small', 'middle')}${T(C.AI2, 393, 'sensor', 'small', 'middle')}`;
+    g += `<rect x="178" y="324" width="36" height="24" rx="3" fill="#0d1a1e" stroke="#5ee38a" stroke-width="2"/>${T(C.AI3, 340, 'DPT', 'small', 'middle')}${V(C.AI3, 366, 'pa', 'small', 'middle')}`;
+    g += `<rect x="232" y="324" width="36" height="24" rx="3" fill="#0d1a1e" stroke="#ff9f45" stroke-width="2"/>${T(C.DI1, 340, 'DPS', 'small', 'middle')}${T(C.DI1, 366, 'airflow', 'small', 'middle')}`;
+    g += fanSvg(342, 396, 40);
+    // Starter: contactor, overload, motor; transformer under the supply terminal.
+    g += `<rect class="box" x="266" y="152" width="78" height="44" rx="4"/>${T(272, 169, 'Contactor', 'small')}${V(272, 188, 'cont', 'small')}${led(336, 184, 'contCls')}`;
+    g += `<path d="M305 196V208" stroke="#8aa4a9" stroke-width="2"/><rect class="box" x="266" y="208" width="78" height="40" rx="4"/>${T(272, 224, 'Overload', 'small')}${V(272, 242, 'ol', 'small')}`;
+    g += `<path d="M305 248V262" stroke="#8aa4a9" stroke-width="2"/><circle cx="305" cy="280" r="18" fill="#0d1a1e" stroke="#8aa4a9" stroke-width="2.5"/>${T(305, 286, 'M', 'lbl w', 'middle')}${V(330, 286, 'motor', 'small')}<path d="M314 296L334 356" stroke="#6b8a90" stroke-width="3" stroke-dasharray="5 4"/>`;
+    g += `<circle cx="${C.SUP}" cy="158" r="8" fill="none" stroke="#8aa4a9" stroke-width="2"/><circle cx="${C.SUP}" cy="172" r="8" fill="none" stroke="#8aa4a9" stroke-width="2"/>`;
+    g += `<g data-tr="probeP"><circle r="11" fill="none" stroke="#ff5a50" stroke-width="2.5"/><path d="M8 8L20 20" stroke="#ff5a50" stroke-width="3"/></g>`;
+    return `<svg class="sv rig port" viewBox="0 0 400 486" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Wiring of the signal bench">${g}</svg>`;
+  }
+
+  function benchView(B, ui) {
+    const b = B.bench;
+    const Gt = {
+      aoV: () => b.aoV.toFixed(2) + ' V', aoPct: () => f0(b.aoPct) + ' %', fbV: () => b.fbV.toFixed(2) + ' V', fbPct: () => f0(b.fbPct) + ' %',
+      pos: () => b.pos * 100, posT: () => 'stroke ' + f0(b.pos * 100) + ' %',
+      aiT: () => (b.aiT <= -39.9 ? '−40.0 °C' : b.aiT >= 149.9 ? '150.0 °C' : f1(b.aiT) + ' °C'),
+      ohm: () => (b.lift ? 'lifted' : !isFinite(b.ohms) ? 'OL' : (b.ohms / 1000).toFixed(2) + ' kΩ'),
+      mA: () => b.mA.toFixed(2) + ' mA', mA1: () => b.mA.toFixed(1) + ' mA', pa: () => f0(b.paRead) + ' Pa', sup: () => '24 V AC', sup1: () => '24 V',
+      dps: () => (b.dps ? 'CLOSED' : 'OPEN'), dpsLed: () => (b.dps ? 'on' : ''), do1: () => (b.fanCmd ? 'ON' : 'OFF'), do1Led: () => (b.fanCmd ? 'on' : ''),
+      cont: () => (b.contactor ? 'pulled in' : 'open'), contCls: () => (b.contactor ? 'on' : ''),
+      fanRun: () => (b.fanSpd > 0.05 && !b.f('belt') ? 'run' : b.motor && b.f('belt') ? 'fault' : ''),
+      motor: () => (b.motor ? 'running' : 'stopped'), ol: () => (b.f('overload') ? 'TRIPPED' : 'ok'),
+      air: () => (b.P > 30 ? 'on' : ''), coilGlow: () => (b.P > 30 ? b.pos * 0.8 : b.pos * 0.3), hot: () => (b.pos > 0.02 ? 'on' : ''),
+      wAO: () => (b.aoV > 0.05 ? 'on' : ''), wAI1: () => (b.fbV > 0.05 ? 'on' : ''), wAI3: () => (b.mA > 0.5 ? 'on' : ''), wDO: () => (b.coilV ? 'on' : ''),
+      dipA: () => (b.f('dip210') ? '2–10 V' : '0–10 V') + ' · ' + (b.f('rev') ? 'reverse' : 'direct'), dipB: () => 'DIP switches',
+      probe: () => `translate(0 ${BENCH_ROWS[b.meterPt]})`, probeP: () => `translate(${BENCH_COLS[b.meterPt]} 116)`,
+      gun: () => (b.gun > 0.3 ? 'heat gun!' : b.gun < -0.3 ? 'freeze spray!' : ''),
+      mText: () => b.meter().text, mUnit: () => b.meter().unit, mNote: () => b.meter().note || '',
+      p: () => f1(b.p), i: () => f1(b.i), d: () => f1(b.d), out: () => f0(b.out) + ' %', sp: () => f1(b.sp) + ' °C',
+      kp: () => f1(b.kp), ti: () => f0(b.ti) + ' s', td: () => f1(b.td) + ' s', fanBtn: () => (b.fanCmd ? 'Fan: ON' : 'Fan: OFF'),
+      score: () => `Mysteries solved: ${b.score.right} · wrong guesses: ${b.score.wrong}`,
+      mysT: () => (!b.mystery ? '' : b.mystery.answered ? 'Solved! ' + OS.BENCH_FAULTS.find((x) => x.key === b.mystery.key).tell : 'A fault is hidden on the bench. Drive the HMI, use the meter, and work out what it is.'),
+    };
+    ['VDC', 'VAC', 'MA', 'OHM'].forEach((m) => (Gt['mm' + m] = () => (b.meterMode === m ? 'on' : '')));
+    OS.BENCH_POINTS.forEach((pt) => (Gt['pt' + pt.id] = () => (b.meterPt === pt.id ? 'on' : '')));
+    [0, 0.5, 1, 4].forEach((v) => (Gt['spd' + String(v).replace('.', '')] = () => (b.speed === v ? 'on' : '')));
+    OS.BENCH_FAULTS.forEach((fx) => (Gt['f' + fx.key] = () => (b.f(fx.key) ? 'on' : '')));
+    Gt.modeMAN = () => (b.mode === 'MAN' ? 'on' : '');
+    Gt.modeAUTO = () => (b.mode === 'AUTO' ? 'on' : '');
+
+    const seg = (items) => `<div class="seg">${items.map(([act, label, key]) => `<button data-act="${act}" data-c="${key}">${label}</button>`).join('')}</div>`;
+    const auto = b.mode === 'AUTO';
+    const mys = b.mystery;
+    const faultsHtml = mys
+      ? `<p class="note" data-t="mysT"></p>${mys.answered ? '' : `<div class="flist2">${OS.BENCH_FAULTS.map((fx) => `<button class="fbtn" data-act="bench:ans:${fx.key}">${fx.name}</button>`).join('')}</div>`}<div class="acts"><button class="btn small primary" data-act="bench:mys">New mystery</button><button class="btn small" data-act="bench:endmys">Back to the open bench</button></div>`
+      : `<p class="note">Switch a fault on and see what it does at the terminals. Or let the bench hide one for you.</p><div class="flist2">${OS.BENCH_FAULTS.map((fx) => `<button class="fbtn tog" data-act="bench:f:${fx.key}" data-c="f${fx.key}">${fx.name}</button>`).join('')}</div><div class="acts"><button class="btn small primary" data-act="bench:mys">Mystery fault</button><button class="btn small" data-act="bench:reset">Reset bench</button></div>`;
+    const hmi = `<section class="hmi"><h3 class="sec">HMI</h3>
+          ${seg([['bench:mode:MAN', 'Manual', 'modeMAN'], ['bench:mode:AUTO', 'Auto (PID)', 'modeAUTO']])}
+          ${auto
+            ? `<div class="row-ctl"><span>Setpoint</span><span class="stepper"><button data-act="bench:sp:-0.5" aria-label="Lower setpoint">−</button><b data-t="sp"></b><button data-act="bench:sp:0.5" aria-label="Raise setpoint">+</button></span></div>
+               <div class="tunes"><button class="btn small" data-act="bench:tune:slow">Sluggish</button><button class="btn small" data-act="bench:tune:good">Good</button><button class="btn small" data-act="bench:tune:fast">Too aggressive</button></div>
+               <div class="tune"><span>Gain Kp <b data-t="kp"></b></span><span class="stepper sm"><button data-act="bench:kp:-1" aria-label="Lower gain">−</button><button data-act="bench:kp:1" aria-label="Raise gain">+</button></span>
+                 <span>Integral Ti <b data-t="ti"></b></span><span class="stepper sm"><button data-act="bench:ti:-5" aria-label="Shorter integral time">−</button><button data-act="bench:ti:5" aria-label="Longer integral time">+</button></span>
+                 <span>Derivative Td <b data-t="td"></b></span><span class="stepper sm"><button data-act="bench:td:-0.5" aria-label="Less derivative">−</button><button data-act="bench:td:0.5" aria-label="More derivative">+</button></span></div>
+               <dl class="kv pid"><dt>P term</dt><dd data-t="p"></dd><dt>I term</dt><dd data-t="i"></dd><dt>D term</dt><dd data-t="d"></dd><dt>Output → AO1</dt><dd data-t="out"></dd></dl>
+               <p class="legend-note">Auto only heats once the DPS proves airflow. Start the fan.</p>`
+            : `<label class="slider"><span>Valve command <b data-t="aoPct"></b></span><input type="range" min="0" max="100" step="1" value="${b.man}" data-bench="man" aria-label="Valve command"></label>`}
+          <button class="btn" data-act="bench:fan"><span data-t="fanBtn"></span></button>
+          <dl class="kv"><dt>AO1 out</dt><dd data-t="aoV"></dd><dt>Valve feedback</dt><dd data-t="fbPct"></dd><dt>Duct temperature</dt><dd data-t="aiT"></dd><dt>Duct pressure</dt><dd data-t="pa"></dd><dt>Airflow (DPS)</dt><dd data-t="dps"></dd></dl>
+          <div class="row-ctl"><span>Bench speed</span>${seg([['bench:speed:0', 'Hold', 'spd0'], ['bench:speed:0.5', '½×', 'spd05'], ['bench:speed:1', '1×', 'spd1'], ['bench:speed:4', '4×', 'spd4']])}</div>
+        </section>`;
+    const dmm = `<section class="dmm"><h3 class="sec">Multimeter</h3>
+          <div class="lcd"><b data-t="mText"></b><small data-t="mUnit"></small></div>
+          ${seg([['bench:mm:VDC', 'V DC', 'mmVDC'], ['bench:mm:VAC', 'V AC', 'mmVAC'], ['bench:mm:MA', 'mA', 'mmMA'], ['bench:mm:OHM', 'Ω', 'mmOHM']])}
+          <p class="note mnote" data-t="mNote"></p>
+          <div class="ptlist">${OS.BENCH_POINTS.map((pt) => `<button data-act="bench:pt:${pt.id}" data-c="pt${pt.id}">${pt.label}</button>`).join('')}</div>
+          <div class="acts"><label class="chk"><input type="checkbox" data-bench="lift" ${b.lift ? 'checked' : ''}> Lift the sensor wires</label></div>
+          <div class="acts"><button class="btn small" data-act="bench:gun:1">Heat gun</button><button class="btn small" data-act="bench:gun:-1">Freeze spray</button></div>
+        </section>`;
+    const rig = `<section class="rigwrap">${benchRigLand()}${benchRigPort()}</section>`;
+    const fault = `<section class="bfault"><h3 class="sec">${mys ? 'Mystery fault' : 'Faults'}</h3>${faultsHtml}<p class="legend-note" data-t="score"></p></section>`;
+    const trend = `<section class="btrend"><h3 class="sec">Trend</h3><canvas class="chart" id="bench-trend"></canvas><p class="legend-note"><i class="sw" style="background:#ff7b3f"></i>valve command <i class="sw" style="background:#48e3c9"></i>feedback <i class="sw" style="background:#f6b73c"></i>duct temperature <i class="sw dash"></i>setpoint</p></section>`;
+    return {
+      key: 'bench', title: 'Training room', level: 'Ground · signal bench', html: true, G: Gt,
+      render: () => `<div class="html-view bench-host"><div class="bench"><div class="bcol l">${hmi}${dmm}</div><div class="bcol r">${rig}${trend}${fault}</div></div></div>`,
+      live: () => ({}),
+      afterLive: () => drawBenchTrend(b),
+      equips: () => [], trends: [],
+      side: () => `<h3 class="sec">The signal bench</h3><p class="note">One outstation wired to real field devices, slowed down so you can follow a signal all the way round: HMI → AO1 volts → actuator stroke → feedback volts → AI1.</p>
+        <h3 class="sec">Try this</h3><ul class="goals tries">
+          <li><i></i><span>Set the valve to 50 %. Read AO1 with the meter on V DC, then the feedback on AI1. Why does the feedback lag?</span></li>
+          <li><i></i><span>Lift the sensor wires and read the thermistor in ohms. Hit it with the heat gun and watch the ohms fall. That is NTC: Negative Temperature Coefficient.</span></li>
+          <li><i></i><span>Start the fan and read the 4–20 mA loop on AI3. Then try V DC across the same input.</span></li>
+          <li><i></i><span>Switch to Auto, start the fan and try the three tunings. Watch the trend.</span></li>
+          <li><i></i><span>Turn on "Fan overload tripped", then "Contactor coil open". Which one leaves 24 V AC across the coil?</span></li>
+          <li><i></i><span>Play a mystery fault and find it without guessing.</span></li></ul>`,
+    };
+  }
+  function drawBenchTrend(b) {
+    const c = document.getElementById('bench-trend');
+    if (!c || !c.clientWidth) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1), w = c.clientWidth, h = c.clientHeight;
+    if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const x = c.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.clearRect(0, 0, w, h);
+    const H = b.hist;
+    const t1 = H.length ? H[H.length - 1].t : 0, t0 = H.length ? Math.max(H[0].t, t1 - 180) : 0;
+    const X = (t) => 36 + ((t - t0) / Math.max(1, t1 - t0)) * (w - 72);
+    const yP = (v) => 12 + (1 - v / 100) * (h - 30);
+    const yT = (v) => 12 + (1 - (OS.clamp(v, 10, 50) - 10) / 40) * (h - 30);
+    x.font = '600 12px "Barlow Condensed", sans-serif';
+    x.fillStyle = '#6d878c';
+    x.strokeStyle = 'rgba(255,255,255,0.06)';
+    [0, 50, 100].forEach((v) => { x.beginPath(); x.moveTo(36, yP(v)); x.lineTo(w - 36, yP(v)); x.stroke(); x.fillText(v + '%', 4, yP(v) + 4); });
+    x.fillStyle = '#f6b73c';
+    x.textAlign = 'right';
+    [10, 30, 50].forEach((v) => x.fillText(v + '°', w - 2, yT(v) + 4));
+    x.textAlign = 'left';
+    if (H.length < 2) return;
+    const line = (get, y, col, dash) => {
+      x.strokeStyle = col; x.lineWidth = 2; x.setLineDash(dash ? [5, 4] : []);
+      x.beginPath();
+      let first = true;
+      for (const s of H) { if (s.t < t0) continue; const px = X(s.t), py = y(get(s)); if (first) { x.moveTo(px, py); first = false; } else x.lineTo(px, py); }
+      x.stroke();
+    };
+    line((s) => s.sp, yT, '#52b6ff', true);
+    line((s) => s.cmd, yP, '#ff7b3f');
+    line((s) => s.fb, yP, '#48e3c9');
+    line((s) => s.T, yT, '#f6b73c');
+    x.setLineDash([]);
+  }
+
+  OS.VIEWS = { energy, ahu, floor: floorView, chw, lv, water, sump, lifts, fire, head, bench: benchView };
 })(typeof window !== 'undefined' ? window : globalThis);

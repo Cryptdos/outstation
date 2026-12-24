@@ -1,6 +1,6 @@
 // Plays each scenario headless: first leaving the fault, then applying the intended fix.
 const path = require('path');
-for (const f of ['util', 'sim', 'plant', 'building', 'faults', 'scenarios']) require(path.join(__dirname, '..', 'js', f + '.js'));
+for (const f of ['util', 'sim', 'plant', 'building', 'faults', 'scenarios', 'bench']) require(path.join(__dirname, '..', 'js', f + '.js'));
 const OS = globalThis.OS;
 const run = (B, sec) => { for (let i = 0; i < sec; i++) { B.step(1); if (i % 5 === 0) OS.checkGoals(B); } };
 const goals = (B) => B.scenario.goals.map((g, i) => (B.st.goals[i] ? '✔' : '·') + ' ' + g.text).join('\n   ');
@@ -20,6 +20,11 @@ const fixes = {
   powercut: (B) => { B.chw.c1.reset(); B.chw.c2.reset(); },
   sump: (B) => { B.eq['SP-2'].hoa = 'HAND'; },
   sump2: (B) => { B.eq['LS-01'].repair(); B.eq['SP-1'].repair(); B.eq['SP-1'].reset(); B.eq['SP-2'].hoa = 'AUTO'; },
+  overrides: (B) => { B.eq.P1A.hoa = 'AUTO'; for (const o of B.overrides()) delete B.eq[o.id].ovr[o.tag]; },
+  overrides2: (B) => { B.ahu.resetFrost(); },
+  snagging: (B) => { B.eq['AHU-01.SAT'].repair(); B.eq['AHU-01.HC'].repair(); },
+  overflow: (B) => { B.st['insp:CWST'] = true; B.eq.CWST.repair(); },
+  belt: (B) => { B.st['insp:AHU-01.SF'] = true; B.eq['AHU-01.SF'].repair(); B.ahu.resetFault(); },
   slowleak: (B) => { B.st['insp:PU-01'] = true; B.eq['PU-01'].repair(); },
 };
 const only = process.argv[2];

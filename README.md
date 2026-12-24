@@ -10,15 +10,25 @@ It's made for people who install, commission or look after building controls and
 |---|---|
 | Roof | AHU-01 with a full start sequence, frost protection, filter DPSs, a sequenced PI loop and duct static pressure control · two chillers with lead/lag and duty/standby pumps · lift monitoring |
 | Levels 1–8 | Four FCU zones per floor (room sensors, valves, fan speeds, window contacts, tenant setpoint knobs, CO₂) · lighting control with PIRs and overrides · WC leak detection with auto-isolation · sub-meters and tenant heat meters · a floor controller on the riser trunk |
-| Ground | Fire alarm panel with live cause and effect · the BMS head end (alarms, network, energy, schedules) |
+| Ground | Fire alarm panel with live cause and effect · the BMS head end (alarms, network, energy, schedules, overrides) · the training room's signal bench |
 | Basement 2 | LV switchboard with a standby generator, essential and non-essential boards, and a staggered restart · cold water tanks, booster set and a pulse water meter with out-of-hours leak checking |
 | Basement 3 | Energy centre: two boilers with lead/lag, primary and VSD secondary pumps on duty/standby, index DP control, weather compensation, a pressurisation unit and a heat meter · sump pit with level control and hysteresis |
 
 Every piece of kit has its BMS points, and each point shows what you'd measure on the terminals: 0–10 V, 4–20 mA, a 10k thermistor's resistance or a contact state. Points can be overridden from the BMS, as on a real head end (remember to release them). Pumps, boilers and the AHU have Hand/Off/Auto panel switches.
 
+## The training room
+
+New to controls? Start in the training room on the ground floor. It's one outstation wired to a valve actuator, a 10k duct sensor, a 4–20 mA pressure transmitter, an airflow switch and a fan starter:
+
+- Drag the valve command and watch it go out as volts on AO1, stroke the actuator, and come back as feedback on AI1, lagging while the actuator travels.
+- Put the multimeter on any terminal in V DC, V AC, mA or ohms. It tells you when you've picked the wrong range, like ohms across a live input.
+- Lift the sensor wires and read the thermistor, then warm it with a heat gun or cool it with freeze spray.
+- Switch to Auto and try three PID tunings: sluggish, good and too aggressive. The trend shows the hunting.
+- Switch on faults (broken feedback wire, open or shorted sensor, broken 4–20 mA loop, tripped overload, open contactor coil, snapped belt, 2–10 V or reverse-acting DIP switches), or let the bench hide one and find it with the meter.
+
 ## Scenarios
 
-Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Free play.
+Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · Free play.
 
 Free play has a **Break it** menu with about 50 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, a water valve left in manual, a generator with flat batteries, and plenty more.
 
@@ -30,7 +40,7 @@ Open `index.html` in a browser. Nothing needs installing, and there's no build s
 
 ### Host it on itch.io
 
-1. Run `tools/package.sh`. It creates `outstation-itch.zip` with `index.html`, `css/` and `js/`.
+1. Run `tools/package.sh`. It creates `outstation-itch.zip` with `index.html`, `css/`, `js/` and `fonts/`.
 2. On itch.io, create a new project and set **Kind of project** to **HTML**.
 3. Upload the zip and tick **This file will be played in the browser**.
 4. Set the viewport to 1280 × 800, and tick **Mobile friendly** and **Fullscreen button**.
@@ -41,7 +51,7 @@ Go to Settings → Pages and deploy from the `main` branch, `/ (root)`.
 
 ## How it's built
 
-Plain HTML, CSS and JavaScript in classic scripts, so it also runs straight from `file://`.
+Plain HTML, CSS and JavaScript in classic scripts, so it also runs straight from `file://`. The Barlow fonts are bundled in `fonts/` (SIL Open Font License), so it works offline too.
 
 | File | What it does |
 |---|---|
@@ -51,6 +61,7 @@ Plain HTML, CSS and JavaScript in classic scripts, so it also runs straight from
 | `js/building.js` | The building layout, step order, schedules, metering, ticket rules and trends |
 | `js/faults.js` | Fault catalogue, inspection findings, and the "What is this?" text for each kind of kit |
 | `js/scenarios.js` | Scenarios, goals and hints |
+| `js/bench.js` | The training room's signal bench: actuator, sensor, transmitter, fan starter, PID and the multimeter |
 | `js/views.js` | The live SVG schematic for each room |
 | `js/ui.js`, `js/art.js`, `js/chart.js`, `js/main.js` | Interface, cell art, trend charts and the main loop |
 
@@ -59,6 +70,7 @@ The simulation files never touch the DOM, so they run headless in Node:
 ```sh
 node tools/headless.js winter 5 14      # one day of the building, printed every 30 minutes
 node tools/test-scenarios.js            # plays every scenario with and without the fix
+node tools/test-bench.js                # checks the signal bench's readings, faults and PID tunings
 node tools/shoot.js /tmp/shots          # browser screenshots (needs Playwright and Chrome)
 node tools/play.js /tmp/play            # clicks through a scenario in a real browser
 ```

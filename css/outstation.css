@@ -1,3 +1,11 @@
+/* Fonts are bundled (SIL Open Font License, see fonts/OFL.txt) so the game works offline and on any host. */
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 500; font-display: swap; src: url('../fonts/barlow-condensed-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 600; font-display: swap; src: url('../fonts/barlow-condensed-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-style: normal; font-weight: 700; font-display: swap; src: url('../fonts/barlow-condensed-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 400; font-display: swap; src: url('../fonts/barlow-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 500; font-display: swap; src: url('../fonts/barlow-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 600; font-display: swap; src: url('../fonts/barlow-latin-600-normal.woff2') format('woff2'); }
+
 /* Outstation — a dark, industrial cutaway in the spirit of a strategy game's base view. */
 :root {
   color-scheme: dark;
@@ -340,6 +348,8 @@ canvas.chart { display: block; width: 100%; height: 150px; margin: 4px 0 12px; b
 .sccard small { font: 600 12px var(--cond); letter-spacing: 0.12em; text-transform: uppercase; color: var(--amber); }
 .sccard b { font: 700 20px/1.1 var(--cond); color: #fff; }
 .sccard span { font-size: 13px; color: var(--muted); }
+.sccard.bench { grid-column: 1 / -1; min-height: 0; border-color: rgba(246, 215, 122, 0.45); background: linear-gradient(90deg, rgba(246, 215, 122, 0.12), var(--panel2) 60%); }
+.sccard.bench small { color: #f6d77a; }
 .sccard .lvlpips { margin-top: auto; display: flex; gap: 3px; }
 .sccard .lvlpips i { width: 16px; height: 4px; border-radius: 2px; background: #29393e; }
 .sccard .lvlpips i.on { background: var(--teal); }
@@ -442,4 +452,79 @@ canvas.chart { display: block; width: 100%; height: 150px; margin: 4px 0 12px; b
   .clock .btn.icon { width: 36px; min-height: 36px; }
   .cell .v { position: absolute; left: 8px; right: auto; top: 26px; margin: 0; padding: 0; font-size: 18px; }
   .dk { font-size: 11px; letter-spacing: 0.04em; }
+}
+
+/* ---------- Moving plant in the cutaway ---------- */
+.cell .spin { transform-box: fill-box; transform-origin: center; }
+.cell.a-run .spin, .cell.a-u1 .spin.u1, .cell.a-u2 .spin.u2 { animation: spin 1.4s linear infinite; }
+.cell .fl { opacity: 0; transition: opacity 0.4s; transform-box: fill-box; transform-origin: 50% 100%; }
+.cell.a-f1 .fl1, .cell.a-f2 .fl2 { opacity: 0.9; animation: flick 0.3s ease-in-out infinite alternate; }
+.cell .wl, .cell .sl { transform-box: fill-box; transform-origin: 50% 100%; transform: scaleY(var(--lvl, 0.5)); transition: transform 1s; }
+
+/* ---------- Signal bench ---------- */
+.bench-host { container-type: inline-size; max-width: 1240px; }
+.bench { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.bench .bcol { display: contents; }
+/* Phone: HMI, rig, trend, meter, faults. */
+.bench .hmi { order: 1; } .bench .rigwrap { order: 2; } .bench .btrend { order: 3; } .bench .dmm { order: 4; } .bench .bfault { order: 5; }
+/* Tablet: HMI and meter side by side, then the rig, trend and faults across the width. */
+@container (min-width: 560px) and (max-width: 879px) {
+  .bench { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .bench .dmm { order: 2; } .bench .rigwrap { order: 3; } .bench .btrend { order: 4; }
+  .bench .rigwrap, .bench .btrend, .bench .bfault { grid-column: 1 / -1; }
+}
+/* Desktop: controls on the left, the rig on the right. */
+@container (min-width: 880px) {
+  .bench { grid-template-columns: minmax(260px, 300px) minmax(0, 1fr); align-items: start; }
+  .bench .bcol { display: grid; gap: 14px; min-width: 0; align-content: start; }
+  .bench .hmi, .bench .rigwrap { order: 1; } .bench .dmm, .bench .btrend { order: 2; } .bench .bfault { order: 3; }
+}
+.bench .hmi { padding: 12px; border-radius: 12px; border: 2px solid #2b444c; background: linear-gradient(#0d1b20, #0a1418); }
+.bench .rigwrap { border: 1px solid var(--line); border-radius: 10px; background: #070c0e; overflow: hidden; }
+.bench .rig { display: block; width: 100%; height: auto; }
+.bench .rig.port { display: none; }
+@container (max-width: 560px) {
+  .bench .rig.land { display: none; }
+  .bench .rig.port { display: block; }
+}
+.sv .val.sm { font-size: 14px; }
+.sv .tiny { font-size: 11px; fill: var(--muted); }
+.sv .sig { fill: none; stroke: #fff; stroke-width: 2; stroke-dasharray: 3 12; opacity: 0; }
+.sv .sig.on { opacity: 0.75; animation: flow 1.1s linear infinite; }
+.bench .dmm { padding: 12px; border-radius: 14px; background: linear-gradient(#3a3520, #24210f); border: 2px solid #6b5f2a; }
+.bench .dmm h3.sec { color: #f6d77a; }
+.lcd { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; padding: 10px 14px; margin-bottom: 10px; border-radius: 8px; background: linear-gradient(#a9bd92, #8fa67a); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45); color: #17200f; }
+.lcd b { font: 700 40px/1 'Courier New', ui-monospace, monospace; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+.lcd small { font: 700 16px var(--cond); }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; margin: 4px 0 8px; }
+.seg button { min-height: 40px; min-width: 56px; padding: 0 12px; border: 0; background: var(--panel2); font: 700 14px var(--cond); letter-spacing: 0.05em; color: var(--muted); }
+.seg button + button { border-left: 1px solid var(--line2); }
+.seg button.on { background: var(--teal); color: #032019; }
+.dmm .seg button.on { background: #f6d77a; color: #241d05; }
+.ptlist { display: grid; gap: 6px; margin: 6px 0 10px; }
+.ptlist button { min-height: 38px; padding: 4px 10px; text-align: left; border-radius: 6px; border: 1px solid rgba(246, 215, 122, 0.25); background: rgba(0, 0, 0, 0.25); font-size: 14px; color: #efe6c8; }
+.ptlist button.on { border-color: #f6d77a; background: rgba(246, 215, 122, 0.16); color: #fff; }
+.mnote { min-height: 2.6em; margin: 2px 0 6px; color: #d7caa0; }
+.flist2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+.fbtn.tog.on { border-color: var(--red); color: #ff8b84; background: rgba(255, 90, 80, 0.08); }
+.slider { display: grid; gap: 6px; margin: 8px 0 12px; }
+.slider span { display: flex; justify-content: space-between; font: 600 15px var(--cond); }
+.slider input { width: 100%; accent-color: var(--amber); height: 32px; }
+.tunes { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.tune { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; margin: 6px 0 10px; font: 600 15px var(--cond); }
+.stepper.sm button { width: 36px; height: 34px; }
+.kv.pid { padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.25); }
+.chk { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; font-size: 14px; color: #efe6c8; }
+.chk input { width: 20px; height: 20px; accent-color: #f6d77a; }
+.btrend .chart { height: 170px; }
+.legend-note .sw { display: inline-block; width: 14px; height: 3px; margin: 0 4px 3px 8px; vertical-align: middle; }
+.legend-note .sw.dash { background: repeating-linear-gradient(90deg, #52b6ff 0 4px, transparent 4px 7px); }
+.goals.tries li i { border-color: var(--teal2); border-radius: 4px; }
+
+/* On a phone, rooms built from HTML scroll as one page with their side panel underneath. */
+@media (max-width: 860px) {
+  #room.htmlview .room-body { display: block; overflow-y: auto; }
+  #room.htmlview .schem-wrap { overflow: visible; }
+  #room.htmlview #side { border-top: 1px solid var(--line); }
+  #room.htmlview #side-body { overflow: visible; }
 }

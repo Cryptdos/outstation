@@ -85,6 +85,13 @@
     // Clicks inside the schematic and side panel.
     const wrap = $('#schem-wrap');
     wrap.addEventListener('click', onStageClick);
+    wrap.addEventListener('input', (e) => {
+      const k = e.target.dataset.bench;
+      const b = UI.B && UI.B.bench;
+      if (!k || !b) return;
+      if (k === 'man') b.man = +e.target.value;
+      if (k === 'lift') b.lift = e.target.checked;
+    });
     $('#side-body').addEventListener('click', onStageClick);
     $('#side-body').addEventListener('input', onOvrInput);
     $('#sheet').addEventListener('click', onSheetClick);
@@ -269,7 +276,7 @@
   const pip = (c) => `<i class="pip ${c}"></i>`;
   function cellInfo(id) {
     const B = UI.B;
-    const info = { v: '', pips: '', tint: '', dark: 0, lit: false, occ: false, people: 0 };
+    const info = { v: '', pips: '', tint: '', dark: 0, lit: false, occ: false, people: 0, anim: '', lvl: null };
     const night = B.sim.daylight() < 0.25;
     const m = /^L(\d)-(n|c|s)$/.exec(id);
     if (m) {
@@ -294,15 +301,15 @@
       return info;
     }
     switch (id) {
-      case 'rf-ahu': { const A = B.ahu; info.v = A.frostTrip ? 'FROST' : A.mode === 'RUN' ? f1(A.satMeas) + '°' : A.fault ? 'FAULT' : A.mode === 'OFF' ? 'OFF' : 'START'; info.pips = (A.sf > 1 ? pip('g') : '') + (A.cmd.hv > 5 ? pip('h') : '') + (A.cmd.cv > 5 ? pip('c') : '') + (A.frostTrip || A.fault ? pip('r') : ''); break; }
-      case 'rf-chw': { const C = B.chw; info.v = C.enable ? f1(C.T) + '°' : 'OFF'; info.pips = [C.c1, C.c2].map((c) => (c.lockout ? pip('r') : c.run ? pip('c') : pip(''))).join(''); break; }
-      case 'rf-lifts': { const n = B.lifts.cars.filter((c) => c.state === 'IN SERVICE').length; info.v = n + '/6'; info.pips = B.lifts.cars.map((c) => pip(c.state === 'IN SERVICE' ? 'g' : 'r')).join(''); break; }
+      case 'rf-ahu': { const A = B.ahu; info.anim = A.sf > 5 && !A.pSF.faults.belt ? 'run' : ''; info.v = A.frostTrip ? 'FROST' : A.mode === 'RUN' ? f1(A.satMeas) + '°' : A.fault ? 'FAULT' : A.mode === 'OFF' ? 'OFF' : 'START'; info.pips = (A.sf > 1 ? pip('g') : '') + (A.cmd.hv > 5 ? pip('h') : '') + (A.cmd.cv > 5 ? pip('c') : '') + (A.frostTrip || A.fault ? pip('r') : ''); break; }
+      case 'rf-chw': { const C = B.chw; info.anim = (C.c1.run && C.c1.load > 0 ? 'u1' : '') + (C.c2.run && C.c2.load > 0 ? ' u2' : ''); info.v = C.enable ? f1(C.T) + '°' : 'OFF'; info.pips = [C.c1, C.c2].map((c) => (c.lockout ? pip('r') : c.run ? pip('c') : pip(''))).join(''); break; }
+      case 'rf-lifts': { info.anim = B.lifts.cars.some((c) => Math.abs(c.pos - c.target) > 0.02) ? 'run' : ''; const n = B.lifts.cars.filter((c) => c.state === 'IN SERVICE').length; info.v = n + '/6'; info.pips = B.lifts.cars.map((c) => pip(c.state === 'IN SERVICE' ? 'g' : 'r')).join(''); break; }
       case 'g-fire': info.v = B.fire.active ? 'FIRE ' + B.fire.zone : 'Normal'; info.pips = B.fire.active ? pip('r') : pip('g'); break;
       case 'g-head': { const n = B.sim.alarms.count(); info.v = n ? n + ' alarm' + (n > 1 ? 's' : '') : 'OK'; info.pips = n ? pip('r') : pip('g'); info.lit = true; break; }
       case 'b2-lv': info.v = !B.lv.mains ? (B.lv.gen === 'RUNNING' ? 'ON GEN' : 'NO POWER') : f0(B.lv.kw) + ' kW'; info.pips = pip(B.lv.mains ? 'g' : 'r') + (B.lv.gen === 'RUNNING' ? pip('l') : ''); break;
-      case 'b2-water': info.v = f0(B.water.level) + '%'; info.pips = pip(B.water.boosterOK ? 'g' : 'r') + (B.floors.some((f) => f.leakWet) ? pip('r') : ''); break;
-      case 'b3-energy': { const L = B.lthw; info.v = f0(L.T) + '°'; info.pips = [L.b1, L.b2].map((b) => (b.lockout ? pip('r') : b.run && b.fire > 0 ? pip('h') : pip(''))).join('') + (L.p2a.run || L.p2b.run ? pip('g') : pip('')); break; }
-      case 'b3-sump': info.v = f0(B.sump.level) + '%'; info.pips = [B.sump.pa, B.sump.pb].map((p) => (p.trip ? pip('r') : p.run ? pip('g') : pip(''))).join(''); break;
+      case 'b2-water': info.lvl = B.water.level / 100; info.v = f0(B.water.level) + '%'; info.pips = pip(B.water.boosterOK ? 'g' : 'r') + (B.floors.some((f) => f.leakWet) ? pip('r') : ''); break;
+      case 'b3-energy': { const L = B.lthw; info.anim = (L.b1.run && L.b1.fire > 0 ? 'f1' : '') + (L.b2.run && L.b2.fire > 0 ? ' f2' : ''); info.v = f0(L.T) + '°'; info.pips = [L.b1, L.b2].map((b) => (b.lockout ? pip('r') : b.run && b.fire > 0 ? pip('h') : pip(''))).join('') + (L.p2a.run || L.p2b.run ? pip('g') : pip('')); break; }
+      case 'b3-sump': info.lvl = B.sump.level / 100; info.v = f0(B.sump.level) + '%'; info.pips = [B.sump.pa, B.sump.pb].map((p) => (p.trip ? pip('r') : p.run ? pip('g') : pip(''))).join(''); break;
     }
     return info;
   }
@@ -320,6 +327,11 @@
       c.el.style.setProperty('--tint', info.tint || 'transparent');
       c.el.style.setProperty('--dark', info.dark);
       c.el.classList.toggle('lit', info.lit);
+      if (c.last.a !== info.anim) {
+        ['run', 'u1', 'u2', 'f1', 'f2'].forEach((k) => c.el.classList.toggle('a-' + k, info.anim.split(' ').includes(k)));
+        c.last.a = info.anim;
+      }
+      if (info.lvl != null) c.el.style.setProperty('--lvl', OS.clamp(info.lvl, 0.02, 1));
       c.el.classList.toggle('occ', info.occ);
       if (c.ppl.length) {
         const n = Math.round(info.people / 4);
@@ -393,6 +405,8 @@
     if (!B) return;
     UI.uiAcc += dt;
     UI.slowAcc += dt;
+    // The bench runs in real time, and only while its room is open.
+    if (B.bench && UI.cell && UI.view && UI.view.key === 'bench') B.bench.step(Math.min(dt, 0.25));
     // Lift cars move every frame for smoothness.
     if (UI.cars && UI.cars.length && UI.liftRows && !UI.cell) {
       for (let i = 0; i < 2; i++) {
@@ -499,10 +513,12 @@
     $('#r-level').textContent = v.level;
     const wrap = $('#schem-wrap'), sc = $('#schem');
     wrap.classList.toggle('htmlmode', !!v.html);
+    $('#room').classList.toggle('htmlview', !!v.html);
     if (v.html) {
       sc.style.transform = '';
       sc.innerHTML = v.render();
-      UI.binder = () => {};
+      UI.binder = v.G ? makeBinder(sc, B, v.G) : () => {};
+      UI.binder();
       UI.htmlLive = v.live;
     } else {
       sc.innerHTML = v.svg;
@@ -524,6 +540,7 @@
       const parts = UI.htmlLive();
       for (const sel in parts) { const el = $(sel); if (el) el.innerHTML = parts[sel]; }
     }
+    if (UI.view.afterLive) UI.view.afterLive();
     if (UI.sideTab === 'status') { const el = $('#side-status'); if (el) el.innerHTML = UI.view.side(); }
     else if (UI.sideTab === 'points') updatePoints($('#side-body'));
     else if (UI.sideTab === 'trend' && UI.slowAcc < 0.11) drawTrends();
@@ -684,6 +701,13 @@
       if (s.on >= s.off) s[which === 'on' ? 'on' : 'off'] = which === 'on' ? s.off - 0.5 : s.on + 0.5;
       return UI.renderView();
     }
+    if (a.startsWith('bench:')) return benchAct(B.bench, a.split(':'));
+    if (a.startsWith('rel:')) {
+      const [id, tag] = a.slice(4).split('|');
+      if (B.eq[id]) delete B.eq[id].ovr[tag];
+      UI.toast(`${tag} on ${id} released to automatic.`, 'green');
+      return UI.renderView();
+    }
     if (a.startsWith('fsp:')) { B.fcuSp = OS.clamp(B.fcuSp + +a.slice(4), 16, 26); return UI.renderView(); }
     switch (a) {
       case 'opt': B.sched.opt = !B.sched.opt; return UI.renderView();
@@ -698,6 +722,36 @@
     if (msg) UI.toast(msg);
     if (UI.view && UI.view.html) UI.renderView(); else UI.renderSide();
     void t;
+  }
+  function benchAct(b, parts) {
+    const [, k, v] = parts;
+    const clamp = OS.clamp;
+    switch (k) {
+      case 'mode':
+        if (v === 'AUTO' && b.mode !== 'AUTO') { b.i = b.man; b.out = b.man; b.lastE = 0; }
+        if (v === 'MAN' && b.mode === 'AUTO') b.man = Math.round(b.out);
+        b.mode = v;
+        return UI.renderView();
+      case 'fan': b.fanCmd = !b.fanCmd; break;
+      case 'sp': b.sp = clamp(b.sp + +v, 16, 40); break;
+      case 'tune': Object.assign(b, { slow: { kp: 3, ti: 90, td: 0 }, good: { kp: 8, ti: 25, td: 0 }, fast: { kp: 30, ti: 8, td: 0 } }[v]); UI.toast({ slow: 'Sluggish: low gain, long integral time. It gets there… eventually.', good: 'Good: settles with a little overshoot.', fast: 'Too aggressive: watch it hunt.' }[v], 'green'); break;
+      case 'kp': b.kp = clamp(b.kp + +v, 1, 60); break;
+      case 'ti': b.ti = clamp(b.ti + +v, 5, 300); break;
+      case 'td': b.td = clamp(b.td + +v, 0, 20); break;
+      case 'speed': b.speed = +v; break;
+      case 'mm': b.meterMode = v; break;
+      case 'pt': b.meterPt = v; break;
+      case 'gun': b.gun = +v > 0 ? 15 : -15; break;
+      case 'f': b.faults[v] = !b.faults[v]; break;
+      case 'mys': b.startMystery(); return UI.renderView();
+      case 'endmys': case 'reset': b.reset(); return UI.renderView();
+      case 'ans': {
+        const ok = b.answer(v);
+        UI.toast(ok ? '<b>Correct!</b> Well found.' : '<b>Not that one.</b> Test some more before you guess again.', ok ? 'green' : 'amber');
+        if (ok) UI.renderView();
+        return;
+      }
+    }
   }
   UI.goLoc = (loc) => {
     if (UI.cell && UI.cell.id === loc) return;
@@ -931,8 +985,14 @@
     try { done = JSON.parse(localStorage.getItem('outstation.done') || '[]'); } catch (e) { done = []; }
     const cards = OS.SCENARIOS.map((sc) => `<button class="sccard ${done.includes(sc.id) ? 'done' : ''}" data-m="sc:${sc.id}"><small>${esc(sc.kicker)}</small><b>${esc(sc.title)}</b><span>${esc(sc.blurb || sc.brief)}</span><span class="lvlpips">${[1, 2, 3].map((i) => `<i class="${sc.level >= i ? 'on' : ''}"></i>`).join('')}</span></button>`).join('');
     UI.modal(`${welcome ? `<div class="kick">Welcome to Outstation</div><h2>Halcyon House needs you</h2><p>This is a working office building in a side-on cutaway. Every room is live: boilers, pumps, an AHU, fan coils, metering, leak detection, fire alarm hooks and the BMS network all run on a real control strategy.</p><p>Tap a room to fly in. Tap any piece of kit to see what it is, its BMS points and what you would measure on its terminals. Then fix whatever breaks.</p>` : '<div class="kick">Scenarios</div><h2>Pick a job</h2>'}
-      <div class="sclist">${cards}</div>`);
+      <div class="sclist"><button class="sccard bench" data-m="bench"><small>New to controls? Start here</small><b>Training room</b><span>One outstation wired to a valve, a sensor, a pressure transmitter and a fan. Move the signals, read them with a meter, tune a PID loop, find a hidden fault.</span></button>${cards}</div>`);
     UI.modalHandler = (m) => {
+      if (m === 'bench') {
+        UI.closeModal();
+        UI.onStart(OS.SCENARIOS.find((s) => s.id === 'sandbox'));
+        UI.openCell('g-train', true);
+        return;
+      }
       if (m.startsWith('sc:')) {
         const sc = OS.SCENARIOS.find((s) => s.id === m.slice(3));
         UI.closeModal();

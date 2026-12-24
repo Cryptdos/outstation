@@ -7,7 +7,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const out = process.argv[2] || '/tmp/shots';
 fs.mkdirSync(out, { recursive: true });
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
 const srv = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0].split('#')[0]);
   if (p === '/') p = '/index.html';
@@ -24,15 +24,14 @@ const srv = http.createServer((req, res) => {
     const page = await ctx.newPage();
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(`[${name}] ${m.type()}: ${m.text()}`); });
     page.on('pageerror', (e) => errors.push(`[${name}] pageerror: ${e.message}\n${e.stack}`));
-    await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
-    await page.goto('http://localhost:8123/', { waitUntil: 'load' });
+      await page.goto('http://localhost:8123/', { waitUntil: 'load' });
     await page.waitForTimeout(1200);
     await page.screenshot({ path: `${out}/${name}-0-welcome.png` });
     await page.click('#modal [data-m=close]');
     await page.waitForTimeout(600);
     await page.screenshot({ path: `${out}/${name}-1-overview.png` });
     if (!mobile) await page.screenshot({ path: `${out}/${name}-1b-overview-full.png`, fullPage: true });
-    const rooms = ['b3-energy', 'rf-ahu', 'L4-n', 'g-head', 'g-fire', 'b2-water', 'b3-sump', 'b2-lv', 'rf-chw', 'rf-lifts'];
+    const rooms = ['b3-energy', 'rf-ahu', 'L4-n', 'g-head', 'g-fire', 'g-train', 'b2-water', 'b3-sump', 'b2-lv', 'rf-chw', 'rf-lifts'];
     for (const id of rooms) {
       await page.evaluate((i) => OS.UI.goLoc(i), id);
       await page.waitForTimeout(700);

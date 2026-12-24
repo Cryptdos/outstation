@@ -4,7 +4,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..');
 const out = process.argv[2] || '/tmp/play';
 fs.mkdirSync(out, { recursive: true });
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 const srv = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]); if (p === '/') p = '/index.html';
   const f = path.join(root, p);
@@ -19,7 +19,6 @@ const log = (...a) => console.log('·', ...a);
   const errs = [];
   page.on('pageerror', (e) => errs.push('pageerror: ' + e.message + '\n' + e.stack));
   page.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED/.test(m.text())) errs.push('console: ' + m.text()); });
-  await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
   await page.goto('http://localhost:8124/');
   await page.waitForTimeout(800);
   // Pick the cold snap scenario from the welcome picker.

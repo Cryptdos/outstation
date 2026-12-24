@@ -30,7 +30,7 @@
       lv: 'G', name: 'Ground', cells: [
         { id: 'g-fire', title: 'Reception', sub: 'Fire alarm panel', view: 'fire', icon: 'reception' },
         { id: 'g-head', title: 'Security office', sub: 'BMS head end', view: 'head', icon: 'headend' },
-        { id: 'g-cafe', title: 'Café', sub: 'Kitchen extract', locked: true, icon: 'cafe' },
+        { id: 'g-train', title: 'Training room', sub: 'Signal bench', view: 'bench', icon: 'bench' },
       ],
     },
     {
@@ -83,6 +83,7 @@
       this.ahu = new OS.AHU(this);
       this.sump = new OS.Sump(this);
       this.lifts = new OS.Lifts(this);
+      this.bench = OS.Bench ? new OS.Bench() : null;
       this.zones = [];
       this.floors.forEach((f) => f.zones.forEach((z) => this.zones.push(z)));
       this.setupTickets();
@@ -244,6 +245,8 @@
       this.fire.alarms();
       this.lifts.alarms();
       this.net.alarms();
+      const n = this.overrides().length;
+      this.sim.alarms.set('ovr', n > 0, { text: `${n} BMS point${n > 1 ? 's' : ''} left in override`, pri: 3, loc: 'g-head' });
     }
 
     setupTickets() {
@@ -331,6 +334,15 @@
       for (const f of this.floors) T.add(`L${f.n}.kw`, `Level ${f.n} power`, 'kW', () => f.kw);
     }
 
+    // Every BMS point currently forced from the head end.
+    overrides() {
+      const out = [];
+      for (const id in this.eq) {
+        const e = this.eq[id];
+        for (const k in e.ovr) if (e.ovr[k] !== undefined && e.ovr[k] !== null) out.push({ id, name: e.name, tag: k, v: e.ovr[k] });
+      }
+      return out;
+    }
     // Status summary for a cell in the overview.
     cellAlarm(cellId) { return this.sim.alarms.worstAt([cellId]); }
   }

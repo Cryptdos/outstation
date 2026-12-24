@@ -701,12 +701,15 @@
       this.pHC = pt('AHU-01.HC', 'LTHW heating coil & valve', 'coil-h', {
         points: () => [
           P('HTG', 'Heating valve', 'AO', () => a.cmd.hv, '%', () => OS.wire.v010(a.cmd.hv), { ovr: 'pct', owner: a, otag: 'HTG' }),
-          P('HTG-POS', 'Valve position (actual)', 'AI', () => a.hv, '%', OS.wire.soft),
+          P('HTG-FB', 'Valve position feedback', 'AI', () => a.hvFbV * 10, '%', () => a.hvFbV.toFixed(2) + ' V'),
         ],
         status: () => [['Command', OS.f0(a.cmd.hv) + ' %'], ['Valve actual', OS.f0(a.hv) + ' %'], ['Heat output', OS.f0(a.Qh) + ' kW'], ['Air off coil', OS.f1(a.Thc) + ' °C']],
       });
       this.pCC = pt('AHU-01.CC', 'CHW cooling coil & valve', 'coil-c', {
-        points: () => [P('CLG', 'Cooling valve', 'AO', () => a.cmd.cv, '%', () => OS.wire.v010(a.cmd.cv), { ovr: 'pct', owner: a, otag: 'CLG' })],
+        points: () => [
+          P('CLG', 'Cooling valve', 'AO', () => a.cmd.cv, '%', () => OS.wire.v010(a.cmd.cv), { ovr: 'pct', owner: a, otag: 'CLG' }),
+          P('CLG-FB', 'Valve position feedback', 'AI', () => a.cv, '%', () => (a.cv / 10).toFixed(2) + ' V'),
+        ],
         status: () => [['Command', OS.f0(a.cmd.cv) + ' %'], ['Valve actual', OS.f0(a.cv) + ' %'], ['Cooling output', OS.f0(a.Qc) + ' kW'], ['Cooling allowed', a.coolOK ? 'Yes' : 'No — outside air below 12 °C']],
       });
       this.pFS = pt('AHU-01.FS', 'Frost thermostat', 'froststat', {
@@ -753,6 +756,8 @@
       });
     }
     get satMeas() { return this.Tsa + (this.pSAT.faults.drift ? 4 : 0); }
+    // An actuator switched to 2–10 V also sends 2–10 V feedback, which a 0–10 V input reads 20 % high at the bottom.
+    get hvFbV() { return this.pHC.faults.v2to10 ? 2 + (8 * this.hv) / 100 : this.hv / 10; }
     get coolOK() { return this.B.oatSensor > 12; }
     get running() { return this.mode === 'RUN'; }
     resetFrost() {

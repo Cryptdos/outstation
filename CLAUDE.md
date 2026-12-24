@@ -5,7 +5,8 @@ A 2D BMS training game: a cutaway office building (Halcyon House) where every ro
 ## Rules
 
 - No build step and no bundling. Use plain classic `<script>` files on a global `OS` namespace, so the game runs from `file://`, on itch.io and on GitHub Pages.
-- Keep the simulation files (`util`, `sim`, `plant`, `building`, `faults`, `scenarios`) free of DOM code. They must run headless in Node.
+- Keep the simulation files (`util`, `sim`, `plant`, `building`, `faults`, `scenarios`, `bench`) free of DOM code. They must run headless in Node.
+- Fonts are bundled in `fonts/`. Don't add links to font or script CDNs: the game has to work offline and inside sandboxed frames.
 - The building is fictional. Never commit real site drawings, client names, addresses, IPs or drawing numbers. Real as-built drawings were used only as a reference for what plant a 10-storey office has.
 - It must work on a phone (390 px wide) as well as a desktop. Check both with `tools/shoot.js`.
 - Write for people learning the trade: plain words, and say what a meter would read on the terminals.
@@ -16,16 +17,18 @@ A 2D BMS training game: a cutaway office building (Halcyon House) where every ro
 - Equipment extends `Equip` (or `Part` for pieces of a bigger unit). Each provides `points()`, `status()`, `actions()` and `findings()`, and keeps its faults as flags in `faults`. `OS.FAULT_INFO[flag]` gives the inspection finding and the repair text. Overrides live in `eq.ovr[tag]` and are read with `eq.o(tag, value)`.
 - Views (`js/views.js`) return SVG with `data-t`, `data-c`, `data-w`, `data-lvl`, `data-rot`, `data-op`, `data-fill`, `data-show` and `data-tr` attributes. `UI.makeBinder` updates these from the getters in each view's `G` object. `data-eq="ID"` makes an element open that equipment's sheet.
 - Scenarios define `setup` (runs before the prewarm), `start` (after it), `goals` with `check(B, st)`, and `hints`. The UI sets `st['open:<type>']`, `st['insp:<id>']` and `st.traced`.
+- The training room (`g-train`) runs `OS.Bench` from `js/bench.js`. It steps in real time from the UI frame loop (`bench.speed` ½×, 1×, 4×), not with the building's clock. Its view draws the rig twice, landscape and portrait, and CSS container queries pick one.
 
 ## Testing
 
 ```sh
 for f in js/*.js; do node --check "$f"; done
 node tools/test-scenarios.js     # every scenario should end DONE: true
+node tools/test-bench.js         # signal bench readings, faults and PID tunings
 node tools/shoot.js /tmp/shots   # look at the screenshots, desktop and phone
 node tools/play.js /tmp/play     # real clicks through a scenario
 ```
 
 ## Ideas not done yet
 
-The locked rooms with hazard tape are the roadmap: café kitchen extract with a gas interlock, changing-room AHU and trace heating, comms room critical cooling, bin store extract, and DHW plant with pasteurisation. Further ideas: a drag-and-wire sandbox for I/O, a multimeter tool that probes terminals, BACnet/Modbus packet detail, optimum start learning, and holiday calendars.
+The locked rooms with hazard tape are the roadmap: changing-room AHU and trace heating, comms room critical cooling, bin store extract, and DHW plant with pasteurisation. Further ideas: a café kitchen extract with a gas interlock, a drag-and-wire sandbox for I/O, taking the bench's multimeter out into the plant rooms, BACnet/Modbus packet detail, optimum start learning, and holiday calendars.
