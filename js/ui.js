@@ -596,6 +596,9 @@
     const body = $('#side-body');
     const v = UI.view;
     if (!v) return;
+    const sideKey = (UI.cell && UI.cell.id) + '|' + UI.sideTab, sideTop = UI.sideFor === sideKey ? body.scrollTop : 0;
+    UI.sideFor = sideKey;
+    requestAnimationFrame(() => { if (sideTop && UI.sideFor === sideKey) body.scrollTop = sideTop; });
     if (UI.sideTab === 'status') {
       body.innerHTML = `<div id="side-status">${v.side()}</div>${ctlHere()}${roomTickets()}`;
     } else if (UI.sideTab === 'points') {
@@ -886,6 +889,9 @@
   UI.renderSheet = () => {
     const B = UI.B, eq = B.eq[UI.sel];
     if (!eq) return;
+    const oldBody = $('#sheet .body');
+    const keepTop = oldBody && UI.sheetFor === eq.id ? oldBody.scrollTop : 0;
+    UI.sheetFor = eq.id;
     const info = OS.INFO[eq.type] || { title: eq.type };
     const stale = eq.node && !B.net.commsOK(eq.node);
     const acts = eq.actions().filter((a) => a.show !== false);
@@ -906,6 +912,8 @@
         <h3 class="sec">BMS points</h3><div id="sh-points">${pointsHtml([eq.id], false)}</div>
       </div>`;
     UI.updateSheet();
+    const nb = $('#sheet .body');
+    if (nb && keepTop) nb.scrollTop = keepTop;
   };
   // The controller this sheet is: an outstation, a floor panel or an FCU controller.
   function ctlOfEq(eq) {

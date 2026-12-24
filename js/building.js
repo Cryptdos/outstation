@@ -109,6 +109,8 @@
       // Every hardwired point on its controller terminal, and what the wiring does to it.
       this.io = OS.IO ? new OS.IO(this) : null;
       if (this.io) this.io.build();
+      // "What happened": follows the building after someone changes something.
+      this.trail = OS.Trail ? new OS.Trail(this) : null;
       this.setupTickets();
       this.setupTrends();
       this.seedState();
@@ -335,6 +337,7 @@
         this.alarmAcc += dt;
         if (this.alarmAcc >= 2) { this.alarmAcc = 0; this.alarms(); }
         s.tickets.update(dt);
+        if (this.trail) this.trail.tick();
       }
       s.trends.update(dt);
       s.step(dt);

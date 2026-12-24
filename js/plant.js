@@ -1168,8 +1168,8 @@
       Object.assign(this, { T: 19, Ts: 18.6, co2: 460, people: 0, sp: 21, adj: 0, occ: false, fan: 0, fanAct: 0, fanCmd: 0, hvCmd: 0, cvCmd: 0, hv: 0, cv: 0, window: false });
       Object.assign(this, { unoccHeat: false, unoccCool: false, Qh: 0, Qc: 0, q: 0, light: 0, pir: false, presence: false, absentT: 9999 });
       Object.assign(this, { mode: 'Unoccupied', state: 'Economy', comms: true, lastSp: 21, lastOcc: false, lastStop: false, spH: 14, spC: 28, vent: 0, ventCmd: false });
-      this.hp = new OS.PI(25, 600, 0, 100);
-      this.cp = new OS.PI(25, 600, 0, 100, true);
+      // Its program: the standard FCU strategy, as function blocks.
+      this.strat = new OS.Strategy(OS.STRATS.fcu, this);
       this.fanKw = 0;
       this.equipKw = 0;
       this.lightKw = 0;
@@ -1192,80 +1192,40 @@
     get adjSeen() { return this.io('ADJ', this.adj); }
     get winSeen() { return this.io('WIN', this.window); }
     get co2Meas() { return this.io('CO2', this.co2); }
+    // The controller runs its strategy (js/logic.js): function blocks from its inputs to its outputs.
     control(dt, comms) {
-      const B = this.B, F = this.f, E = B.eff;
+      const B = this.B, F = this.f, S = this.strat;
       this.comms = comms;
-      // With comms, the controller follows its floor controller. Without, it falls back to its local defaults.
       if (comms) { this.lastOcc = F.occupiedNow(); this.lastSp = B.fcuSp; this.lastStop = F.optStop; }
-      const occ = comms ? this.lastOcc : true;
-      const fireStop = F.fireCmd && comms;
+      S.run(dt);
+      // Its outputs, by position in the strategy's list (OS.STRATS.fcu.outs).
+      const V = S.v, x = S.slots;
+      const off = V[x[0]] !== 0, occ = V[x[1]] !== 0, t = V[x[2]];
       this.occ = occ;
-      this.presence = this.io('PIR', this.people > 0.5 || !!F.ltg.faults.pirStuck);
-      // Standby only counts inside office hours, so optimum start warms the floor to full comfort.
-      const inHours = comms && B.inSchedFloor(F);
-      this.absentT = this.presence || !inHours ? 0 : this.absentT + dt;
-      const sp = this.o('SP', (comms ? this.lastSp : 21) + this.adjSeen);
-      this.sp = sp;
-      let hv = 0, cv = 0, fan = 0;
-      const t = this.Tmeas;
-      // The window contact is closed with the window shut, so a broken wire looks like an open window.
-      const win = this.winSeen;
-      const off = win || fireStop || !B.lv.ok('floors') || this.faults.ctrlDead || this.iso;
+      this.absentT = V[x[3]];
+      this.sp = V[x[4]];
+      if (!off) { if (occ) { this.spH = V[x[5]]; this.spC = V[x[6]]; } else { this.spH = V[x[7]]; this.spC = V[x[8]]; } }
+      this.unoccHeat = V[x[9]] !== 0;
+      this.unoccCool = V[x[10]] !== 0;
+      this.fan = V[x[11]];
+      this.hvCmd = V[x[12]];
+      this.cvCmd = V[x[13]];
+      this.fanCmd = V[x[14]];
+      this.ventCmd = V[x[15]] !== 0;
+      // In words, for the head end.
       if (off) {
         this.state = 'Off';
-        this.mode = this.iso ? 'Off — isolator switched off' : win ? 'Off — window open' : fireStop ? 'Off — fire alarm' : this.faults.ctrlDead ? 'Controller dead' : 'Off — no power';
-        this.hp.reset(); this.cp.reset();
-        this.fan = 0;
+        this.mode = this.iso ? 'Off — isolator switched off' : V[x[16]] !== 0 ? 'Off — window open' : V[x[17]] !== 0 ? 'Off — fire alarm' : this.faults.ctrlDead ? 'Controller dead' : 'Off — no power';
       } else if (occ) {
-        // Comfort when people are here. Standby (a wider band) once the zone has been empty for 20 minutes.
-        const standby = inHours && E.standby && this.absentT > 1200;
-        const coast = comms && this.lastStop; // optimum stop: let the floor drift to closing time
-        const db = coast ? 1.5 : standby ? 2 : 0.5;
-        this.spH = sp - db;
-        this.spC = sp + db + (B.shed.stage >= 2 ? 1 : 0); // demand limiting: cool 1 K later
-        let h = this.hp.update(this.spH, t, dt, true);
-        let c = this.cp.update(this.spC, t, dt, true);
-        if (t < sp) { this.cp.reset(); c = 0; }
-        if (t > sp) { this.hp.reset(); h = 0; }
-        hv = h; cv = c;
-        const d = Math.max(h, c);
-        // Fan: low speed all the time in comfort; off in the deadband in standby and when coasting.
-        const minFan = standby || coast ? 0 : 1;
-        if (this.fan < minFan) this.fan = minFan;
-        if (d > 0 && this.fan === 0) this.fan = 1;
-        if (this.fan === 1 && d > 40) this.fan = 2;
-        else if (this.fan === 2 && d > 75) this.fan = 3;
-        else if (this.fan === 3 && d < 60) this.fan = 2;
-        else if (this.fan === 2 && d < 28) this.fan = 1;
-        else if (this.fan === 1 && d === 0 && minFan === 0) this.fan = 0;
-        fan = this.fan;
+        const standby = V[x[18]] !== 0, coast = V[x[19]] !== 0, h = V[x[20]], c = V[x[21]];
         const what = h > 0 ? 'heating' : c > 0 ? 'cooling' : 'deadband';
         const early = comms && F.optStart && !B.inSchedFloor(F);
         this.state = coast ? 'Optimum stop' : standby ? 'Standby' : 'Comfort';
         this.mode = early ? (F.optMode === 'cool' ? 'Optimum start · pre-cooling' : 'Optimum start · warming up') : coast ? 'Optimum stop · coasting' : standby ? `Standby (empty) · ${what}` : `Comfort · ${what}`;
       } else {
-        // Unoccupied: setback heating and setup cooling, with frost protection underneath.
-        const sb = E.setback, su = E.setup;
-        if (t < sb || t < 8) this.unoccHeat = true;
-        if (t > Math.max(sb, 8) + 1.5) this.unoccHeat = false;
-        if (t > su) this.unoccCool = true;
-        if (t < su - 1.5) this.unoccCool = false;
-        if (B.purge.active) this.unoccCool = false; // the night air is doing the cooling
-        this.spH = Math.max(sb, 8);
-        this.spC = su;
-        hv = this.unoccHeat ? 100 : 0;
-        cv = this.unoccCool && !this.unoccHeat ? 100 : 0;
-        fan = this.unoccHeat || this.unoccCool ? 2 : 0;
-        this.fan = fan;
         this.state = t < 8 ? 'Protection' : 'Economy';
         this.mode = this.unoccHeat ? (t < 9 ? 'Frost protection' : 'Setback heating') : this.unoccCool ? 'Setup cooling' : B.purge.active ? 'Unoccupied · night cooling' : 'Unoccupied';
-        this.hp.reset(); this.cp.reset();
       }
-      // Night cooling opens the motorised high-level vents.
-      this.ventCmd = !!(comms && B.purge.active && !off && !occ);
-      this.hvCmd = this.o('HTG', hv);
-      this.cvCmd = this.o('CLG', cv);
-      this.fanCmd = this.o('FAN', fan);
     }
     physics(dt, q) {
       const B = this.B, sim = B.sim, oat = B.oat;

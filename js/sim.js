@@ -37,6 +37,7 @@
       } else if (a && a.active) {
         a.active = false;
         a.tClear = this.sim.t;
+        this.sim.emit('alarmClear', a);
       }
     }
     isActive(id) {
