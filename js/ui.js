@@ -1085,12 +1085,16 @@
       <div class="meter"><div class="mdisp" id="m-disp">--</div><div class="mnote" id="m-note"></div></div>
       <div class="seg mseg">${modes.map(([k, l]) => `<button data-m="mode:${k}" class="${st.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="seg mseg"><button data-m="lift" class="${st.lifted ? 'on' : ''}">${st.lifted ? 'Wire lifted — put it back' : 'Lift one wire'}</button></div>`;
+    // Scenarios can check what was measured: st['meter:<id>|<tag>:<mode>'] and ':lift' when a wire was lifted.
+    const note = () => { if (UI.B.st) UI.B.st[`meter:${key}:${st.mode}${st.lifted ? ':lift' : ''}`] = true; };
     const live = () => { const r = meterRead(st); const d = $('#m-disp'), n = $('#m-note'); if (d) d.textContent = r.d; if (n) n.textContent = r.n; };
+    note();
     UI.modal(body(), live);
     live();
     UI.modalHandler = (m) => {
       if (m.startsWith('mode:')) st.mode = m.slice(5);
       if (m === 'lift') st.lifted = !st.lifted;
+      note();
       $('#modal-card').innerHTML = `<button class="btn icon x" data-m="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` + body();
       live();
     };

@@ -2029,7 +2029,7 @@
       });
       this.sensor.hands = { sens: { kind: 'sens', label: 'Sensor wires' } };
     }
-    get Tmeas() { const h = this.sensor.hand.sens; return h === 'open' ? -40 : h === 'short' ? 150 : this.T; }
+    get Tmeas() { const h = this.sensor.hand.sens; return h === 'open' || this.sensor.faults.openCct ? -40 : h === 'short' ? 150 : this.T; }
     get sensorBad() { const t = this.Tmeas; return t < 0 || t > 60; }
     control(dt) {
       const B = this.B, s = this.sim, pw = B.lv.ok('ess');

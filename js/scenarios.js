@@ -378,6 +378,25 @@
       ],
     },
     {
+      id: 'meter', blurb: 'The comms room is freezing and the racks are dripping. Get your meter out.', title: 'Freezing comms room', kicker: 'Multimeter', level: 1,
+      season: 'winter', day: 3, hour: 10.0, pre: 6 * H,
+      brief: 'IT say the comms room is like a fridge: 12 °C, and there is condensation on the racks. Both cooling units are running flat out. The head end says the room is −40 °C, which it obviously isn’t. The floor tiles were up last week for new data cables. Prove what is wrong with your meter before you call anyone.',
+      setup: (B) => { B.comms.sensor.faults.openCct = true; },
+      start: (B) => { B.comms.T = 12; },
+      goals: [
+        { text: 'Open the comms room sensor’s points', check: (B, st) => st['open:sensor'] || st['insp:TT-COMMS'] },
+        { text: 'Measure the sensor in ohms, with a wire lifted', check: (B, st) => st['meter:TT-COMMS|T:ohm:lift'] },
+        { text: 'Get the cable fixed', check: (B) => !B.comms.sensor.faults.openCct },
+        { text: 'Comms room back between 21 and 26 °C', check: (B) => B.comms.T >= 21 && B.comms.T <= 26 },
+        { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Open the comms room in basement 1 and tap the room sensor. Look at its BMS point.',
+        'Tap ⎓ on the sensor point. Ohms are only worth reading with the sensor out of circuit: lift a wire.',
+        'OL means an open circuit: a broken wire or a dead sensor. Either way the callout is justified now.',
+      ],
+    },
+    {
       id: 'heatwave', blurb: 'A heatwave, a warm building at 20:00, and night cooling switched off.', title: 'Heatwave', kicker: 'Energy', level: 2,
       season: 'summer', day: 1, hour: 20.0, pre: 10 * H, oatOffset: 3,
       brief: 'Third day of a heatwave. A chiller was out of action this afternoon, the offices hit 26 °C, and the concrete is still holding all that heat. Night cooling has been switched off since someone complained about fan noise. Use the cool night air to get ahead of tomorrow, so the chillers are not pre-cooling before the tenants even arrive.',

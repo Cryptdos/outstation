@@ -4,6 +4,7 @@
 
   // What an engineer finds on inspection, and what the repair does. Keyed by fault flag.
   OS.FAULT_INFO = {
+    openCct: { find: 'The sensor cable has been crushed under a floor tile and the cores are broken. With the wires lifted the meter reads OL: an open circuit.', fix: 'Damaged cable replaced and the sensor reconnected. It reads the room again.' },
     thTrip: { find: 'The trace heating circuit’s RCD has tripped. Water has got into a junction box on the ramp wall: the cable is earth-leaking.', fix: 'Junction box dried out and resealed, insulation tested, RCD reset. The circuit reports healthy.' },
     statStuck: { find: 'The thermostat contact is welded shut / stuck: it no longer switches with temperature.', fix: 'Thermostat replaced and tested.' },
     sched24: { find: 'The heaters’ time schedule has been set to on all day, every day.', fix: 'Time schedule put back to weekdays 06:00–09:30 and 16:00–19:30.' },
@@ -107,6 +108,7 @@
     { group: 'Water', id: 'float', name: 'Tank float valve sticks open', apply: (B) => { B.eq.CWST.faults.floatStuck = true; } },
     { group: 'Comms room', id: 'acfan', name: 'Duty cooling unit: condenser fan seizes', apply: (B) => { (B.comms.duty ? B.comms.b : B.comms.a).faults.condFan = true; } },
     { group: 'Comms room', id: 'acgas', name: 'Duty cooling unit short of refrigerant', apply: (B) => { (B.comms.duty ? B.comms.b : B.comms.a).faults.gasLeak = true; } },
+    { group: 'Comms room', id: 'ttcable', name: 'Comms room sensor cable broken', apply: (B) => { B.comms.sensor.faults.openCct = true; } },
     { group: 'Comms room', id: 'acfilt', name: 'Cooling unit filters clogged (both)', apply: (B) => { B.comms.a.faults.filter = true; B.comms.b.faults.filter = true; } },
     { group: 'Small rooms', id: 'binfan', name: 'Bin store fan belt snaps', apply: (B) => { B.bins.fan.faults.belt = true; } },
     { group: 'Small rooms', id: 'dry24', name: 'Drying room heaters scheduled 24/7', apply: (B) => { B.dry.faults.sched24 = true; } },
