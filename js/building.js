@@ -106,6 +106,9 @@
       this.wiring = OS.Wiring ? new OS.Wiring() : null;
       this.zones = [];
       this.floors.forEach((f) => f.zones.forEach((z) => this.zones.push(z)));
+      // Every hardwired point on its controller terminal, and what the wiring does to it.
+      this.io = OS.IO ? new OS.IO(this) : null;
+      if (this.io) this.io.build();
       this.setupTickets();
       this.setupTrends();
       this.seedState();
@@ -114,9 +117,9 @@
     get oat() { return this.sim.oat; }
     get oatSensor() {
       const p = this.ahu && this.ahu.pOAT;
-      if (p && p.hand.sens === 'open') return -40;
-      if (p && p.hand.sens === 'short') return 150;
-      return p && p.faults.oatFault ? 24 + (this.sim.hour > 12 ? 1 : 0) : this.sim.oat;
+      if (!p) return this.sim.oat;
+      const h = p.hand.sens;
+      return p.io('OAT', h === 'open' ? -40 : h === 'short' ? 150 : p.faults.oatFault ? 24 + (this.sim.hour > 12 ? 1 : 0) : this.sim.oat);
     }
     floor(n) { return this.floors[n - 1]; }
     zone(id) { return this.eq[id]; }
@@ -159,6 +162,7 @@
       }
       for (const c of this.lifts.cars) if (c.off) out.push({ id: 'LIFTS', name: c.id, key: 'car:' + c.id, note: c.id + ' switched off at its controller.' });
       for (const f of this.floors) if (f.leakTest) out.push({ id: 'LEAK-' + f.n, name: `Level ${f.n} leak cable`, key: 'test', note: 'Water poured on the leak cable for a test.' });
+      if (this.io) for (const c of this.io.changes()) out.push({ id: c.t.eq || c.t.ctl, name: `${c.t.ctl} terminal ${c.t.name}`, key: 'wire:' + c.key, note: c.text });
       return out;
     }
     // What a good energy engineer would question right now. Text plus where to look.
@@ -204,6 +208,7 @@
       return out;
     }
     putBack(id, key) {
+      if (key.startsWith('wire:')) { if (this.io) this.io.asDrawn(key.slice(5)); return; }
       if (id === 'LIFTS' && key.startsWith('car:')) { const c = this.lifts.cars.find((x) => 'car:' + x.id === key); if (c) c.off = false; return; }
       if (key === 'test') { const f = this.floor(+id.split('-')[1]); f.leakTest = false; f.leakWet = !!f.leak.faults.leak; return; }
       const e = this.eq[id];

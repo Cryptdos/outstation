@@ -4,6 +4,7 @@
   const { f0, f1, f2 } = OS;
 
   /* ---------- Generic helpers ---------- */
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const runCls = (e) => {
     if (!e) return '';
     const c = [];
@@ -995,6 +996,30 @@
         : '<p class="legend-note">Nothing. Open any piece of kit and use its Hands-on controls to shut a valve, switch off an isolator or unplug a sensor.</p>';
       return h;
     };
+    // Every controller and its I/O, as the head end sees them over the network.
+    const ctlListHtml = () => {
+      const io = B.io, net = B.net;
+      if (!io) return '';
+      const st = (id) => { const nd = net.node(id); return nd ? nd.status : 'ok'; };
+      const chip = (s) => `<i class="cst ${s}">${s === 'ok' ? 'OK' : s === 'flaky' ? 'FLAKY' : 'OFFLINE'}</i>`;
+      const touched = (id) => io.changes().filter((c) => c.t.ctl === id).length;
+      const ch = io.changes();
+      let h = ch.length
+        ? `<div class="he-banner"><b>Wiring not as drawn (${ch.length}).</b> ${ch.slice(0, 4).map((c) => esc(c.text)).join(' ')}${ch.length > 4 ? ' …' : ''}</div>`
+        : '';
+      h += '<h3 class="sec">Outstations</h3><div class="ctlgrid">';
+      for (const c of io.list.filter((c) => net.node(c.id).kind === 'os')) {
+        const nd = net.node(c.id), n = touched(c.id);
+        h += `<button class="ctlcard" data-act="ctl:${c.id}"><b>${c.id}</b>${chip(st(c.id))}<span>${esc(nd.name.split('·')[1] || '')}</span><small>${c.terms.filter((t) => !t.spare).length} points wired${n ? ` · <em>${n} not as drawn</em>` : ''}</small></button>`;
+      }
+      h += '</div><h3 class="sec">Floor controllers and their FCUs</h3><div class="ctlfloors">';
+      for (let f = 8; f >= 1; f--) {
+        const id = 'FC-' + f, n = touched(id);
+        const fcus = B.floor(f).zones.map((z) => `<button class="fdot ${st(z.id)}${touched(z.id) ? ' warn' : ''}" data-act="ctl:${z.id}" title="${z.id}" aria-label="${z.id}">${z.z}</button>`).join('');
+        h += `<div class="ctlrow"><button class="ctlcard sm" data-act="ctl:${id}"><b>${id}</b>${chip(st(id))}${n ? '<em>wiring</em>' : ''}</button><div class="fdots">${fcus}</div></div>`;
+      }
+      return h + '</div>';
+    };
     // A decoded poll: what the head end sent to one device, how it got there, and what came back.
     const devInst = (nd) => nd.kind === 'fcu' ? 10000 + nd.floor * 100 + (nd.trunk.wing === 'S' ? 10 : 0) + nd.idx + 1 : nd.kind === 'fc' ? 2000 + nd.floor : nd.kind === 'os' ? 1000 + +nd.id.slice(3) : nd.kind === 'router' ? 1010 : 1;
     const objOf = (nd) => {
@@ -1058,13 +1083,14 @@
       if (tab === 'eff') return effHtml();
       if (tab === 'sched') return schedHtml();
       if (tab === 'ovr') return `<div id="he-live">${ovrHtml()}</div>`;
+      if (tab === 'io') return `<p class="note">Every controller in the building, with its terminals and what is on them. Tap one to see its I/O: the signal on each terminal and what the BMS makes of it. From here you can only look. To lift a wire or put a meter on a terminal, go to the controller and plug your laptop in.</p><div id="he-live">${ctlListHtml()}</div>`;
       return '';
     };
     const banner = () => (B.net.headUp ? '' : `<div class="he-banner"><b>No network connection.</b> This PC cannot reach anything: every device shows offline and no new alarms can arrive. The building is still running on its own controllers. <button data-eq="NET:HEAD">Check the cable</button></div>`);
     return {
       key: 'head', title: 'BMS head end', level: 'Ground · security office', html: true,
-      render: () => `<div class="html-view"><div class="he-tabs">${[['alarms', 'Alarms'], ['net', 'Network'], ['energy', 'Energy'], ['eff', 'Strategies'], ['sched', 'Schedules'], ['ovr', 'Overrides (' + (B.overrides().length + B.handList().length) + ')']].map(([k, l]) => `<button data-act="htab:${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="he-banner">${banner()}</div>${body()}</div>`,
-      live: () => Object.assign({ '#he-banner': banner() }, tab === 'alarms' ? { '#he-live': alarmsHtml() } : tab === 'energy' ? { '#he-live': energyHtml() } : tab === 'ovr' ? { '#he-live': ovrHtml() } : tab === 'net' ? { '#he-pkt': pktHtml() } : {}),
+      render: () => `<div class="html-view"><div class="he-tabs">${[['alarms', 'Alarms'], ['net', 'Network'], ['energy', 'Energy'], ['eff', 'Strategies'], ['sched', 'Schedules'], ['io', 'Controllers'], ['ovr', 'Overrides (' + (B.overrides().length + B.handList().length) + ')']].map(([k, l]) => `<button data-act="htab:${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="he-banner">${banner()}</div>${body()}</div>`,
+      live: () => Object.assign({ '#he-banner': banner() }, tab === 'alarms' ? { '#he-live': alarmsHtml() } : tab === 'energy' ? { '#he-live': energyHtml() } : tab === 'ovr' ? { '#he-live': ovrHtml() } : tab === 'io' ? { '#he-live': ctlListHtml() } : tab === 'net' ? { '#he-pkt': pktHtml() } : {}),
       netPos: tab === 'net',
       equips: () => B.net.backbone.map((n) => 'NET:' + n.id), trends: [[{ key: 'kw' }, { key: 'gas' }], [{ key: 'lthw.kw' }, { key: 'chw.kw' }], [{ key: 'ahu.qhr' }, { key: 'ahu.kwe' }], [{ key: 'avgT' }, { key: 'oat' }], [{ key: 'water.flow' }]],
       side: () => kv([
@@ -1168,7 +1194,6 @@
   /* ---------- Training room: the wiring bench ---------- */
   function wiringView(B, ui) {
     const W = B.wiring, WC = OS.Wiring;
-    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const short = { G: 'G 24V~', G0: 'G0 0V', DC: '+24V DC' };
     const CW = 420, cx = 96, dx = 300;
     const pos = {};

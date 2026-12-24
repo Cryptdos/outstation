@@ -37,6 +37,16 @@ const srv = http.createServer((req, res) => {
       await page.waitForTimeout(700);
       await page.screenshot({ path: `${out}/${name}-room-${id}.png` });
     }
+    // The head end's list of controllers, and one controller's I/O on a laptop.
+    await page.evaluate(() => OS.UI.goLoc('g-head'));
+    await page.waitForTimeout(400);
+    await page.click('[data-act="htab:io"]');
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${out}/${name}-head-controllers.png` });
+    await page.evaluate(() => OS.UI.ioAct('ctlL:FC-4'));
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${out}/${name}-ctl-FC-4.png` });
+    await page.evaluate(() => { OS.UI.closeModal(); OS.UI.headTab = 'alarms'; });
     // The training room's wiring bench.
     await page.evaluate(() => OS.UI.goLoc('g-train'));
     await page.waitForTimeout(500);

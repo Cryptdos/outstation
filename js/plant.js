@@ -40,6 +40,9 @@
     }
     get sim() { return this.B.sim; }
     o(tag, v) { const x = this.ovr[tag]; return x === undefined || x === null ? v : x; }
+    // Through the wiring at the controller's terminals (see io.js): for an input, what the controller reads;
+    // for an output, what the device gets. With nothing lifted, shorted or crossed, the value passes straight through.
+    io(tag, v) { const W = this.B.io; return W && W.any ? W.see(this, tag, v) : v; }
     hasFault() { for (const k in this.faults) if (this.faults[k]) return true; return false; }
     points() { return []; }
     status() { return []; }
@@ -96,7 +99,7 @@
       this.spd = 0;
       this.run = false;
       this.trip = false;
-      this.proven = false;
+      this._prov = false;
       this.provT = 0;
       this.runT = 0;
       this.hours = o.hours != null ? o.hours : 1000 + Math.floor(B.sim.rng() * 4000);
@@ -104,7 +107,11 @@
       this.hands = { iso: { kind: 'iso', label: 'Local isolator' } };
     }
     get cmdEff() { return !!this.o('EN', this.cmd); }
-    get want() { return this.hoa === 'HAND' || (this.hoa === 'AUTO' && this.cmdEff); }
+    get want() { return this.hoa === 'HAND' || (this.hoa === 'AUTO' && this.io('EN', this.cmdEff)); }
+    // What the BMS sees: run status, trip and the panel switch all come in on volt-free contacts.
+    get proven() { return this.io('RUN', !!this._prov); }
+    get tripSeen() { return this.io('FLT', this.trip); }
+    get autoSeen() { return this.io('AUTO', this.hoa === 'AUTO'); }
     update(dt, power) {
       const want = this.want;
       power = power && !this.iso;
@@ -114,7 +121,7 @@
       }
       this.run = want && power && !this.trip;
       this.runT = this.run ? this.runT + dt : 0;
-      const sc = this.o('SPD', this.spdCmd);
+      const sc = this.io('SPD', this.o('SPD', this.spdCmd));
       const target = this.run ? (this.hoa === 'HAND' ? 100 : this.vsd ? clamp(sc, 0, 100) : 100) : 0;
       this.spd = ramp(this.spd, target, (this.vsd ? 6 : 20) * dt);
       if (this.run) this.hours += dt / 3600;
@@ -124,7 +131,7 @@
     setProven(made, dt) {
       const ok = made && !this.faults.dpsBlocked;
       this.provT = ok ? this.provT + dt : 0;
-      this.proven = this.provT > 3;
+      this._prov = this.provT > 3;
     }
     get elecKw() { return this.run ? this.kw * (this.vsd ? Math.max(0.06, Math.pow(this.spd / 100, 3)) : 1) : 0; }
     reset() {
@@ -137,8 +144,8 @@
       const pts = [
         P('EN', 'Enable command', 'DO', () => this.cmdEff, '', () => OS.wire.relay(this.cmdEff), { ovr: 'bool' }),
         P('RUN', 'Run status (DPS proved)', 'DI', () => this.proven, '', () => OS.wire.contact(this.proven)),
-        P('FLT', 'Trip / fault', 'DI', () => this.trip, '', () => OS.wire.contact(this.trip)),
-        P('AUTO', 'Panel switch in AUTO', 'DI', () => this.hoa === 'AUTO', '', () => OS.wire.contact(this.hoa === 'AUTO')),
+        P('FLT', 'Trip / fault', 'DI', () => this.tripSeen, '', () => OS.wire.contact(this.tripSeen)),
+        P('AUTO', 'Panel switch in AUTO', 'DI', () => this.autoSeen, '', () => OS.wire.contact(this.autoSeen)),
       ];
       if (this.vsd) pts.splice(1, 0, P('SPD', 'Speed demand to VSD', 'AO', () => this.o('SPD', this.spdCmd), '%', () => OS.wire.v010(this.o('SPD', this.spdCmd)), { ovr: 'pct' }));
       return pts;
@@ -147,7 +154,7 @@
       return [
         ['Panel switch', this.hoa],
         ['Motor', this.trip ? 'TRIPPED' : this.run ? 'Running' : 'Stopped'],
-        ['Flow proved (DPS)', this.proven ? 'Yes' : 'No'],
+        ['Flow proved (DPS)', this._prov ? 'Yes' : 'No'],
         this.vsd ? ['Speed', OS.f0(this.spd) + ' %'] : null,
         ['Run hours', OS.f0(this.hours) + ' h'],
       ].filter(Boolean);
@@ -193,7 +200,7 @@
         const p = pp[i];
         if (p.cmd && power) {
           this.wait[i] = p.proven ? 0 : this.wait[i] + dt;
-          if (p.trip || this.wait[i] > this.prove) this.fail[i] = true;
+          if (p.tripSeen || this.wait[i] > this.prove) this.fail[i] = true;
         } else this.wait[i] = 0;
       }
       let r = this.duty;
@@ -209,8 +216,8 @@
       A.set(this.id + ':b', this.fail[1], { text: `${this.b.id} failed to run`, pri: 2, loc: this.loc });
       A.set(this.id + ':both', this.enabled && this.fail[0] && this.fail[1], { text: `${this.label}: both pumps failed`, pri: 1, loc: this.loc });
       for (const p of [this.a, this.b]) {
-        A.set(p.id + ':hoa', p.hoa !== 'AUTO', { text: `${p.id} panel switch not in AUTO (${p.hoa})`, pri: 3, loc: this.loc });
-        A.set(p.id + ':trip', p.trip, { text: `${p.id} tripped`, pri: 2, loc: this.loc });
+        A.set(p.id + ':hoa', !p.autoSeen, { text: `${p.id} panel switch not in AUTO (${p.autoSeen === (p.hoa === 'AUTO') ? p.hoa : 'switch input open'})`, pri: 3, loc: this.loc });
+        A.set(p.id + ':trip', p.tripSeen, { text: `${p.id} tripped`, pri: 2, loc: this.loc });
       }
     }
     resetFails() { this.fail = [false, false]; this.wait = [0, 0]; return 'Pump fail latches reset at the BMS.'; }
@@ -262,7 +269,7 @@
       this.hands = { iso: { kind: 'iso', label: 'Boiler isolator' } };
     }
     update(dt, c) {
-      const want = this.hoa === 'HAND' || (this.hoa === 'AUTO' && this.o('EN', this.cmd));
+      const want = this.hoa === 'HAND' || (this.hoa === 'AUTO' && this.io('EN', this.o('EN', this.cmd)));
       if (want && this.faults.ignition && !this.lockout && c.power) { this.lockout = true; this.reason = 'Ignition failure'; }
       if (this.run && !c.flow) {
         this.noFlowT += dt;
@@ -272,7 +279,8 @@
       const was = this.run;
       this.run = want && !this.lockout && !this.inhibit;
       if (this.run && !was) this.starts++;
-      const sp = this.hoa === 'HAND' ? 80 : this.o('SP', this.sp);
+      // The setpoint arrives as 0–10 V (0–100 °C). With no signal the boiler sees 0 °C and will not fire.
+      const sp = this.hoa === 'HAND' ? 80 : this.io('SP', this.o('SP', this.sp));
       // Burners cannot turn down below about 20 %, so at low load the boiler cycles on its own stat.
       if (this.run && c.T > sp + 2.5) this.atTemp = true;
       if (!this.run || c.T < sp - 2.5) this.atTemp = false;
@@ -282,6 +290,8 @@
       this.Q = this.run ? (Math.max(this.fire, 0) / 100) * this.cap : 0;
       if (this.run) this.hours += dt / 3600;
     }
+    get runSeen() { return this.io('RUN', this.run); }
+    get lockSeen() { return this.io('LOCK', this.lockout); }
     reset() {
       if (!this.lockout) return 'No lockout to reset.';
       this.lockout = false;
@@ -292,8 +302,8 @@
       return [
         P('EN', 'Enable', 'DO', () => !!this.o('EN', this.cmd), '', () => OS.wire.relay(!!this.o('EN', this.cmd)), { ovr: 'bool' }),
         P('SP', 'Flow setpoint to boiler', 'AO', () => this.o('SP', this.sp), '°C', () => OS.wire.v010(this.o('SP', this.sp)), { ovr: 'num', min: 30, max: 85 }),
-        P('RUN', 'Burner running', 'DI', () => this.run && this.fire > 0, '', () => OS.wire.contact(this.run)),
-        P('LOCK', 'Lockout', 'DI', () => this.lockout, '', () => OS.wire.contact(this.lockout)),
+        P('RUN', 'Burner running', 'DI', () => this.runSeen, '', () => OS.wire.contact(this.runSeen)),
+        P('LOCK', 'Lockout', 'DI', () => this.lockSeen, '', () => OS.wire.contact(this.lockSeen)),
         P('FIRE', 'Firing rate', 'AI', () => this.fire, '%', OS.wire.modbus),
       ];
     }
@@ -343,12 +353,14 @@
       this.startsLog = this.startsLog.filter((t) => this.sim.t - t < 3600);
     }
     get cycling() { return this.startsLog.length > 5; }
+    get Pm() { return this.io('PRESS', this.P); }
+    get almSeen() { return this.io('ALM', this.common); }
     get common() { return this.faults.puPump || this.tank < 5 || this.P < 1.0 || this.P > 2.9; }
     points() {
       return [
-        P('PRESS', 'System pressure', 'AI', () => this.P, 'bar', () => OS.wire.ma(this.P, 0, 6)),
-        P('PUMP', 'Make-up pump running', 'DI', () => this.pump, '', () => OS.wire.contact(this.pump)),
-        P('ALM', 'Common alarm', 'DI', () => this.common, '', () => OS.wire.contact(this.common)),
+        P('PRESS', 'System pressure', 'AI', () => this.Pm, 'bar', () => OS.wire.ma(this.Pm, 0, 6)),
+        P('PUMP', 'Make-up pump running', 'DI', () => this.io('PUMP', this.pump), '', () => OS.wire.contact(this.io('PUMP', this.pump))),
+        P('ALM', 'Common alarm', 'DI', () => this.almSeen, '', () => OS.wire.contact(this.almSeen)),
       ];
     }
     status() {
@@ -373,7 +385,7 @@
   class HeatMeter extends Equip {
     constructor(B, id, name, loc, node, cool) {
       super(B, id, name, 'heatmeter', loc, node);
-      Object.assign(this, { cool: !!cool, kw: 0, kwh: 0, flow: 0, tf: 0, tr: 0, pulse: -99 });
+      Object.assign(this, { cool: !!cool, kw: 0, kwh: 0, bmsKwh: 0, flow: 0, tf: 0, tr: 0, pulse: -99 });
       this.today = 0;
     }
     update(dt, qLps, tf, tr) {
@@ -384,12 +396,16 @@
       const before = Math.floor(this.kwh);
       this.kwh += (this.kw * dt) / 3600;
       this.today += (this.kw * dt) / 3600;
-      if (Math.floor(this.kwh) > before) this.pulse = this.sim.t;
+      if (Math.floor(this.kwh) > before) {
+        this.pulse = this.sim.t;
+        // The BMS counts the pulses it receives: with the pulse wire off it stops counting.
+        if (this.io('KWH', true)) this.bmsKwh += Math.floor(this.kwh) - before;
+      }
     }
     points() {
       return [
         P('KW', this.cool ? 'Cooling power' : 'Heat power', 'AI', () => this.kw, 'kW', OS.wire.mbus),
-        P('KWH', 'Energy total', 'AI', () => this.kwh, 'kWh', () => OS.wire.pulse(Math.floor(this.kwh), 'pulses (1/kWh)')),
+        P('KWH', 'Energy total', 'AI', () => this.bmsKwh, 'kWh', () => OS.wire.pulse(this.bmsKwh, 'pulses (1/kWh)')),
         P('FLOW', 'Flow rate', 'AI', () => this.flow, 'm³/h', OS.wire.mbus),
         P('TF', 'Flow temperature', 'AI', () => this.tf, '°C', OS.wire.mbus),
         P('TR', 'Return temperature', 'AI', () => this.tr, '°C', OS.wire.mbus),
@@ -441,7 +457,8 @@
     // Weather compensation: the colder it is outside, the hotter the flow. Off, the boilers make 80 °C water all year.
     get comp() { return this.B.eff.wcomp ? clamp(map(this.B.oatSensor, -3, 18, 75, 40), 40, 75) : 80; }
     // What the outstation reads on its flow sensor.
-    get Tm() { const h = this.tft.hand.sens; return h === 'open' ? -40 : h === 'short' ? 150 : this.T; }
+    get Tm() { const h = this.tft.hand.sens; return this.tft.io('TF', h === 'open' ? -40 : h === 'short' ? 150 : this.T); }
+    get TrM() { return this.io('TR', this.Tr); }
     // A small pressure-relief bypass, set a quarter open. Wind it fully open and hot flow short-circuits to the return.
     get bypassC() { const h = this.hpos('byp'); return 0.02 * (h == null ? 0.25 : h / 100); }
     control(dt) {
@@ -470,9 +487,9 @@
       const lead = this.lead === 0 ? this.b1 : this.b2;
       const lag = this.lead === 0 ? this.b2 : this.b1;
       lead.cmd = this.enable && primaryProven;
-      const struggling = lead.cmd && (!lead.run || lead.fire > 92) && this.Tm < this.sp - 4;
+      const struggling = lead.cmd && (!lead.runSeen || lead.fire > 92) && this.Tm < this.sp - 4;
       if (struggling) this.lagT += dt;
-      else if (this.Tm > this.sp + 1 || (lead.run && lead.fire < 45)) this.lagT -= 2 * dt;
+      else if (this.Tm > this.sp + 1 || (lead.runSeen && lead.fire < 45)) this.lagT -= 2 * dt;
       this.lagT = clamp(this.lagT, 0, 360);
       if (this.lagT >= 300) this.lagOn = true;
       else if (this.lagT <= 0) this.lagOn = false;
@@ -498,7 +515,7 @@
       this.p2a.setProven(na > 0 && head(na) > 15, dt);
       this.p2b.setProven(nb > 0 && head(nb) > 15, dt);
       // Transmitter output is lightly damped (about 3 s), like a real one.
-      this.dpMeas = this.dpt.faults.dptFail || this.dpt.hand.sens ? -25 : approach(this.dpMeas, this.dp + (this.sim.rng() - 0.5) * 0.6, dt, 3);
+      this.dpMeas = this.dpt.io('DP', this.dpt.faults.dptFail || this.dpt.hand.sens ? -25 : approach(Math.max(this.dpMeas, 0), this.dp + (this.sim.rng() - 0.5) * 0.6, dt, 3));
       const run = this.p2a.run || this.p2b.run;
       if (run) this.pi.update(this.o('DPSP', this.dpSp), Math.max(0, this.dpMeas), dt, true);
       else this.pi.reset(30);
@@ -530,15 +547,17 @@
       this.ds1.alarms();
       this.ds2.alarms();
       for (const b of [this.b1, this.b2]) {
-        A.set(b.id + ':lock', b.lockout, { text: `${b.id} lockout — ${b.reason || 'fault'}`, pri: 2, loc: L });
+        A.set(b.id + ':lock', b.lockSeen, { text: `${b.id} lockout — ${b.lockout ? b.reason || 'fault' : 'lockout input made'}`, pri: 2, loc: L });
         A.set(b.id + ':hoa', b.hoa !== 'AUTO', { text: `${b.id} switch not in AUTO (${b.hoa})`, pri: 3, loc: L });
       }
       A.set('lthw:low', this.lowT > 900, { text: 'LTHW flow temperature low', pri: 2, loc: L });
-      A.set('lthw:noheat', this.enable && this.demand && !this.b1.run && !this.b2.run && this.sim.t > this.sim.t0 + 600, { text: 'No boilers running with heat demand', pri: 1, loc: L });
-      A.set('pu:low', this.pu.P < 1.0, { text: `LTHW system pressure low (${OS.f2(this.pu.P)} bar)`, pri: 1, loc: L });
-      A.set('pu:high', this.pu.P > 2.9, { text: 'LTHW system pressure high', pri: 2, loc: L });
+      A.set('lthw:noheat', this.enable && this.demand && !this.b1.runSeen && !this.b2.runSeen && this.sim.t > this.sim.t0 + 600, { text: 'No boilers running with heat demand', pri: 1, loc: L });
+      const pm = this.pu.Pm;
+      A.set('pu:low', pm < 1.0, { text: `LTHW system pressure low (${OS.f2(pm)} bar)`, pri: 1, loc: L });
+      A.set('pu:high', pm > 2.9, { text: 'LTHW system pressure high', pri: 2, loc: L });
       A.set('pu:cyc', this.pu.cycling, { text: 'Pressurisation unit cycling — possible leak', pri: 3, loc: L });
-      A.set('pu:flt', this.pu.faults.puPump, { text: 'Pressurisation unit fault', pri: 2, loc: L });
+      // The unit's common alarm with the pressure normal means the unit itself has a fault.
+      A.set('pu:flt', this.pu.almSeen && pm >= 1.0 && pm <= 2.9, { text: 'Pressurisation unit fault', pri: 2, loc: L });
       A.set('dpt:flt', this.dpt.faults.dptFail, { text: 'Index DP sensor out of range', pri: 2, loc: L });
     }
     points() {
@@ -546,11 +565,11 @@
         P('EN', 'Heating plant enable', 'BV', () => this.enable, '', OS.wire.soft, { ovr: 'bool' }),
         P('OAT', 'Outside air (for compensation)', 'AI', () => this.B.oatSensor, '°C', OS.wire.net),
         P('SP', 'Flow temperature setpoint', 'AV', () => this.sp, '°C', OS.wire.soft, { ovr: 'num', min: 30, max: 85 }),
-        P('TF', 'LTHW flow temperature', 'AI', () => this.Tm, '°C', () => OS.wire.ntc(this.Tm)),
-        P('TR', 'LTHW return temperature', 'AI', () => this.Tr, '°C', () => OS.wire.ntc(this.Tr)),
+        P('TF', 'LTHW flow temperature', 'AI', () => this.Tm, '°C', () => OS.wire.ntc(this.Tm), { alias: 'TT-LTHW|TF' }),
+        P('TR', 'LTHW return temperature', 'AI', () => this.TrM, '°C', () => OS.wire.ntc(this.TrM)),
         P('DPSP', 'Index DP setpoint', 'AV', () => this.o('DPSP', this.dpSp), 'kPa', OS.wire.soft, { ovr: 'num', min: 10, max: 100 }),
-        P('DP', 'Index DP', 'AI', () => this.dpMeas, 'kPa', () => OS.wire.ma(this.dpMeas, 0, 100)),
-        P('SPD', 'Secondary pump speed (PI out)', 'AO', () => this.pi.out, '%', () => OS.wire.v010(this.pi.out)),
+        P('DP', 'Index DP', 'AI', () => this.dpMeas, 'kPa', () => OS.wire.ma(this.dpMeas, 0, 100), { alias: 'DPT-01|DP' }),
+        P('SPD', 'Secondary pump speed (PI out)', 'AO', () => this.pi.out, '%', OS.wire.soft, { hw: false }),
         P('LAG', 'Lag boiler called', 'BV', () => this.lagOn, '', OS.wire.soft),
       ];
     }
@@ -579,7 +598,7 @@
       this.hands = { iso: { kind: 'iso', label: 'Chiller isolator' } };
     }
     update(dt, c) {
-      const want = this.hoa === 'HAND' || (this.hoa === 'AUTO' && this.o('EN', this.cmd));
+      const want = this.hoa === 'HAND' || (this.hoa === 'AUTO' && this.io('EN', this.o('EN', this.cmd)));
       c = Object.assign({}, c, { power: c.power && !this.iso });
       if (!c.power && this.hadPower && this.faults.phaseLatch) { this.lockout = true; this.reason = 'Phase failure relay latched'; }
       this.hadPower = c.power;
@@ -596,6 +615,8 @@
       this.kwe = this.run ? 3 + this.Q / 3.1 : 0;
       if (this.run) this.hours += dt / 3600;
     }
+    get runSeen() { return this.io('RUN', this.run); }
+    get lockSeen() { return this.io('FLT', this.lockout); }
     reset() {
       if (!this.lockout) return 'Nothing to reset.';
       this.lockout = false;
@@ -606,8 +627,8 @@
     points() {
       return [
         P('EN', 'Enable', 'DO', () => !!this.o('EN', this.cmd), '', () => OS.wire.relay(!!this.o('EN', this.cmd)), { ovr: 'bool' }),
-        P('RUN', 'Compressor running', 'DI', () => this.run && this.load > 0, '', () => OS.wire.contact(this.run)),
-        P('FLT', 'Fault / lockout', 'DI', () => this.lockout, '', () => OS.wire.contact(this.lockout)),
+        P('RUN', 'Compressor running', 'DI', () => this.runSeen, '', () => OS.wire.contact(this.runSeen)),
+        P('FLT', 'Fault / lockout', 'DI', () => this.lockSeen, '', () => OS.wire.contact(this.lockSeen)),
         P('LOAD', 'Capacity', 'AI', () => this.load, '%', OS.wire.modbus),
         P('SP', 'Leaving water setpoint', 'AV', () => this.o('SP', this.sp), '°C', OS.wire.modbus, { ovr: 'num', min: 5, max: 14 }),
       ];
@@ -660,8 +681,9 @@
       const proven = this.pa.proven || this.pb.proven;
       const lead = this.lead ? this.c2 : this.c1, lag = this.lead ? this.c1 : this.c2;
       lead.cmd = this.enable && proven;
-      if (lead.cmd && (lead.load > 90 || !lead.run) && this.T > 10) this.lagT += dt;
-      else if (this.T < 8 || (lead.run && lead.load < 40)) this.lagT -= 2 * dt;
+      const tf = this.Tm;
+      if (lead.cmd && (lead.load > 90 || !lead.runSeen) && tf > 10) this.lagT += dt;
+      else if (tf < 8 || (lead.runSeen && lead.load < 40)) this.lagT -= 2 * dt;
       this.lagT = clamp(this.lagT, 0, 720);
       if (this.lagT >= 600) this.lagOn = true; else if (this.lagT <= 0) this.lagOn = false;
       // Demand limiting holds the lag chiller off while the building is over its kW limit.
@@ -670,6 +692,7 @@
       this.c1.update(dt, c);
       this.c2.update(dt, c);
     }
+    get Tm() { return this.io('TF', this.T); }
     hydraulics() {
       const flow = (this.pa.run && this.pa.n > 0.3) || (this.pb.run && this.pb.n > 0.3);
       this.q = flow ? 9 * Math.max(this.pa.run ? this.pa.n : 0, this.pb.run ? this.pb.n : 0) : 0;
@@ -689,16 +712,16 @@
       const A = this.sim.alarms, L = this.loc;
       this.ds.alarms();
       for (const c of [this.c1, this.c2]) {
-        A.set(c.id + ':lock', c.lockout, { text: `${c.id} lockout — ${c.reason}`, pri: 2, loc: L });
+        A.set(c.id + ':lock', c.lockSeen, { text: `${c.id} lockout — ${c.lockout ? c.reason : 'fault input made'}`, pri: 2, loc: L });
         A.set(c.id + ':hoa', c.hoa !== 'AUTO', { text: `${c.id} switch not in AUTO`, pri: 3, loc: L });
       }
-      A.set('chw:high', this.enable && this.T > 12 && this.onT > 2400, { text: 'Chilled water temperature high', pri: 2, loc: L });
+      A.set('chw:high', this.enable && this.Tm > 12 && this.onT > 2400, { text: 'Chilled water temperature high', pri: 2, loc: L });
     }
     points() {
       return [
         P('EN', 'Cooling plant enable', 'BV', () => this.enable, '', OS.wire.soft, { ovr: 'bool' }),
-        P('TF', 'CHW flow temperature', 'AI', () => this.T, '°C', () => OS.wire.ntc(this.T)),
-        P('TR', 'CHW return temperature', 'AI', () => this.Tr, '°C', () => OS.wire.ntc(this.Tr)),
+        P('TF', 'CHW flow temperature', 'AI', () => this.Tm, '°C', () => OS.wire.ntc(this.Tm)),
+        P('TR', 'CHW return temperature', 'AI', () => this.io('TR', this.Tr), '°C', () => OS.wire.ntc(this.io('TR', this.Tr))),
         P('DEM', 'Cooling demand in building', 'BV', () => this.demand, '', OS.wire.soft),
       ];
     }
@@ -735,20 +758,20 @@
       this.pDmp = pt('AHU-01.DMP', 'Fresh air & exhaust dampers', 'damper', {
         points: () => [
           P('DMP', 'Damper open command', 'DO', () => a.cmd.dmp, '', () => OS.wire.relay(a.cmd.dmp)),
-          P('DMP-ES', 'Damper open end switch', 'DI', () => a.dmp > 0.95, '', () => OS.wire.contact(a.dmp > 0.95)),
+          P('DMP-ES', 'Damper open end switch', 'DI', () => a.dmpES, '', () => OS.wire.contact(a.dmpES)),
         ],
         status: () => [['Position', OS.f0(a.dmp * 100) + ' % open'], ['Stroke time', '30 s, spring return closed']],
       });
       this.pPF = pt('AHU-01.PF', 'Panel filter (G4)', 'filter', {
         init: (p) => (p.dirt = 0.25),
-        points: () => [P('PF-DPS', 'Panel filter dirty (DPS 150 Pa)', 'DI', () => a.dpPanel > 150, '', () => OS.wire.contact(a.dpPanel > 150))],
+        points: () => [P('PF-DPS', 'Panel filter dirty (DPS 150 Pa)', 'DI', () => a.pfSeen, '', () => OS.wire.contact(a.pfSeen))],
         status: (p) => [['Pressure drop (gauge)', OS.f0(a.dpPanel) + ' Pa'], ['Switch setting', '150 Pa'], ['Loading', OS.f0(p.dirt * 100) + ' %']],
         findings: (p) => (p.dirt > 1.4 ? ['The panel filter is grey and clogged.'] : []),
         repair: (p) => filterRepair(p, 1.2),
       });
       this.pBF = pt('AHU-01.BF', 'Bag filter (F7)', 'filter', {
         init: (p) => (p.dirt = 0.3),
-        points: () => [P('BF-DPS', 'Bag filter dirty (DPS 250 Pa)', 'DI', () => a.dpBag > 250, '', () => OS.wire.contact(a.dpBag > 250))],
+        points: () => [P('BF-DPS', 'Bag filter dirty (DPS 250 Pa)', 'DI', () => a.bfSeen, '', () => OS.wire.contact(a.bfSeen))],
         status: (p) => [['Pressure drop (gauge)', OS.f0(a.dpBag) + ' Pa'], ['Switch setting', '250 Pa'], ['Loading', OS.f0(p.dirt * 100) + ' %']],
         findings: (p) => (p.dirt > 1.0 ? ['The bag filters are loaded with dirt.'] : []),
         repair: (p) => filterRepair(p, 0.9),
@@ -758,7 +781,7 @@
           P('HR-EN', 'Wheel enable', 'DO', () => a.cmd.hr > 0, '', () => OS.wire.relay(a.cmd.hr > 0)),
           P('HR-SPD', 'Wheel speed', 'AO', () => a.cmd.hr, '%', () => OS.wire.v010(a.cmd.hr), { ovr: 'pct', owner: a, otag: 'HR' }),
           P('HR-ROT', 'Wheel rotation sensor', 'DI', () => a.rotSeen, '', () => (a.rotSeen ? 'pulsing 0 V / 24 V as the magnet passes' : 'steady — no pulses')),
-          P('HR-T', 'Air off the wheel (supply side)', 'AI', () => a.Thr, '°C', () => OS.wire.ntc(a.Thr)),
+          P('HR-T', 'Air off the wheel (supply side)', 'AI', () => a.pHR.io('HR-T', a.Thr), '°C', () => OS.wire.ntc(a.pHR.io('HR-T', a.Thr))),
         ],
         status: () => [
           ['Command', OS.f0(a.cmd.hr) + ' %'],
@@ -771,21 +794,21 @@
       this.pHC = pt('AHU-01.HC', 'LTHW heating coil & valve', 'coil-h', {
         points: () => [
           P('HTG', 'Heating valve', 'AO', () => a.cmd.hv, '%', () => OS.wire.v010(a.cmd.hv), { ovr: 'pct', owner: a, otag: 'HTG' }),
-          P('HTG-FB', 'Valve position feedback', 'AI', () => a.hvFbV * 10, '%', () => a.hvFbV.toFixed(2) + ' V'),
+          P('HTG-FB', 'Valve position feedback', 'AI', () => a.pHC.io('HTG-FB', a.hvFbV * 10), '%', () => (a.pHC.io('HTG-FB', a.hvFbV * 10) / 10).toFixed(2) + ' V'),
         ],
         status: () => [['Command', OS.f0(a.cmd.hv) + ' %'], ['Valve actual', OS.f0(a.hv) + ' %'], ['Heat output', OS.f0(a.Qh) + ' kW'], ['Air off coil', OS.f1(a.Thc) + ' °C']],
       });
       this.pCC = pt('AHU-01.CC', 'CHW cooling coil & valve', 'coil-c', {
         points: () => [
           P('CLG', 'Cooling valve', 'AO', () => a.cmd.cv, '%', () => OS.wire.v010(a.cmd.cv), { ovr: 'pct', owner: a, otag: 'CLG' }),
-          P('CLG-FB', 'Valve position feedback', 'AI', () => a.cv, '%', () => (a.cv / 10).toFixed(2) + ' V'),
+          P('CLG-FB', 'Valve position feedback', 'AI', () => a.pCC.io('CLG-FB', a.cv), '%', () => (a.pCC.io('CLG-FB', a.cv) / 10).toFixed(2) + ' V'),
         ],
         status: () => [['Command', OS.f0(a.cmd.cv) + ' %'], ['Valve actual', OS.f0(a.cv) + ' %'], ['Cooling output', OS.f0(a.Qc) + ' kW'], ['Cooling allowed', a.coolOK ? 'Yes' : 'No — outside air below 12 °C']],
       });
       this.pFS = pt('AHU-01.FS', 'Frost thermostat', 'froststat', {
         points: () => [
-          P('FROST', 'Frost stat tripped', 'DI', () => a.frostTrip, '', () => OS.wire.contact(a.frostTrip)),
-          P('FROST-T', 'Air off heating coil', 'AI', () => a.Thc, '°C', () => OS.wire.ntc(a.Thc)),
+          P('FROST', 'Frost stat tripped', 'DI', () => a.frostSeen, '', () => OS.wire.contact(a.frostSeen)),
+          P('FROST-T', 'Air off heating coil', 'AI', () => a.pFS.io('FROST-T', a.Thc), '°C', () => OS.wire.ntc(a.pFS.io('FROST-T', a.Thc))),
         ],
         status: () => [['Setting', (a.pFS.faults.frostHigh ? 8 : a.frostSet) + ' °C'], ['Air off coil', OS.f1(a.Thc) + ' °C'], ['State', a.frostTrip ? 'TRIPPED (latched)' : 'Healthy']],
         actions: () => [{ label: 'Reset frost stat', fn: () => a.resetFrost(), show: a.frostTrip }],
@@ -794,7 +817,7 @@
         points: () => [
           P('SF-EN', 'Supply fan enable', 'DO', () => a.cmd.sf, '', () => OS.wire.relay(a.cmd.sf)),
           P('SF-SPD', 'Supply fan speed', 'AO', () => a.cmd.sfSpd, '%', () => OS.wire.v010(a.cmd.sfSpd), { ovr: 'pct', owner: a, otag: 'SFSPD' }),
-          P('SF-DPS', 'Supply fan air flow (DPS)', 'DI', () => a.sfProven, '', () => OS.wire.contact(a.sfProven)),
+          P('SF-DPS', 'Supply fan air flow (DPS)', 'DI', () => a.sfSeen, '', () => OS.wire.contact(a.sfSeen)),
         ],
         status: () => [['Motor speed', OS.f0(a.sf) + ' %'], ['Pressure across fan', OS.f0(a.fanDP) + ' Pa'], ['Air flow', OS.f2(a.Q) + ' m³/s'], ['Air flow proved', a.sfProven ? 'Yes' : 'No']],
       });
@@ -802,7 +825,7 @@
         points: () => [
           P('EF-EN', 'Extract fan enable', 'DO', () => a.cmd.ef, '', () => OS.wire.relay(a.cmd.ef)),
           P('EF-SPD', 'Extract fan speed', 'AO', () => a.cmd.efSpd, '%', () => OS.wire.v010(a.cmd.efSpd)),
-          P('EF-DPS', 'Extract fan air flow (DPS)', 'DI', () => a.efProven, '', () => OS.wire.contact(a.efProven)),
+          P('EF-DPS', 'Extract fan air flow (DPS)', 'DI', () => a.efSeen, '', () => OS.wire.contact(a.efSeen)),
         ],
         status: () => [['Motor speed', OS.f0(a.ef) + ' %'], ['Air flow proved', a.efProven ? 'Yes' : 'No']],
       });
@@ -815,7 +838,7 @@
       });
       this.pDSP = pt('AHU-01.DSP', 'Duct static pressure sensor', 'dpt', {
         points: () => [
-          P('DSP', 'Supply duct static pressure', 'AI', () => a.dspMeas, 'Pa', () => (a.pDSP.hand.sens ? '0.00 mA (loop open)' : OS.wire.ma(a.P, 0, 500))),
+          P('DSP', 'Supply duct static pressure', 'AI', () => a.dspMeas, 'Pa', () => (a.pDSP.hand.sens ? '0.00 mA (loop open)' : OS.wire.ma(a.dspMeas, 0, 500))),
           P('DSP-SP', 'Static pressure setpoint', 'AV', () => a.dspSpNow, 'Pa', OS.wire.soft, { ovr: 'num', min: 100, max: 450, owner: a, otag: 'DSPSP' }),
         ],
         status: () => [['Reading', OS.f0(a.P) + ' Pa'], ['Setpoint', OS.f0(a.dspSpNow) + ' Pa' + (B.eff.dcv && a.ovr.DSPSP == null ? ' (reset from the floor dampers)' : '')], ['Range', '0–500 Pa = 4–20 mA']],
@@ -842,17 +865,23 @@
     }
     get satMeas() {
       const h = this.pSAT.hand.sens;
-      if (h === 'open') return -40;
-      if (h === 'short') return 150;
-      return this.Tsa + (this.pSAT.faults.drift ? 4 : 0);
+      return this.pSAT.io('SAT', h === 'open' ? -40 : h === 'short' ? 150 : this.Tsa + (this.pSAT.faults.drift ? 4 : 0));
     }
-    get dspMeas() { return this.pDSP.hand.sens ? -125 : this.P; }
+    get dspMeas() { return this.pDSP.io('DSP', this.pDSP.hand.sens ? -125 : this.P); }
+    // What the BMS sees on its digital inputs.
+    get frostSeen() { return this.pFS.io('FROST', this.frostTrip); }
+    get dmpES() { return this.pDmp.io('DMP-ES', this.dmp > 0.95); }
+    get sfSeen() { return this.pSF.io('SF-DPS', this.sfProven); }
+    get efSeen() { return this.pEF.io('EF-DPS', this.efProven); }
+    get pfSeen() { return this.pPF.io('PF-DPS', this.dpPanel > 150); }
+    get bfSeen() { return this.pBF.io('BF-DPS', this.dpBag > 250); }
+    get eatMeas() { return this.io('EAT', this.Teat); }
     // An actuator switched to 2–10 V also sends 2–10 V feedback, which a 0–10 V input reads 20 % high at the bottom.
     get hvFbV() { return this.pHC.faults.v2to10 ? 2 + (8 * this.hv) / 100 : this.hv / 10; }
     get coolOK() { return this.B.oatSensor > 12; }
     get satSpNow() { return this.o('SATSP', this.satAct); }
     get dspSpNow() { return this.o('DSPSP', this.dspAct); }
-    get rotSeen() { return this.pHR.faults.rotStuck ? true : this.wheel > 5 && !this.pHR.faults.hrBelt; }
+    get rotSeen() { return this.pHR.io('HR-ROT', this.pHR.faults.rotStuck ? true : this.wheel > 5 && !this.pHR.faults.hrBelt); }
     // Fan power at the design static pressure with every floor open: the constant-volume baseline.
     get designKw() { return 11 * Math.pow(0.85, 3) + 7.5 * Math.pow(0.765, 3); }
     get running() { return this.mode === 'RUN'; }
@@ -873,7 +902,10 @@
       // Night cooling runs the AHU outside its time schedule.
       this.purge = B.purge.active && !sched;
       let want = this.hoa === 'HAND' || (this.hoa === 'AUTO' && !!this.o('EN', sched || this.purge));
-      this.inhibit = this.frostTrip ? 'Frost stat tripped' : fire ? 'Fire alarm' : !power ? 'No power' : this.fault ? this.fault : this.hoa === 'OFF' ? 'Panel switch OFF' : '';
+      // The BMS knows about a frost trip from the frost stat's contact. The stat also stops the fans by itself, wired
+      // into the starter circuits, so with that contact's wire off the BMS just sees the supply fan fail.
+      const frostSeen = this.frostSeen;
+      this.inhibit = frostSeen ? 'Frost stat tripped' : fire ? 'Fire alarm' : !power ? 'No power' : this.fault ? this.fault : this.hoa === 'OFF' ? 'Panel switch OFF' : '';
       if (this.inhibit) want = false;
       const prev = this.mode;
       switch (this.mode) {
@@ -886,7 +918,7 @@
           break;
         case 'DAMPERS':
           if (!want) this.mode = 'OFF';
-          else if (this.dmp > 0.95) this.mode = 'START_EF';
+          else if (this.dmpES) this.mode = 'START_EF';
           else if (this.stepT > 60) { this.fault = 'Dampers failed to open'; this.mode = 'OFF'; }
           break;
         case 'START_EF':
@@ -895,13 +927,13 @@
           break;
         case 'START_SF':
           if (!want) this.mode = 'OFF';
-          else if (this.sfProven && this.stepT > 5) this.mode = 'RUN';
+          else if (this.sfSeen && this.stepT > 5) this.mode = 'RUN';
           else if (this.stepT > 30) { this.fault = 'Supply fan failed to prove air flow'; this.mode = 'OFF'; }
           break;
         case 'RUN':
           if (!want) this.mode = 'OFF';
           else {
-            this.lossT = this.sfProven ? 0 : this.lossT + dt;
+            this.lossT = this.sfSeen ? 0 : this.lossT + dt;
             if (this.lossT > 10) { this.fault = 'Supply air flow lost'; this.mode = 'OFF'; }
           }
           break;
@@ -926,7 +958,7 @@
         this.resetT = 0;
         if (B.eff.dcv && this.mode === 'RUN' && !this.purge) {
           let maxD = 0;
-          for (const f of B.floors) if (f.damper > maxD) maxD = f.damper;
+          for (const f of B.floors) { const d = f.damperCmd != null ? f.damperCmd : f.damper; if (d > maxD) maxD = d; }
           if (maxD > 0.92) this.dspAct = Math.min(this.dspSp, this.dspAct + 15);
           else if (maxD < 0.8) this.dspAct = Math.max(120, this.dspAct - 10);
         } else this.dspAct = this.dspSp;
@@ -957,8 +989,9 @@
         hv = map(u, 75, 100, 0, 100);
         hr = map(u, 50, 75, 0, 100);
         cv = this.coolOK ? map(u, 40, 0, 0, 100) : 0;
-        if (this.Teat < oat + 1) hr = 0; // nothing worth recovering
-        if (cv > 0 && oat > this.Teat + 1) hr = 100; // hot outside: recover the cool extract air first
+        const eat = this.eatMeas;
+        if (eat < oat + 1) hr = 0; // nothing worth recovering
+        if (cv > 0 && oat > eat + 1) hr = 100; // hot outside: recover the cool extract air first
         if (!B.eff.heatRecovery) hr = 0;
       } else {
         this.seqOut = null;
@@ -966,30 +999,31 @@
         if (this.mode === 'PREHEAT' || ((this.mode === 'DAMPERS' || this.mode === 'START_EF' || this.mode === 'START_SF') && oat < 5)) hv = 100;
         else if (oat < 3) hv = 30; // frost protection, plant off
       }
-      if (this.frostTrip) hv = 100; // hard-wired: valve drives open on frost trip
-      this.cmd.hv = this.frostTrip ? 100 : this.o('HTG', hv);
+      if (frostSeen) hv = 100; // the BMS also drives the valve open when it sees the frost stat trip
+      this.cmd.hv = frostSeen ? 100 : this.o('HTG', hv);
       this.cmd.cv = this.o('CLG', cv);
-      this.cmd.hr = this.frostTrip || !air ? 0 : this.o('HR', hr);
-      if (this.frostTrip || fire || !power) { this.cmd.sf = false; this.cmd.ef = false; this.cmd.dmp = false; }
+      this.cmd.hr = frostSeen || !air ? 0 : this.o('HR', hr);
+      if (frostSeen || fire || !power) { this.cmd.sf = false; this.cmd.ef = false; this.cmd.dmp = false; }
     }
     physics(dt) {
       const B = this.B, oat = B.oat;
       const power = B.lv.ok('ahu') && B.net.osPowered('OS-03');
       // Dampers: 30 s stroke, spring return. A manual override holds them wherever it is set.
       const dHand = this.pDmp.hpos();
-      const dTarget = dHand != null ? dHand / 100 : this.cmd.dmp && power && !this.pDmp.faults.dmpStuck ? 1 : 0;
+      const frostCut = this.frostTrip; // hard-wired in the starter circuits: fans stop, dampers spring shut
+      const dTarget = dHand != null ? dHand / 100 : this.pDmp.io('DMP', this.cmd.dmp) && power && !frostCut && !this.pDmp.faults.dmpStuck ? 1 : 0;
       if (!this.pDmp.faults.dmpStuck || dHand != null) this.dmp = ramp(this.dmp, dTarget, dt / 30);
       // Fans ramp on their VSDs. A local isolator stops them whatever the BMS says.
-      const sfT = this.cmd.sf && power && !this.pSF.iso ? this.cmd.sfSpd : 0;
-      const efT = this.cmd.ef && power && !this.pEF.iso ? this.cmd.efSpd : 0;
+      const sfT = this.pSF.io('SF-EN', this.cmd.sf) && power && !frostCut && !this.pSF.iso ? this.pSF.io('SF-SPD', this.cmd.sfSpd) : 0;
+      const efT = this.pEF.io('EF-EN', this.cmd.ef) && power && !frostCut && !this.pEF.iso ? this.pEF.io('EF-SPD', this.cmd.efSpd) : 0;
       this.sf = ramp(this.sf, sfT, 6 * dt);
       this.ef = ramp(this.ef, efT, 6 * dt);
       // Valves: 0-10 V actuators, 60 s full stroke.
-      let hvIn = this.cmd.hv;
+      let hvIn = frostCut ? 100 : this.pHC.io('HTG', this.cmd.hv);
       if (this.pHC.faults.v2to10) hvIn = map(hvIn, 20, 100, 0, 100);
       if (this.pHC.faults.hvSeized) hvIn = this.hv;
       if (this.pHC.hpos() != null) hvIn = this.pHC.hpos();
-      const cvIn = this.pCC.hpos() != null ? this.pCC.hpos() : this.cmd.cv;
+      const cvIn = this.pCC.hpos() != null ? this.pCC.hpos() : this.pCC.io('CLG', this.cmd.cv);
       this.hv = ramp(this.hv, power || this.pHC.hpos() != null ? hvIn : this.hv, (100 / 35) * dt);
       this.cv = ramp(this.cv, power || this.pCC.hpos() != null ? cvIn : this.cv, (100 / 35) * dt);
       // Air side: square-law system against the fan.
@@ -1012,7 +1046,7 @@
         this.pBF.dirt += this.Q * dt * 0.9e-7;
       }
       // Heat recovery wheel: the drive ramps at 10 %/s; a snapped belt leaves the wheel standing still.
-      this.wheel = ramp(this.wheel, power && !this.pHR.iso ? this.cmd.hr : 0, 10 * dt);
+      this.wheel = ramp(this.wheel, power && !this.pHR.iso && this.pHR.io('HR-EN', this.cmd.hr > 0) ? this.pHR.io('HR-SPD', this.cmd.hr) : 0, 10 * dt);
       const spin = this.pHR.faults.hrBelt ? 0 : this.wheel;
       this.hrEff = this.Q > 0.3 && this.ef > 5 ? (0.75 * (1 - Math.exp(-spin / 40))) / 0.918 : 0;
       this.hrRotT = this.running && this.cmd.hr > 10 && !this.rotSeen ? this.hrRotT + dt : 0;
@@ -1054,30 +1088,30 @@
     }
     alarms() {
       const A = this.sim.alarms, L = this.loc;
-      A.set('ahu:frost', this.frostTrip, { text: 'AHU-01 frost stat tripped', pri: 1, loc: L });
+      A.set('ahu:frost', this.frostSeen, { text: 'AHU-01 frost stat tripped', pri: 1, loc: L });
       A.set('ahu:fault', !!this.fault, { text: 'AHU-01 shut down — ' + this.fault, pri: 2, loc: L });
-      A.set('ahu:pf', this.dpPanel > 150, { text: 'AHU-01 panel filter dirty', pri: 3, loc: L });
-      A.set('ahu:bf', this.dpBag > 250, { text: 'AHU-01 bag filter dirty', pri: 3, loc: L });
+      A.set('ahu:pf', this.pfSeen, { text: 'AHU-01 panel filter dirty', pri: 3, loc: L });
+      A.set('ahu:bf', this.bfSeen, { text: 'AHU-01 bag filter dirty', pri: 3, loc: L });
       A.set('ahu:hoa', this.hoa !== 'AUTO', { text: `AHU-01 panel switch not in AUTO (${this.hoa})`, pri: 3, loc: L });
       A.set('ahu:sat', this.running && !this.purge && this.stepT > 1200 && Math.abs(this.satMeas - this.satSpNow) > 3, { text: 'AHU-01 supply air temperature deviation', pri: 3, loc: L });
       A.set('ahu:hr', this.hrRotT > 60, { text: 'AHU-01 heat recovery wheel not rotating', pri: 3, loc: L });
-      A.set('ahu:ef', this.running && this.stepT > 30 && !this.efProven, { text: 'AHU-01 extract fan air flow fail', pri: 2, loc: L });
+      A.set('ahu:ef', this.running && this.stepT > 30 && !this.efSeen, { text: 'AHU-01 extract fan air flow fail', pri: 2, loc: L });
     }
     points() {
       return [
         P('EN', 'AHU time schedule / enable', 'BV', () => !!this.o('EN', this.B.inSched('ahu')), '', OS.wire.soft, { ovr: 'bool' }),
         P('MODE', 'Start sequence step', 'MV', () => this.modeText, '', OS.wire.soft),
-        P('SAT', 'Supply air temperature', 'AI', () => this.satMeas, '°C', () => OS.wire.ntc(this.satMeas)),
+        P('SAT', 'Supply air temperature', 'AI', () => this.satMeas, '°C', () => OS.wire.ntc(this.satMeas), { alias: 'AHU-01.SAT|SAT' }),
         P('SATSP', 'Supply air setpoint', 'AV', () => this.satSpNow, '°C', OS.wire.soft, { ovr: 'num', min: 12, max: 28 }),
         P('SEQ', 'Sequence PI output', 'AV', () => (this.seqOut == null ? NaN : this.seqOut), '%', OS.wire.soft),
-        P('HTG', 'Heating valve', 'AO', () => this.cmd.hv, '%', () => OS.wire.v010(this.cmd.hv), { ovr: 'pct' }),
-        P('CLG', 'Cooling valve', 'AO', () => this.cmd.cv, '%', () => OS.wire.v010(this.cmd.cv), { ovr: 'pct' }),
-        P('HR', 'Heat recovery wheel speed', 'AO', () => this.cmd.hr, '%', () => OS.wire.v010(this.cmd.hr), { ovr: 'pct' }),
-        P('DSP', 'Duct static pressure', 'AI', () => this.P, 'Pa', () => OS.wire.ma(this.P, 0, 500)),
+        P('HTG', 'Heating valve', 'AO', () => this.cmd.hv, '%', () => OS.wire.v010(this.cmd.hv), { ovr: 'pct', alias: 'AHU-01.HC|HTG' }),
+        P('CLG', 'Cooling valve', 'AO', () => this.cmd.cv, '%', () => OS.wire.v010(this.cmd.cv), { ovr: 'pct', alias: 'AHU-01.CC|CLG' }),
+        P('HR', 'Heat recovery wheel speed', 'AO', () => this.cmd.hr, '%', () => OS.wire.v010(this.cmd.hr), { ovr: 'pct', alias: 'AHU-01.HR|HR-SPD' }),
+        P('DSP', 'Duct static pressure', 'AI', () => this.dspMeas, 'Pa', () => OS.wire.ma(this.dspMeas, 0, 500), { alias: 'AHU-01.DSP|DSP' }),
         P('DSPSP', 'Static pressure setpoint', 'AV', () => this.dspSpNow, 'Pa', OS.wire.soft, { ovr: 'num', min: 100, max: 450 }),
-        P('SFSPD', 'Supply fan speed', 'AO', () => this.cmd.sfSpd, '%', () => OS.wire.v010(this.cmd.sfSpd), { ovr: 'pct' }),
-        P('FROST', 'Frost stat', 'DI', () => this.frostTrip, '', () => OS.wire.contact(this.frostTrip)),
-        P('EAT', 'Extract air temperature', 'AI', () => this.Teat, '°C', () => OS.wire.ntc(this.Teat)),
+        P('SFSPD', 'Supply fan speed', 'AO', () => this.cmd.sfSpd, '%', () => OS.wire.v010(this.cmd.sfSpd), { ovr: 'pct', alias: 'AHU-01.SF|SF-SPD' }),
+        P('FROST', 'Frost stat', 'DI', () => this.frostSeen, '', () => OS.wire.contact(this.frostSeen), { alias: 'AHU-01.FS|FROST' }),
+        P('EAT', 'Extract air temperature', 'AI', () => this.eatMeas, '°C', () => OS.wire.ntc(this.eatMeas)),
       ];
     }
     get modeText() {
@@ -1152,12 +1186,12 @@
     }
     get label() { return `L${this.f.n} ${this.z}`; }
     get Tmeas() {
-      if (this.hand.sens === 'open') return -40;
-      if (this.hand.sens === 'short') return 150;
-      if (this.faults.sensorOpen) return -40;
-      if (this.faults.sensorShort) return 150;
-      return this.T + (this.faults.sensorDrift ? 3.5 : 0) - (this.faults.sensorCold ? 3 : 0);
+      const h = this.hand.sens, f = this.faults;
+      return this.io('RT', h === 'open' || f.sensorOpen ? -40 : h === 'short' || f.sensorShort ? 150 : this.T + (f.sensorDrift ? 3.5 : 0) - (f.sensorCold ? 3 : 0));
     }
+    get adjSeen() { return this.io('ADJ', this.adj); }
+    get winSeen() { return this.io('WIN', this.window); }
+    get co2Meas() { return this.io('CO2', this.co2); }
     control(dt, comms) {
       const B = this.B, F = this.f, E = B.eff;
       this.comms = comms;
@@ -1166,18 +1200,20 @@
       const occ = comms ? this.lastOcc : true;
       const fireStop = F.fireCmd && comms;
       this.occ = occ;
-      this.presence = this.people > 0.5 || !!F.ltg.faults.pirStuck;
+      this.presence = this.io('PIR', this.people > 0.5 || !!F.ltg.faults.pirStuck);
       // Standby only counts inside office hours, so optimum start warms the floor to full comfort.
       const inHours = comms && B.inSchedFloor(F);
       this.absentT = this.presence || !inHours ? 0 : this.absentT + dt;
-      const sp = this.o('SP', (comms ? this.lastSp : 21) + this.adj);
+      const sp = this.o('SP', (comms ? this.lastSp : 21) + this.adjSeen);
       this.sp = sp;
       let hv = 0, cv = 0, fan = 0;
       const t = this.Tmeas;
-      const off = this.window || fireStop || !B.lv.ok('floors') || this.faults.ctrlDead || this.iso;
+      // The window contact is closed with the window shut, so a broken wire looks like an open window.
+      const win = this.winSeen;
+      const off = win || fireStop || !B.lv.ok('floors') || this.faults.ctrlDead || this.iso;
       if (off) {
         this.state = 'Off';
-        this.mode = this.iso ? 'Off — isolator switched off' : this.window ? 'Off — window open' : fireStop ? 'Off — fire alarm' : this.faults.ctrlDead ? 'Controller dead' : 'Off — no power';
+        this.mode = this.iso ? 'Off — isolator switched off' : win ? 'Off — window open' : fireStop ? 'Off — fire alarm' : this.faults.ctrlDead ? 'Controller dead' : 'Off — no power';
         this.hp.reset(); this.cp.reset();
         this.fan = 0;
       } else if (occ) {
@@ -1234,7 +1270,7 @@
     physics(dt, q) {
       const B = this.B, sim = B.sim, oat = B.oat;
       const pow = B.lv.ok('floors') && !this.iso;
-      let hvT = this.hvCmd, cvT = this.cvCmd;
+      let hvT = this.io('HTG', this.hvCmd), cvT = this.io('CLG', this.cvCmd);
       if (this.faults.hvStuck) hvT = 0;
       if (this.faults.cvPassing) cvT = Math.max(cvT, 35);
       const mh = this.hpos('posH'), mc = this.hpos('posC');
@@ -1242,8 +1278,8 @@
       if (mc != null) cvT = mc;
       this.hv = ramp(this.hv, pow || mh != null ? hvT : this.hv, (100 / 90) * dt);
       this.cv = ramp(this.cv, pow || mc != null ? cvT : this.cv, (100 / 90) * dt);
-      this.vent = ramp(this.vent, this.ventCmd && pow ? 1 : 0, dt / 40);
-      this.fanAct = this.faults.fanFail || !pow ? 0 : this.fanCmd;
+      this.vent = ramp(this.vent, this.io('VENT', this.ventCmd) && pow ? 1 : 0, dt / 40);
+      this.fanAct = this.faults.fanFail || !pow ? 0 : this.io('FAN', this.fanCmd);
       const ff = [0.12, 0.55, 0.8, 1][this.fanAct | 0];
       this.people = this.f.vacant ? 0 : this.peak * B.occFrac(this.f.n);
       const lt = B.lthw, ch = B.chw;
@@ -1280,16 +1316,16 @@
         P('SP', 'Occupied setpoint', 'AV', () => this.sp, '°C', OS.wire.soft, { ovr: 'num', min: 16, max: 28 }),
         P('HTG-SP', 'Heating starts below', 'AV', () => this.spH, '°C', OS.wire.soft),
         P('CLG-SP', 'Cooling starts above', 'AV', () => this.spC, '°C', OS.wire.soft),
-        P('ADJ', 'Tenant setpoint knob', 'AI', () => this.adj, 'K', () => (5 + (this.adj / 3) * 5).toFixed(2) + ' kΩ (pot)'),
+        P('ADJ', 'Tenant setpoint knob', 'AI', () => this.adjSeen, 'K', () => (5 + (this.adjSeen / 3) * 5).toFixed(2) + ' kΩ (pot)'),
         P('OCC', 'Occupied (from the head end)', 'BV', () => this.occ, '', () => (this.comms ? OS.wire.net() : 'local default (no comms)')),
         P('MODE', 'Operating mode', 'MV', () => this.state, '', OS.wire.soft),
         P('PIR', 'Presence detector', 'DI', () => this.presence, '', () => OS.wire.contact(this.presence)),
         P('HTG', 'Heating valve', 'AO', () => this.hvCmd, '%', () => OS.wire.v010(this.hvCmd), { ovr: 'pct' }),
         P('CLG', 'Cooling valve', 'AO', () => this.cvCmd, '%', () => OS.wire.v010(this.cvCmd), { ovr: 'pct' }),
         P('FAN', 'Fan speed', 'MV', () => ['Off', 'Low', 'Med', 'High'][this.fanCmd | 0], '', () => 'relay ' + (this.fanCmd | 0) + ' of 3', { ovr: 'fan' }),
-        P('WIN', 'Window contact', 'DI', () => this.window, '', () => OS.wire.contact(!this.window)),
+        P('WIN', 'Window contact', 'DI', () => this.winSeen, '', () => OS.wire.contact(!this.winSeen)),
         P('VENT', 'Night vent actuator', 'DO', () => this.ventCmd, '', () => OS.wire.relay(this.ventCmd)),
-        P('CO2', 'CO₂', 'AI', () => this.co2, 'ppm', () => OS.wire.v010((this.co2 / 2000) * 100)),
+        P('CO2', 'CO₂', 'AI', () => this.co2Meas, 'ppm', () => OS.wire.v010((this.co2Meas / 2000) * 100)),
       ];
     }
     status() {
@@ -1387,7 +1423,7 @@
       });
       this.ltg.hands = { iso: { kind: 'iso', label: 'Lighting circuit breaker' } };
       this.leak = new Part(B, 'LEAK-' + n, `Level ${n} WC leak detection`, 'leak', L, N, {
-        points: () => [P('LEAK', 'Leak detected', 'DI', () => f.leakWet, '', () => OS.wire.contact(f.leakWet))],
+        points: () => [P('LEAK', 'Leak detected', 'DI', () => f.wetSeen, '', () => OS.wire.contact(f.wetSeen))],
         status: () => [['Cable', f.leak.hand.net ? 'CABLE FAULT — not connected' : f.leakWet ? 'WET' : 'Dry'], ['Water running to leak', OS.f0(f.leakFlow) + ' L/min']],
         actions: () => [
           { label: 'Test: pour water on the cable', fn: () => { f.leakTest = true; f.leakWet = true; return 'You tip a cup of water onto the sensing cable. Watch what the BMS does.'; }, show: !f.leakWet },
@@ -1398,7 +1434,7 @@
       this.wv = new Part(B, 'WV-' + n, `Level ${n} water isolation valve`, 'isovalve', L, N, {
         points: () => [
           P('CLOSE', 'Close command', 'DO', () => f.valveCmdClosed, '', () => OS.wire.relay(f.valveCmdClosed), { ovr: 'bool' }),
-          P('OPEN-ES', 'Valve open end switch', 'DI', () => f.valveOpen > 0.95, '', () => OS.wire.contact(f.valveOpen > 0.95)),
+          P('OPEN-ES', 'Valve open end switch', 'DI', () => f.wv.io('OPEN-ES', f.valveOpen > 0.95), '', () => OS.wire.contact(f.wv.io('OPEN-ES', f.valveOpen > 0.95))),
         ],
         status: () => [['Position', f.valveOpen > 0.95 ? 'Open' : f.valveOpen < 0.05 ? 'Closed' : 'Moving'], ['Auto-isolate on leak', B.autoIsolate ? 'Enabled' : 'Disabled']],
         actions: () => [
@@ -1410,8 +1446,8 @@
       Object.defineProperty(this.wv, 'manualClosed', { get() { return !!this.hand.shut; }, set(v) { if (v) this.hand.shut = true; else delete this.hand.shut; } });
       this.fd = new Part(B, 'FD-' + n, `Level ${n} supply damper / fire damper`, 'firedamper', L, N, {
         points: () => [
-          P('POS', 'Supply damper position', 'AO', () => f.damper * 100, '%', () => OS.wire.v010(f.damper * 100)),
-          P('OPEN', 'Fire damper open', 'DI', () => f.fireDamper, '', () => OS.wire.contact(f.fireDamper)),
+          P('POS', 'Supply damper position', 'AO', () => (f.damperCmd != null ? f.damperCmd : f.damper) * 100, '%', () => OS.wire.v010((f.damperCmd != null ? f.damperCmd : f.damper) * 100)),
+          P('OPEN', 'Fire damper open', 'DI', () => f.fdSeen, '', () => OS.wire.contact(f.fdSeen)),
         ],
         status: () => [['Position', OS.f0(f.damper * 100) + ' %'], ['Fire damper', f.fireDamper ? 'Open' : 'CLOSED'], ['Control', B.purge.active ? 'Night cooling: wide open' : B.eff.dcv ? 'CO₂: opens as the floor fills up' : 'Fixed: open when occupied']],
         actions: () => [
@@ -1453,6 +1489,9 @@
       this.hmf.hands = { net: { kind: 'opt', label: 'M-Bus cable to the meter', opts: [[null, 'Connected'], ['unplug', 'Unplugged']] } };
     }
     get label() { return 'Level ' + this.n; }
+    // What the floor controller sees on its inputs.
+    get wetSeen() { return this.leak.io('LEAK', this.leakWet); }
+    get fdSeen() { return this.fd.io('OPEN', this.fireDamper); }
     wing(w) { return w === 'N' || w === 'n' ? this.north : this.south; }
     // FCUs the floor controller can talk to on one trunk (its own view, not the head end's).
     trunkUp(w) { return this.wing(w).filter((z) => this.B.net.localOK(z.id)).length; }
@@ -1527,19 +1566,21 @@
       // Floor supply damper: CO₂-controlled when demand-controlled ventilation is on.
       if (B.fire.active) this.fireDamper = false;
       let want = 0.1;
-      if (this.fireDamper && B.ahu.cmd.sf) {
+      if (this.fdSeen && B.ahu.cmd.sf) {
         if (B.purge.active) want = 1;
         else if (this.occupiedNow() || !alive) {
           if (B.eff.dcv && alive) {
             let c = 0;
-            for (const z of this.zones) if (z.co2 > c) c = z.co2;
+            for (const z of this.zones) { const v = z.co2Meas; if (v > c) c = v; }
             want = map(c, 650, 1000, 0.35, 1);
           } else want = 1;
         }
       }
+      this.damperCmd = want;
+      let field = this.fd.io('POS', want * 100) / 100;
       const dh = this.fd.hpos();
-      if (dh != null) want = this.fireDamper ? dh / 100 : 0;
-      this.damper = ramp(this.damper, want, dt / 20);
+      if (dh != null) field = this.fireDamper ? dh / 100 : 0;
+      this.damper = ramp(this.damper, field, dt / 20);
       // Lighting.
       const sch = B.inSched('lights');
       const day = B.sim.daylight();
@@ -1555,10 +1596,10 @@
       }
       // Leak detection and auto-isolation.
       if ((this.leak.faults.leak || this.leakTest) && !this.leak.hand.net) this.leakWet = true;
-      if (this.leakWet && B.autoIsolate && alive) this.valveCmdClosed = true;
-      const closeV = (this.valveCmdClosed && !this.wv.faults.manual) || this.wv.manualClosed;
+      if (this.wetSeen && B.autoIsolate && alive) this.valveCmdClosed = true;
+      const closeV = (this.wv.io('CLOSE', this.valveCmdClosed) && !this.wv.faults.manual) || this.wv.manualClosed;
       this.valveOpen = ramp(this.valveOpen, closeV ? 0 : 1, dt / 15);
-      this.wvT = this.valveCmdClosed && this.valveOpen > 0.5 ? (this.wvT || 0) + dt : 0;
+      this.wvT = this.valveCmdClosed && this.wv.io('OPEN-ES', this.valveOpen > 0.95) ? (this.wvT || 0) + dt : 0;
       this.leakFlow = this.leak.faults.leak && B.water.boosterOK ? 28 * this.valveOpen : 0;
     }
     physics(dt, share) {
@@ -1595,8 +1636,8 @@
     }
     alarms() {
       const A = this.B.sim.alarms, L = `L${this.n}-c`;
-      A.set('leak:' + this.n, this.leakWet, { text: `Level ${this.n} WC leak detected`, pri: 1, loc: L });
-      A.set('fd:' + this.n, !this.fireDamper && !this.B.fire.active, { text: `Level ${this.n} fire damper closed`, pri: 2, loc: L });
+      A.set('leak:' + this.n, this.wetSeen, { text: `Level ${this.n} WC leak detected`, pri: 1, loc: L });
+      A.set('fd:' + this.n, !this.fdSeen && !this.B.fire.active, { text: `Level ${this.n} fire damper closed`, pri: 2, loc: L });
       A.set('wv:' + this.n, this.valveCmdClosed && this.valveOpen > 0.5 && this.wvT > 40, { text: `Level ${this.n} water valve failed to close`, pri: 1, loc: L });
       A.set('leakc:' + this.n, !!this.leak.hand.net, { text: `Level ${this.n} leak detection cable fault`, pri: 2, loc: L });
       A.set('em:' + this.n, !this.emReplies, { text: `Level ${this.n} electricity meter not replying (Modbus)`, pri: 3, loc: L });
@@ -1616,9 +1657,9 @@
       const lv = this;
       this.genEq = new Part(B, 'GEN-01', 'Standby generator', 'generator', 'b2-lv', 'OS-02', {
         points: () => [
-          P('RUN', 'Generator running', 'DI', () => lv.gen === 'RUNNING' || lv.gen === 'COOLDOWN', '', () => OS.wire.contact(lv.gen === 'RUNNING')),
-          P('FLT', 'Generator fault', 'DI', () => lv.gen === 'FAULT', '', () => OS.wire.contact(lv.gen === 'FAULT')),
-          P('FUEL', 'Fuel level', 'AI', () => lv.fuel, '%', () => OS.wire.ma(lv.fuel, 0, 100)),
+          P('RUN', 'Generator running', 'DI', () => lv.genRunSeen, '', () => OS.wire.contact(lv.genRunSeen)),
+          P('FLT', 'Generator fault', 'DI', () => lv.genEq.io('FLT', lv.gen === 'FAULT'), '', () => OS.wire.contact(lv.genEq.io('FLT', lv.gen === 'FAULT'))),
+          P('FUEL', 'Fuel level', 'AI', () => lv.genEq.io('FUEL', lv.fuel), '%', () => OS.wire.ma(lv.genEq.io('FUEL', lv.fuel), 0, 100)),
         ],
         status: () => [['State', lv.gen], ['Control switch', lv.genEq.iso ? 'OFF' : 'AUTO'], ['Fuel', OS.f0(lv.fuel) + ' %'], ['Load', OS.f0(lv.genKw) + ' kW']],
         actions: () => [{ label: 'Reset generator', fn: () => { if (lv.gen !== 'FAULT') return 'No fault to reset.'; lv.gen = 'STANDBY'; lv.genT = 0; return lv.genEq.faults.noStart ? 'Reset — but the battery is still flat.' : 'Generator reset to standby.'; }, show: lv.gen === 'FAULT' }],
@@ -1626,6 +1667,8 @@
       this.hands = { iso: { kind: 'iso', label: 'Main incomer breaker' } };
       this.genEq.hands = { iso: { kind: 'iso', label: 'Generator control switch' } };
     }
+    get mainsSeen() { return this.io('MAINS', this.mains); }
+    get genRunSeen() { return this.genEq.io('RUN', this.gen === 'RUNNING' || this.gen === 'COOLDOWN'); }
     // Which loads have power. Essential loads move to the generator; the rest wait for mains,
     // then come back in a staggered restart.
     ok(group) {
@@ -1659,17 +1702,17 @@
     }
     alarms() {
       const A = this.sim.alarms, L = this.loc;
-      A.set('lv:mains', !this.mains, { text: 'Mains supply failed', pri: 1, loc: L });
-      A.set('lv:gen', this.gen === 'RUNNING', { text: 'Standby generator running', pri: 2, loc: L });
-      A.set('lv:genflt', this.gen === 'FAULT', { text: 'Generator failed to start', pri: 1, loc: L });
-      A.set('lv:fuel', this.fuel < 25, { text: 'Generator fuel low', pri: 2, loc: L });
+      A.set('lv:mains', !this.mainsSeen, { text: 'Mains supply failed', pri: 1, loc: L });
+      A.set('lv:gen', this.genRunSeen && this.gen !== 'COOLDOWN', { text: 'Standby generator running', pri: 2, loc: L });
+      A.set('lv:genflt', this.genEq.io('FLT', this.gen === 'FAULT'), { text: 'Generator failed to start', pri: 1, loc: L });
+      A.set('lv:fuel', this.genEq.io('FUEL', this.fuel) < 25, { text: 'Generator fuel low', pri: 2, loc: L });
     }
     points() {
       return [
-        P('MAINS', 'Mains healthy', 'DI', () => this.mains, '', () => OS.wire.contact(this.mains)),
+        P('MAINS', 'Mains healthy', 'DI', () => this.mainsSeen, '', () => OS.wire.contact(this.mainsSeen)),
         P('KW', 'Incomer power', 'AI', () => this.kw, 'kW', OS.wire.modbus),
         P('KWH', 'Incomer energy', 'AI', () => this.kwh, 'kWh', OS.wire.modbus),
-        P('GEN', 'Generator running', 'DI', () => this.gen === 'RUNNING', '', () => OS.wire.contact(this.gen === 'RUNNING')),
+        P('GEN', 'Generator running', 'DI', () => this.genRunSeen, '', () => OS.wire.contact(this.genRunSeen), { alias: 'GEN-01|RUN' }),
       ];
     }
     status() {
@@ -1689,16 +1732,16 @@
       const w = this;
       this.tank = new Part(B, 'CWST', 'Cold water storage tanks', 'tank', L, N, {
         points: () => [
-          P('LVL', 'Tank level', 'AI', () => w.level, '%', () => OS.wire.ma(w.level, 0, 100)),
-          P('HI', 'High level float', 'DI', () => w.level > 99, '', () => OS.wire.contact(w.level > 99)),
-          P('LO', 'Low level float', 'DI', () => w.level < 15, '', () => OS.wire.contact(w.level < 15)),
+          P('LVL', 'Tank level', 'AI', () => w.tank.io('LVL', w.level), '%', () => OS.wire.ma(w.tank.io('LVL', w.level), 0, 100)),
+          P('HI', 'High level float', 'DI', () => w.tank.io('HI', w.level > 99), '', () => OS.wire.contact(w.tank.io('HI', w.level > 99))),
+          P('LO', 'Low level float', 'DI', () => w.tank.io('LO', w.level < 15), '', () => OS.wire.contact(w.tank.io('LO', w.level < 15))),
         ],
         status: () => [['Level', OS.f0(w.level) + ' %'], ['Stored', OS.f1(w.V / 1000) + ' m³ of 20'], ['Float valve', w.tank.faults.floatStuck ? 'Stuck open' : 'Normal']],
       });
       this.tank.hands = { drain: { kind: 'opt', label: 'Tank drain valve', opts: [[null, 'Shut'], ['open', 'Open']] } };
       this.meterEq = new Part(B, 'WM-01', 'Incoming water meter', 'watermeter', L, N, {
         points: () => [
-          P('PULSE', 'Meter pulses (10 L each)', 'DI', () => Math.floor(w.bmsTotal / 10), '', () => (w.meterEq.hand.sens ? 'no pulses: cable off' : OS.wire.pulse(Math.floor(w.bmsTotal / 10), 'pulses'))),
+          P('PULSE', 'Meter pulses (10 L each)', 'DI', () => Math.floor(w.bmsTotal / 10), '', () => (w.meterEq.hand.sens || !w.meterEq.io('PULSE', true) ? 'no pulses: cable off' : OS.wire.pulse(Math.floor(w.bmsTotal / 10), 'pulses'))),
           P('FLOW', 'Flow (calculated)', 'AV', () => w.bmsFlow, 'L/min', OS.wire.soft),
           P('NIGHT', 'Out-of-hours flow alarm', 'BV', () => w.nightT > 1800, '', OS.wire.soft),
         ],
@@ -1748,7 +1791,7 @@
       this.today += (refill * dt) / 60;
       if (Math.floor(this.total / 10) > before) this.pulse = B.sim.t;
       // What the BMS counts from the meter's pulses.
-      const counting = !this.meterEq.hand.sens;
+      const counting = !this.meterEq.hand.sens && this.meterEq.io('PULSE', true);
       this.bmsFlow = counting ? refill : 0;
       if (counting) { this.bmsTotal += (refill * dt) / 60; this.bmsToday += (refill * dt) / 60; }
       const h = B.sim.hour;
@@ -1758,18 +1801,18 @@
     }
     alarms() {
       const A = this.sim.alarms, L = this.loc;
-      A.set('wtr:lo', this.level < 15, { text: 'Cold water tank low level', pri: 1, loc: L });
-      A.set('wtr:hi', this.level > 99, { text: 'Cold water tank high level / overflow', pri: 2, loc: L });
+      A.set('wtr:lo', this.tank.io('LO', this.level < 15), { text: 'Cold water tank low level', pri: 1, loc: L });
+      A.set('wtr:hi', this.tank.io('HI', this.level > 99), { text: 'Cold water tank high level / overflow', pri: 2, loc: L });
       A.set('wtr:night', this.nightT > 1800, { text: 'Out-of-hours water use — possible leak', pri: 2, loc: L });
       A.set('wtr:boost', !this.boosterOK, { text: 'Booster set not running — no water pressure', pri: 1, loc: L });
       A.set('wtr:mains', !this.mainsOK, { text: 'Incoming mains water off', pri: 2, loc: L });
-      for (const p of [this.bp1, this.bp2]) A.set(p.id + ':trip', p.trip, { text: `${p.id} tripped`, pri: 2, loc: L });
+      for (const p of [this.bp1, this.bp2]) A.set(p.id + ':trip', p.tripSeen, { text: `${p.id} tripped`, pri: 2, loc: L });
       A.set('BP-1:fail', this.bp1Fail && !this.bp1.trip, { text: 'BP-1 called but not running — standby pump started', pri: 2, loc: L });
     }
     points() {
       return [
-        P('PRESS', 'Booster set pressure', 'AI', () => this.press, 'bar', () => OS.wire.ma(this.press, 0, 10)),
-        P('LVL', 'Tank level', 'AI', () => this.level, '%', () => OS.wire.ma(this.level, 0, 100)),
+        P('PRESS', 'Booster set pressure', 'AI', () => this.io('PRESS', this.press), 'bar', () => OS.wire.ma(this.io('PRESS', this.press), 0, 10)),
+        P('LVL', 'Tank level', 'AI', () => this.tank.io('LVL', this.level), '%', () => OS.wire.ma(this.tank.io('LVL', this.level), 0, 100), { alias: 'CWST|LVL' }),
         P('FLOW', 'Incoming flow', 'AV', () => this.flow, 'L/min', OS.wire.soft),
       ];
     }
@@ -1789,14 +1832,14 @@
       this.sensor = new Part(B, 'LS-01', 'Sump level sensor', 'levelsensor', L, N, {
         points: () => [
           P('LVL', 'Sump level', 'AI', () => s.meas, '%', () => OS.wire.ma(s.meas, 0, 100)),
-          P('HI', 'High level float (independent)', 'DI', () => s.level > 90, '', () => OS.wire.contact(s.level > 90)),
+          P('HI', 'High level float (independent)', 'DI', () => s.sensor.io('HI', s.level > 90), '', () => OS.wire.contact(s.sensor.io('HI', s.level > 90))),
         ],
         status: () => [['Reading', OS.f0(s.meas) + ' %'], ['Actual (dipstick)', OS.f0(s.level) + ' %'], ['Duty start / stop', '60 % / 20 %'], ['Assist start', '80 %']],
       });
       this.sensor.hands = { sens: { kind: 'sens', label: '4–20 mA loop', opts: ['open'] } };
       this.on = [false, false];
     }
-    get meas() { return this.sensor.hand.sens ? 0 : this.sensor.faults.stuckLow ? 15 : this.level; }
+    get meas() { return this.sensor.io('LVL', this.sensor.hand.sens ? 0 : this.sensor.faults.stuckLow ? 15 : this.level); }
     update(dt) {
       const B = this.B;
       this.storm = Math.max(0, this.storm - dt * 0.002);
@@ -1809,7 +1852,7 @@
       if (m < 20) { this.on[d] = false; this.on[sb] = false; }
       if (m > 80) this.on[sb] = true;
       // If the duty pump trips, the standby takes over.
-      if (pumps[d].trip && this.on[d]) this.on[sb] = true;
+      if (pumps[d].tripSeen && this.on[d]) this.on[sb] = true;
       pumps[0].cmd = this.on[0];
       pumps[1].cmd = this.on[1];
       const pw = B.lv.ok('ess');
@@ -1820,14 +1863,14 @@
     }
     alarms() {
       const A = this.sim.alarms, L = this.loc;
-      A.set('sump:hi', this.level > 90, { text: 'Sump high level', pri: 1, loc: L });
+      A.set('sump:hi', this.sensor.io('HI', this.level > 90), { text: 'Sump high level', pri: 1, loc: L });
       A.set('sump:flood', this.level >= 99.5, { text: 'Sump overflowing — plant room flooding', pri: 1, loc: L });
       for (const p of [this.pa, this.pb]) {
-        A.set(p.id + ':trip', p.trip, { text: `${p.id} tripped`, pri: 2, loc: L });
-        A.set(p.id + ':hoa', p.hoa !== 'AUTO', { text: `${p.id} switch not in AUTO`, pri: 3, loc: L });
+        A.set(p.id + ':trip', p.tripSeen, { text: `${p.id} tripped`, pri: 2, loc: L });
+        A.set(p.id + ':hoa', !p.autoSeen, { text: `${p.id} switch not in AUTO`, pri: 3, loc: L });
       }
     }
-    points() { return [P('LVL', 'Sump level', 'AI', () => this.meas, '%', () => OS.wire.ma(this.meas, 0, 100))]; }
+    points() { return [P('LVL', 'Sump level', 'AI', () => this.meas, '%', () => OS.wire.ma(this.meas, 0, 100), { alias: 'LS-01|LVL' })]; }
     status() { return [['Level', OS.f0(this.level) + ' %'], ['Inflow', OS.f0(this.inflow) + ' L/min'], ['Duty pump', this.duty ? 'SP-2' : 'SP-1']]; }
     actions() {
       return [
@@ -1869,7 +1912,8 @@
       this.ts.hands = { sens: { kind: 'sens', label: 'Sensor wires' } };
     }
     // What the controller reads on the top sensor.
-    get Tmeas() { const h = this.ts.hand.sens; return h === 'open' ? -40 : h === 'short' ? 150 : this.Tt + (this.ts.faults.calDrift ? -6 : 0); }
+    get Tmeas() { const h = this.ts.hand.sens; return this.ts.io('T', h === 'open' ? -40 : h === 'short' ? 150 : this.Tt + (this.ts.faults.calDrift ? -6 : 0)); }
+    get TbM() { return this.io('T-BOT', this.Tb); }
     get cold() { const se = this.sim.season; return se === 'summer' ? 16 : se === 'winter' ? 8 : 11; }
     get primSp() { return this.past.active ? 82 : 75; }
     startPast() {
@@ -1903,13 +1947,13 @@
       this.sa.setProven(this.sa.run, dt);
       this.sb.setProven(this.sb.run, dt);
       const hv = this.pv.hpos();
-      this.valveAct = ramp(this.valveAct, this.pv.faults.pvStuck ? 0 : hv != null ? hv : this.valve, dt * 2);
+      this.valveAct = ramp(this.valveAct, this.pv.faults.pvStuck ? 0 : hv != null ? hv : this.pv.io('POS', this.valve), dt * 2);
       // Pasteurisation: both sensors at 60 °C or more, continuously, for an hour. Four hours to do it.
       if (P0.active) {
-        const ok = t >= 60 && this.Tb >= 60;
+        const ok = t >= 60 && this.TbM >= 60;
         P0.holdT = ok ? P0.holdT + dt : 0;
         if (P0.holdT >= 3600) Object.assign(P0, { active: false, last: s.t, lastOk: true, why: '' });
-        else if (s.t - P0.start > 4 * 3600) Object.assign(P0, { active: false, last: s.t, lastOk: false, why: this.Tb < 60 ? 'the bottom of the calorifier never reached 60 °C' : 'it could not hold 60 °C for an hour' });
+        else if (s.t - P0.start > 4 * 3600) Object.assign(P0, { active: false, last: s.t, lastOk: false, why: this.TbM < 60 ? 'the bottom of the calorifier never reached 60 °C' : 'it could not hold 60 °C for an hour' });
       }
     }
     thermal(dt) {
@@ -1948,7 +1992,7 @@
       qb -= 0.002 * (this.Tb - 20);
       this.Tt += (qt * dt) / C;
       this.Tb += (qb * dt) / C;
-      this.lowRetT = this.Tr < 50 ? this.lowRetT + dt : 0;
+      this.lowRetT = this.io('HWS-R', this.Tr) < 50 ? this.lowRetT + dt : 0;
       this.lowCalT = this.Tt < 55 ? this.lowCalT + dt : 0;
     }
     alarms() {
@@ -1958,14 +2002,14 @@
       A.set('dhw:hi', this.Tt > 80, { text: 'Calorifier over temperature — scald risk', pri: 1, loc: L });
       A.set('dhw:past', this.past.last != null && !this.past.lastOk, { text: 'Pasteurisation failed: ' + (this.past.why || 'did not hold 60 °C'), pri: 2, loc: L });
       this.ds.alarms();
-      for (const p of [this.pp, this.sa, this.sb, this.dp]) A.set(p.id + ':trip', p.trip, { text: `${p.id} tripped`, pri: 2, loc: L });
+      for (const p of [this.pp, this.sa, this.sb, this.dp]) A.set(p.id + ':trip', p.tripSeen, { text: `${p.id} tripped`, pri: 2, loc: L });
     }
     points() {
       return [
-        P('T-TOP', 'Calorifier top (control)', 'AI', () => this.Tmeas, '°C', () => OS.wire.ntc(this.Tmeas)),
-        P('T-BOT', 'Calorifier bottom', 'AI', () => this.Tb, '°C', () => OS.wire.ntc(this.Tb)),
-        P('HWS-F', 'HWS flow', 'AI', () => this.Tf, '°C', () => OS.wire.ntc(this.Tf)),
-        P('HWS-R', 'HWS return', 'AI', () => this.Tr, '°C', () => OS.wire.ntc(this.Tr)),
+        P('T-TOP', 'Calorifier top (control)', 'AI', () => this.Tmeas, '°C', () => OS.wire.ntc(this.Tmeas), { alias: 'DHW.TT|T' }),
+        P('T-BOT', 'Calorifier bottom', 'AI', () => this.TbM, '°C', () => OS.wire.ntc(this.TbM)),
+        P('HWS-F', 'HWS flow', 'AI', () => this.io('HWS-F', this.Tf), '°C', () => OS.wire.ntc(this.io('HWS-F', this.Tf))),
+        P('HWS-R', 'HWS return', 'AI', () => this.io('HWS-R', this.Tr), '°C', () => OS.wire.ntc(this.io('HWS-R', this.Tr))),
         P('SP', 'Calorifier setpoint', 'AV', () => this.o('SP', this.sp), '°C', OS.wire.soft, { ovr: 'num', min: 40, max: 75 }),
         P('CALL', 'Calling the boilers for heat', 'BV', () => this.call, '', OS.wire.soft),
         P('PAST', 'Pasteurisation running', 'BV', () => this.past.active, '', OS.wire.soft),
@@ -2015,12 +2059,14 @@
       const cop = clamp(3 + 0.09 * (Troom - 21), 2.2, 4);
       this.kwe = this.run ? 0.9 + this.Q / cop : (ok ? 0.05 : 0);
     }
+    get runSeen() { return this.io('RUN', this.run); }
+    get almSeen() { return this.io('ALM', this.trip); }
     reset() { if (!this.trip) return 'Nothing to reset.'; this.trip = false; this.reason = ''; return this.faults.condFan ? 'Reset. If the condenser fan is still dead it will trip again under load.' : 'High pressure trip reset.'; }
     points() {
       return [
         P('EN', 'Enable', 'DO', () => this.cmd, '', () => OS.wire.relay(this.cmd)),
-        P('RUN', 'Compressor running', 'DI', () => this.run, '', () => OS.wire.contact(this.run)),
-        P('ALM', 'Common alarm', 'DI', () => this.trip, '', () => OS.wire.contact(this.trip)),
+        P('RUN', 'Compressor running', 'DI', () => this.runSeen, '', () => OS.wire.contact(this.runSeen)),
+        P('ALM', 'Common alarm', 'DI', () => this.almSeen, '', () => OS.wire.contact(this.almSeen)),
       ];
     }
     status() {
@@ -2050,7 +2096,9 @@
       });
       this.sensor.hands = { sens: { kind: 'sens', label: 'Sensor wires' } };
     }
-    get Tmeas() { const h = this.sensor.hand.sens; return h === 'open' || this.sensor.faults.openCct ? -40 : h === 'short' ? 150 : this.T; }
+    get Tmeas() { const h = this.sensor.hand.sens; return this.sensor.io('T', h === 'open' || this.sensor.faults.openCct ? -40 : h === 'short' ? 150 : this.T); }
+    // The 27 °C stat's contact opens when hot, so a broken wire calls both units on: the safe way round.
+    get htsSeen() { return this.io('HTS', this.assist); }
     get sensorBad() { const t = this.Tmeas; return t < 0 || t > 60; }
     control(dt) {
       const B = this.B, s = this.sim, pw = B.lv.ok('ess');
@@ -2060,11 +2108,12 @@
       if (s.day === 1 && s.hour >= 10 && s.hour < 10.1 && this.lastSwapDay !== B.today && !this.fail[0] && !this.fail[1]) { this.lastSwapDay = B.today; this.duty = 1 - this.duty; this.overlap = 300; }
       this.overlap = Math.max(0, (this.overlap || 0) - dt);
       // A unit that is called but not cooling for 5 minutes (after its restart timer) is failed: the standby takes over.
+      // The BMS only knows what its inputs tell it: the run status and common alarm contacts.
       for (let i = 0; i < 2; i++) {
-        const u = units[i];
-        this.failT[i] = u.cmd && pw && !u.run && (u.trip || u.iso || u.asc === 0 || u.asc >= 180) ? this.failT[i] + dt : 0;
-        if (u.trip || this.failT[i] > 300) this.fail[i] = true;
-        if (u.run) { this.fail[i] = false; this.failT[i] = 0; }
+        const u = units[i], run = u.runSeen;
+        this.failT[i] = u.cmd && pw && !run ? this.failT[i] + dt : 0;
+        if (u.almSeen || this.failT[i] > 300) this.fail[i] = true;
+        if (run) { this.fail[i] = false; this.failT[i] = 0; }
       }
       // High temperature: an independent thermostat brings both units on at 27 °C until 25 °C.
       if (this.T > 27) this.assist = true;
@@ -2072,13 +2121,14 @@
       // If the room sensor fails, cool flat out rather than trust it: the safe default.
       const sp = this.o('SP', this.sp);
       this.demand = this.sensorBad ? 100 : this.pi.update(sp, this.Tmeas, dt);
+      const hts = this.htsSeen;
       let d = this.duty;
       if (this.fail[d]) d = 1 - d;
       for (let i = 0; i < 2; i++) {
         const u = units[i];
-        u.cmd = i === d || this.overlap > 0 || this.assist || this.sensorBad || this.fail[1 - i];
+        u.cmd = i === d || this.overlap > 0 || hts || this.sensorBad || this.fail[1 - i];
         if (this.fail[0] && this.fail[1]) u.cmd = true;
-        u.update(dt, pw, u.cmd, this.assist || this.sensorBad ? 100 : this.demand, this.T);
+        u.update(dt, pw, u.io('EN', u.cmd), hts || this.sensorBad ? 100 : this.demand, this.T);
       }
     }
     thermal(dt) {
@@ -2099,9 +2149,9 @@
     }
     points() {
       return [
-        P('T', 'Comms room temperature', 'AI', () => this.Tmeas, '°C', () => OS.wire.ntc(this.Tmeas)),
+        P('T', 'Comms room temperature', 'AI', () => this.Tmeas, '°C', () => OS.wire.ntc(this.Tmeas), { alias: 'TT-COMMS|T' }),
         P('SP', 'Setpoint', 'AV', () => this.o('SP', this.sp), '°C', OS.wire.soft, { ovr: 'num', min: 18, max: 27 }),
-        P('HTS', 'High temperature stat (27 °C)', 'DI', () => this.assist, '', () => OS.wire.contact(!this.assist) + ' (opens hot)'),
+        P('HTS', 'High temperature stat (27 °C)', 'DI', () => this.htsSeen, '', () => OS.wire.contact(!this.htsSeen) + ' (opens hot)'),
         P('IT', 'IT load (from the UPS)', 'AI', () => this.it, 'kW', OS.wire.modbus),
         P('DUTY', 'Duty unit', 'MV', () => (this.duty ? 'AC-2' : 'AC-1'), '', OS.wire.soft),
       ];
@@ -2111,7 +2161,7 @@
         ['Room', OS.f1(this.T) + ' °C (setpoint ' + OS.f1(this.o('SP', this.sp)) + ')'],
         ['IT load', OS.f0(this.it) + ' kW, on the UPS'],
         ['Duty unit', this.duty ? 'AC-2' : 'AC-1'],
-        ['High temperature stat', this.assist ? 'MADE — both units on' : 'Normal'],
+        ['High temperature stat', this.assist ? 'MADE — both units on' : this.htsSeen ? 'Normal at the stat, but the BMS sees it made' : 'Normal'],
         ['Fail latches', (this.fail[0] ? 'AC-1 ' : '') + (this.fail[1] ? 'AC-2' : '') || 'None'],
       ];
     }
@@ -2147,7 +2197,7 @@
       Object.assign(this, { door: false, runOn: 0, failT: 0, failed: false, odour: 0 });
       this.fan = smallFan(B, 'EF-BIN', 'Bin store extract fan', L, N);
       this.doorEq = new Part(B, 'BIN-DOOR', 'Bin store door', 'door', L, N, {
-        points: () => [P('DOOR', 'Door open switch', 'DI', () => this.door, '', () => OS.wire.contact(!this.door) + ' (opens with the door)')],
+        points: () => [P('DOOR', 'Door open switch', 'DI', () => this.doorEq.io('DOOR', this.door), '', () => OS.wire.contact(!this.doorEq.io('DOOR', this.door)) + ' (opens with the door)')],
         status: () => [['Door', this.door ? 'Open' : 'Shut']],
       });
       this.doorEq.hands = { wedge: { kind: 'toggle', label: 'Door wedged open', note: 'The door has been wedged open.' } };
@@ -2160,15 +2210,17 @@
       if (this.door && !this.doorEq.hand.wedge) { this.doorT -= dt; if (this.doorT <= 0) this.door = false; }
       if (this.doorEq.hand.wedge) this.door = true;
       // Door opens: fan on. It runs on for 15 minutes after the door shuts, and for 10 minutes every hour anyway.
-      if (this.door) this.runOn = 900;
+      // The door switch opens with the door, so a broken wire looks like a door left open.
+      if (this.doorEq.io('DOOR', this.door)) this.runOn = 900;
       else this.runOn = Math.max(0, this.runOn - dt);
       const purge = (this.sim.t % 3600) < 600;
       this.want = !!this.o('EN', this.runOn > 0 || purge);
-      this.fan.step(dt, this.want, B.lv.ok('ess'));
-      this.failT = this.want && !this.fan.proven && B.lv.ok('ess') ? this.failT + dt : 0;
+      this.fan.step(dt, this.io('EN', this.want), B.lv.ok('ess'));
+      const af = this.io('AF', this.fan.proven);
+      this.failT = this.want && !af && B.lv.ok('ess') ? this.failT + dt : 0;
       // Latched: the fail alarm stays until the fan next proves air flow.
       if (this.failT > 30) this.failed = true;
-      if (this.fan.proven) this.failed = false;
+      if (af) this.failed = false;
       // Smells build up when the fan is not extracting, and clear when it is.
       this.odour = clamp(this.odour + dt * (this.fan.proven ? -1 / 600 : 1 / 21600), 0, 1);
     }
@@ -2176,7 +2228,7 @@
     points() {
       return [
         P('EN', 'Fan enable', 'DO', () => this.want, '', () => OS.wire.relay(this.want), { ovr: 'bool' }),
-        P('AF', 'Air flow switch', 'DI', () => this.fan.proven, '', () => OS.wire.contact(this.fan.proven)),
+        P('AF', 'Air flow switch', 'DI', () => this.io('AF', this.fan.proven), '', () => OS.wire.contact(this.io('AF', this.fan.proven))),
         P('RUNON', 'Run-on timer', 'AV', () => this.runOn / 60, 'min', OS.wire.soft),
       ];
     }
@@ -2188,7 +2240,7 @@
     constructor(B) {
       const L = 'b1-cycle', N = 'OS-02';
       super(B, 'DRY', 'Drying room heating', 'dryroom', L, N);
-      Object.assign(this, { T: 22, sp: 28, on: false, kw: 0, sched: [[6, 9.5], [16, 19.5]] });
+      Object.assign(this, { T: 22, sp: 28, on: false, kw: 0, en: false, sched: [[6, 9.5], [16, 19.5]] });
       this.hands = { iso: { kind: 'iso', label: 'Heater isolator' } };
     }
     get inHours() { const h = this.sim.hour; return this.B.workday && this.sched.some(([a, b]) => h >= a && h < b); }
@@ -2196,17 +2248,19 @@
       const B = this.B;
       // Heaters on a time schedule, with a thermostat. A stuck thermostat contact keeps them on whatever.
       const want = this.inHours || this.faults.sched24;
+      this.en = want;
+      // The room thermostat is in the heater circuit; the BMS enables the heaters on its time schedule.
       if (this.T < this.sp - 1) this.on = true;
       if (this.T > this.sp) this.on = false;
-      const heat = (want && this.on) || this.faults.statStuck;
+      const heat = (this.io('EN', want) && this.on) || this.faults.statStuck;
       this.kw = heat && !this.iso && B.lv.ok('nonEss') ? 6 : 0;
       this.T += ((this.kw - 0.25 * (this.T - 18)) * dt) / 400;
     }
-    alarms() { this.sim.alarms.set('dry:hot', this.T > 38, { text: 'Drying room over temperature', pri: 3, loc: this.loc }); }
+    alarms() { this.sim.alarms.set('dry:hot', this.io('T', this.T) > 38, { text: 'Drying room over temperature', pri: 3, loc: this.loc }); }
     points() {
       return [
-        P('T', 'Drying room temperature', 'AI', () => this.T, '°C', () => OS.wire.ntc(this.T)),
-        P('EN', 'Heaters enable', 'DO', () => this.kw > 0, '', () => OS.wire.relay(this.kw > 0)),
+        P('T', 'Drying room temperature', 'AI', () => this.io('T', this.T), '°C', () => OS.wire.ntc(this.io('T', this.T))),
+        P('EN', 'Heaters enable', 'DO', () => this.en, '', () => OS.wire.relay(this.en)),
         P('SCH', 'Time schedule', 'BV', () => this.inHours, '', OS.wire.soft),
       ];
     }
@@ -2218,12 +2272,12 @@
     constructor(B) {
       const L = 'b1-change', N = 'OS-02';
       super(B, 'CHG', 'Changing rooms AHU and trace heating', 'changing', L, N);
-      Object.assign(this, { rh: 55, Tsa: 20, heat: 0, fanSpd: 0, showers: 0, Tp: 6, frozenT: 0, frozen: false, thOn: false });
+      Object.assign(this, { rh: 55, Tsa: 20, heat: 0, fanSpd: 0, showers: 0, Tp: 6, frozenT: 0, frozen: false, thOn: false, en: false });
       this.ahuFan = smallFan(B, 'AHU-02', 'Changing rooms AHU (supply and extract)', L, N);
       // Trace heating on the water pipes that run along the cold ramp wall.
       this.th = [1, 2, 3].map((k) => {
         const c = new Part(B, 'TH-' + k, 'Trace heating circuit ' + k, 'trace', L, N, {
-          points: () => [P('OK', 'Circuit healthy', 'DI', () => c.healthy, '', () => OS.wire.contact(c.healthy))],
+          points: () => [P('OK', 'Circuit healthy', 'DI', () => c.io('OK', !!c.healthy), '', () => OS.wire.contact(c.io('OK', !!c.healthy)))],
           status: () => [['Circuit', c.iso ? 'Switched off at its breaker' : c.faults.thTrip ? 'RCD TRIPPED' : this.thOn ? 'Heating' : 'Off (warm enough)']],
         });
         c.hands = { iso: { kind: 'iso', label: 'Circuit breaker' } };
@@ -2235,22 +2289,25 @@
       });
       this.pipe.hands = { sens: { kind: 'sens', label: 'Sensor wires' } };
     }
-    get Tpm() { const h = this.pipe.hand.sens; return h === 'open' ? -40 : h === 'short' ? 150 : this.Tp; }
+    get Tpm() { const h = this.pipe.hand.sens; return this.pipe.io('T', h === 'open' ? -40 : h === 'short' ? 150 : this.Tp); }
+    get rhMeas() { return this.io('RH', this.rh); }
     update(dt) {
       const B = this.B, s = this.sim, h = s.hour, oat = B.oatSensor;
       // Cyclists shower in the morning and evening; the AHU boosts its extract when the humidity climbs.
       this.showers = B.workday && ((h >= 7.5 && h < 9.5) || (h >= 17 && h < 18.5)) ? 1 : 0;
       const sched = h >= 6.5 && h < 20.5;
-      const boost = this.rh > 70;
+      const boost = this.rhMeas > 70;
       const run = !!this.o('EN', sched || boost);
-      this.ahuFan.step(dt, run, B.lv.ok('nonEss'));
+      this.en = run;
+      this.ahuFan.step(dt, this.io('EN', run), B.lv.ok('nonEss'));
       this.fanSpd = this.ahuFan.proven ? (boost ? 100 : 50) : 0;
       this.rh = clamp(this.rh + dt * (this.showers * 0.04 - (this.fanSpd / 100) * 0.05 * (this.rh - 45) / 25 - 0.002 * (this.rh - 50) / 10), 35, 99);
       this.heat = this.ahuFan.proven ? clamp((20 - B.oat) * 5, 0, 100) : 0;
       this.Tsa = this.ahuFan.proven ? Math.max(B.oat, 20 - (this.ahuFan.faults.heater ? 15 : 0)) : B.oat;
       // Trace heating: on below 3 °C outside (an ambient thermostat). Each healthy circuit keeps its pipes above freezing.
       this.thOn = (oat < 3 || this.Tpm < 3) && !this.faults.statStuck;
-      for (const c of this.th) c.healthy = this.thOn && !c.iso && !c.faults.thTrip;
+      const thField = this.io('TH-EN', this.thOn);
+      for (const c of this.th) c.healthy = thField && !c.iso && !c.faults.thTrip;
       const lost = this.th.filter((c) => !c.healthy).length;
       const heatK = this.thOn ? 9 * (1 - lost / 3) : 0;
       // The pipes sit in a cold void: they follow the outside air slowly, lifted by the trace heating.
@@ -2261,17 +2318,17 @@
     }
     alarms() {
       const A = this.sim.alarms, L = this.loc;
-      for (const c of this.th) A.set(c.id + ':fail', this.thOn && !c.healthy, { text: `Trace heating circuit ${c.id.slice(3)} fault`, pri: 2, loc: L });
+      for (const c of this.th) A.set(c.id + ':fail', this.thOn && !c.io('OK', !!c.healthy), { text: `Trace heating circuit ${c.id.slice(3)} fault`, pri: 2, loc: L });
       A.set('chg:pipe', this.Tp < 2, { text: 'Changing room pipework near freezing', pri: 2, loc: L });
       A.set('chg:frozen', this.frozen, { text: 'Changing room water pipe frozen', pri: 1, loc: L });
-      A.set('chg:rh', this.rh > 85, { text: 'Changing rooms humidity high', pri: 3, loc: L });
+      A.set('chg:rh', this.rhMeas > 85, { text: 'Changing rooms humidity high', pri: 3, loc: L });
     }
     points() {
       return [
-        P('RH', 'Room humidity', 'AI', () => this.rh, '%', () => OS.wire.ma(this.rh, 0, 100)),
-        P('SAT', 'Supply air temperature', 'AI', () => this.Tsa, '°C', () => OS.wire.ntc(this.Tsa)),
-        P('EN', 'AHU enable', 'DO', () => this.ahuFan.run, '', () => OS.wire.relay(this.ahuFan.run), { ovr: 'bool' }),
-        P('AF', 'AHU air flow', 'DI', () => this.ahuFan.proven, '', () => OS.wire.contact(this.ahuFan.proven)),
+        P('RH', 'Room humidity', 'AI', () => this.rhMeas, '%', () => OS.wire.ma(this.rhMeas, 0, 100)),
+        P('SAT', 'Supply air temperature', 'AI', () => this.io('SAT', this.Tsa), '°C', () => OS.wire.ntc(this.io('SAT', this.Tsa))),
+        P('EN', 'AHU enable', 'DO', () => this.en, '', () => OS.wire.relay(this.en), { ovr: 'bool' }),
+        P('AF', 'AHU air flow', 'DI', () => this.io('AF', this.ahuFan.proven), '', () => OS.wire.contact(this.io('AF', this.ahuFan.proven))),
         P('TH-EN', 'Trace heating enable', 'DO', () => this.thOn, '', () => OS.wire.relay(this.thOn)),
       ];
     }
@@ -2294,11 +2351,11 @@
     constructor(B) {
       const L = 'g-fire', N = 'OS-04';
       super(B, 'KIT', 'Café kitchen gas interlock panel', 'kitchen', L, N);
-      Object.assign(this, { gas: false, trip: '', proving: 0, co2: 450, cooking: false, opened: -1 });
+      Object.assign(this, { gas: false, trip: '', proving: 0, co2: 450, cooking: false, opened: -1, en: false });
       this.ef = smallFan(B, 'KEF', 'Kitchen canopy extract fan', L, N);
       this.sf = smallFan(B, 'KSF', 'Kitchen supply fan', L, N);
       this.valve = new Part(B, 'KGV', 'Kitchen gas solenoid valve', 'kgasvalve', L, N, {
-        points: () => [P('OPEN', 'Kitchen gas valve open', 'DI', () => this.gas, '', () => OS.wire.contact(this.gas))],
+        points: () => [P('OPEN', 'Kitchen gas valve open', 'DI', () => this.valve.io('OPEN', this.gas), '', () => OS.wire.contact(this.valve.io('OPEN', this.gas)))],
         status: () => [['Valve', this.gas ? 'Open' : this.proving > 0 ? 'Proving…' : 'Closed' + (this.trip ? ' — ' + this.trip : '')]],
       });
       this.hands = {
@@ -2328,8 +2385,11 @@
       const hours = B.workday && h >= 7 && h < 15.5;
       this.cooking = hours && h >= 7.5 && h < 14.5;
       const pw = B.lv.ok('nonEss');
-      this.ef.step(dt, !!this.o('EN', hours), pw);
-      this.sf.step(dt, !!this.o('EN', hours), pw);
+      // One BMS relay enables both kitchen fans; the interlock panel proves them on its own pressure switches.
+      this.en = !!this.o('EN', hours);
+      const en = this.io('EN', this.en);
+      this.ef.step(dt, en, pw);
+      this.sf.step(dt, en, pw);
       // The chef presses "gas on" when they start in the morning, if the panel lets them.
       if (this.cooking && !this.gas && !this.proving && !this.trip && this.opened !== B.today && !this.blocker()) { this.opened = B.today; this.proving = 30; }
       if (this.proving > 0) {
@@ -2358,15 +2418,16 @@
     alarms() {
       const A = this.sim.alarms, L = this.loc;
       A.set('kit:trip', !!this.trip, { text: 'Café kitchen gas interlock tripped: ' + this.trip, pri: 2, loc: L });
-      A.set('kit:co2', this.co2 > 2800, { text: 'Café kitchen CO₂ high (' + OS.f0(this.co2) + ' ppm)', pri: this.co2 > 5000 ? 1 : 2, loc: L });
+      const co2 = this.io('CO2', this.co2);
+      A.set('kit:co2', co2 > 2800, { text: 'Café kitchen CO₂ high (' + OS.f0(co2) + ' ppm)', pri: co2 > 5000 ? 1 : 2, loc: L });
     }
     points() {
       return [
-        P('EF', 'Extract fan proved (pressure switch)', 'DI', () => this.ef.proven || this.ef.faults.psStuck, '', () => OS.wire.contact(this.ef.proven || !!this.ef.faults.psStuck)),
-        P('SF', 'Supply fan proved (pressure switch)', 'DI', () => this.sf.proven, '', () => OS.wire.contact(this.sf.proven)),
-        P('GAS', 'Gas valve open', 'DI', () => this.gas, '', () => OS.wire.contact(this.gas)),
-        P('CO2', 'Kitchen CO₂', 'AI', () => this.co2, 'ppm', () => OS.wire.ma(this.co2, 0, 10000)),
-        P('EN', 'Kitchen fans enable', 'DO', () => this.ef.run, '', () => OS.wire.relay(this.ef.run)),
+        P('EF', 'Extract fan proved (pressure switch)', 'DI', () => this.io('EF', this.ef.proven || !!this.ef.faults.psStuck), '', () => OS.wire.contact(this.io('EF', this.ef.proven || !!this.ef.faults.psStuck))),
+        P('SF', 'Supply fan proved (pressure switch)', 'DI', () => this.io('SF', this.sf.proven), '', () => OS.wire.contact(this.io('SF', this.sf.proven))),
+        P('GAS', 'Gas valve open', 'DI', () => this.io('GAS', this.gas), '', () => OS.wire.contact(this.io('GAS', this.gas)), { alias: 'KGV|OPEN' }),
+        P('CO2', 'Kitchen CO₂', 'AI', () => this.io('CO2', this.co2), 'ppm', () => OS.wire.ma(this.io('CO2', this.co2), 0, 10000)),
+        P('EN', 'Kitchen fans enable', 'DO', () => this.en, '', () => OS.wire.relay(this.en)),
       ];
     }
     status() {
@@ -2388,7 +2449,7 @@
       Object.assign(this, { active: false, zone: null, silenced: false, gasOK: true, t: 0, count: 0 });
       const fi = this;
       this.gas = new Part(B, 'GSV-01', 'Plant room gas solenoid valve', 'gasvalve', 'b3-energy', 'OS-01', {
-        points: () => [P('OPEN', 'Gas valve open', 'DI', () => B.gasOK, '', () => OS.wire.contact(B.gasOK))],
+        points: () => [P('OPEN', 'Gas valve open', 'DI', () => fi.gas.io('OPEN', !!B.gasOK), '', () => OS.wire.contact(fi.gas.io('OPEN', !!B.gasOK)))],
         status: () => [['Valve', fi.gas.hand.shut ? 'CLOSED by hand' : fi.gasOK ? 'Open' : 'CLOSED — manual reset needed']],
         actions: () => [{ label: 'Reset gas valve', fn: () => { if (fi.active) return 'Not while the fire alarm is active.'; fi.gasOK = true; return 'Gas solenoid reset. Boilers can fire again.'; }, show: !fi.gasOK }],
       });
@@ -2396,7 +2457,7 @@
       this.hands = { sens: { kind: 'sens', label: 'Fire relay wire into the BMS', opts: ['open'] } };
     }
     // What the BMS believes. The input is fail-safe: the contact opens on fire, so does a broken wire.
-    get bmsFire() { return this.active || this.hand.sens === 'open'; }
+    get bmsFire() { return this.io('FIRE', this.active || this.hand.sens === 'open'); }
     trigger(zone) {
       this.active = true;
       this.zone = zone;
@@ -2418,11 +2479,11 @@
     alarms() {
       const A = this.sim.alarms, L = this.loc;
       A.set('fire:active', this.bmsFire, { text: this.active ? 'FIRE ALARM — zone ' + this.zone : 'FIRE ALARM (BMS input) — zone not known', pri: 1, loc: L });
-      A.set('fire:gas', !this.B.gasOK, { text: 'Plant room gas valve closed', pri: 1, loc: 'b3-energy', node: 'OS-01' });
+      A.set('fire:gas', !this.gas.io('OPEN', !!this.B.gasOK), { text: 'Plant room gas valve closed', pri: 1, loc: 'b3-energy', node: 'OS-01' });
     }
     points() {
       return [
-        P('FIRE', 'Fire alarm active', 'DI', () => this.bmsFire, '', () => (this.hand.sens === 'open' ? 'open circuit: wire off' : OS.wire.contact(!this.active) + ' (fail-safe)')),
+        P('FIRE', 'Fire alarm active', 'DI', () => this.bmsFire, '', () => (this.hand.sens === 'open' ? 'open circuit: wire off' : OS.wire.contact(!this.bmsFire) + ' (fail-safe)')),
         P('ZONE', 'Fire zone', 'MV', () => this.zone || '—', '', OS.wire.net),
       ];
     }
@@ -2459,10 +2520,11 @@
     }
     alarms() {
       const A = this.sim.alarms;
-      for (const c of this.cars) A.set('lift:' + c.id, c.fault, { text: c.id + ' out of service', pri: 3, loc: 'rf-lifts' });
+      // From each lift's "in service" contact: out of service unless it is meant to be (switched off, no power, fire recall).
+      this.cars.forEach((c, i) => A.set('lift:' + c.id, !this.io('L' + (i + 1), c.state === 'IN SERVICE') && (c.state === 'IN SERVICE' || c.state === 'OUT OF SERVICE'), { text: c.id + ' out of service', pri: 3, loc: 'rf-lifts' }));
     }
     points() {
-      return this.cars.map((c, i) => P('L' + (i + 1), c.id + ' in service', 'DI', () => c.state === 'IN SERVICE', '', () => OS.wire.contact(c.state === 'IN SERVICE')));
+      return this.cars.map((c, i) => P('L' + (i + 1), c.id + ' in service', 'DI', () => this.io('L' + (i + 1), c.state === 'IN SERVICE'), '', () => OS.wire.contact(this.io('L' + (i + 1), c.state === 'IN SERVICE'))));
     }
     status() { return this.cars.map((c) => [c.id, c.state + ' · ' + OS.LEVEL_NAMES[Math.round(c.pos)]]); }
     actions() {

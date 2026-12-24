@@ -1,6 +1,6 @@
 // Runs the simulation without a browser. Usage: node tools/headless.js [season] [startHour] [hours]
 const path = require('path');
-for (const f of ['util', 'sim', 'plant', 'building', 'faults']) require(path.join(__dirname, '..', 'js', f + '.js'));
+for (const f of ['util', 'sim', 'plant', 'io', 'building', 'faults']) require(path.join(__dirname, '..', 'js', f + '.js'));
 const OS = globalThis.OS;
 const season = process.argv[2] || 'winter';
 const start = +(process.argv[3] || 5);

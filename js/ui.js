@@ -545,6 +545,7 @@
   };
 
   UI.renderView = () => {
+    UI.liveCache = {};
     const B = UI.B, c = UI.cell;
     const v = OS.VIEWS[c.view](B, UI, c);
     v.focus = c.focus;
@@ -581,8 +582,8 @@
     if (!UI.view) return;
     UI.binder();
     if (UI.htmlLive) {
-      const parts = UI.htmlLive();
-      for (const sel in parts) { const el = $(sel); if (el) el.innerHTML = parts[sel]; }
+      const parts = UI.htmlLive(), cache = UI.liveCache || (UI.liveCache = {});
+      for (const sel in parts) { const el = $(sel); if (el && (cache[sel] !== parts[sel] || !el.firstChild)) { el.innerHTML = parts[sel]; cache[sel] = parts[sel]; } }
     }
     if (UI.view.afterLive) UI.view.afterLive();
     if (UI.sideTab === 'status') { const el = $('#side-status'); if (el) el.innerHTML = UI.view.side(); }
@@ -596,7 +597,7 @@
     const v = UI.view;
     if (!v) return;
     if (UI.sideTab === 'status') {
-      body.innerHTML = `<div id="side-status">${v.side()}</div>${roomTickets()}`;
+      body.innerHTML = `<div id="side-status">${v.side()}</div>${ctlHere()}${roomTickets()}`;
     } else if (UI.sideTab === 'points') {
       body.innerHTML = pointsHtml(v.equips(), true);
       updatePoints(body);
@@ -608,6 +609,14 @@
       requestAnimationFrame(drawTrends);
     }
   };
+  // Controllers whose panel is in this room: plug a laptop in.
+  function ctlHere() {
+    const B = UI.B, c = UI.cell;
+    if (!B.io || !c) return '';
+    const here = B.net.nodes.filter((n) => (n.kind === 'os' || n.kind === 'fc') && n.loc === c.id && B.io.ctl[n.id]);
+    if (!here.length) return '';
+    return `<h3 class="sec">Controllers here</h3><div class="acts">${here.map((n) => `<button class="btn small" data-act="ctlL:${n.id}">💻 Plug into ${n.id}</button>`).join('')}</div>`;
+  }
   function roomTickets() {
     const B = UI.B, c = UI.cell;
     const locs = c.view === 'floor' ? ['L' + c.floor + '-n', 'L' + c.floor + '-c', 'L' + c.floor + '-s'] : [c.id];
@@ -735,6 +744,7 @@
     const B = UI.B;
     if (!a) return;
     let msg = '';
+    if (/^(ctl|ctlL|io[a-z]+):/.test(a) && UI.ioAct && UI.ioAct(a)) return;
     if (a.startsWith('eq:')) return UI.openEq(a.slice(3));
     if (a.startsWith('go:')) { UI.closeModal(); return UI.goLoc(a.slice(3)); }
     if (a.startsWith('span:')) { UI.span = +a.slice(5); return UI.renderSide(); }
@@ -888,14 +898,24 @@
         <div id="sh-status"></div>
         ${eq.hoa !== undefined ? `<h3 class="sec">Panel switch</h3><div class="hoa" role="group" aria-label="Hand Off Auto">${['HAND', 'OFF', 'AUTO'].map((v) => `<button data-s="hoa:${v}" data-v="${v}" class="${eq.hoa === v ? 'on' : ''}">${v}</button>`).join('')}</div>` : ''}
         ${handsHtml(eq)}
+        ${wiringHtml(eq)}
         <h3 class="sec">On site</h3>
-        <div class="acts">${acts.map((a, i) => `<button class="btn small" data-s="act:${i}">${esc(a.label)}</button>`).join('')}
+        <div class="acts">${ctlOfEq(eq) ? `<button class="btn small" data-act="ctlL:${ctlOfEq(eq)}">💻 Plug laptop into ${ctlOfEq(eq)}</button><button class="btn small" data-act="ctl:${ctlOfEq(eq)}">🖥 Its I/O at the head end</button>` : ''}${acts.map((a, i) => `<button class="btn small" data-s="act:${i}">${esc(a.label)}</button>`).join('')}
           <button class="btn small" data-s="inspect">Inspect</button><button class="btn small warn" data-s="repair">${eq.type === 'filter' ? 'Change filters' : eq.type === 'lifts' ? 'Call lift engineer' : 'Repair / replace'}</button></div>
         <div id="sh-result">${UI.result ? resultHtml(UI.result) : ''}</div>
         <h3 class="sec">BMS points</h3><div id="sh-points">${pointsHtml([eq.id], false)}</div>
       </div>`;
     UI.updateSheet();
   };
+  // The controller this sheet is: an outstation, a floor panel or an FCU controller.
+  function ctlOfEq(eq) {
+    const io = UI.B.io;
+    if (!io) return null;
+    if (eq.type === 'netnode') { const id = eq.id.slice(4); return io.ctl[id] ? id : null; }
+    if (eq.type === 'fcp') return 'FC-' + eq.id.split('-')[1];
+    if (eq.type === 'fcu') return eq.id;
+    return null;
+  }
   // Things an engineer can do with their hands: isolators, manual valve handles, wires.
   function handsHtml(eq) {
     const keys = Object.keys(eq.hands || {});
@@ -921,6 +941,7 @@
     const st = $('#sh-status');
     if (st) st.innerHTML = OS.kv(eq.status().map((r) => [esc(r[0]), esc(String(r[1])), /TRIP|LOCK|FAIL|CLOSED|LOST|WET|FIRE|OFF —|NO /.test(String(r[1])) ? 'bad' : '']));
     updatePoints($('#sh-points'));
+    ioLive($('#sh-io'));
     $$('.hoa button', $('#sheet')).forEach((b) => b.classList.toggle('on', eq.hoa === b.dataset.v));
   };
   function onSheetClick(e) {
@@ -1071,17 +1092,20 @@
     const eq = UI.B.eq[id];
     const p = eq && eq.points().find((x) => x.tag === tag);
     if (!p) return { d: '—', n: '' };
-    const w = String(p.wire()), m = st.mode, L = st.lifted;
+    const io = UI.B.io, term = io && io.at(st.key);
+    // With the wire lifted, ohms and current are read on the device side of the gap.
+    const devV = term && st.lifted && term.key in io.field ? io.field[term.key] : undefined;
+    const w = String(devV !== undefined && term.io === 'UI' ? io.rawText(term, devV) : p.wire()), m = st.mode, L = st.lifted;
     const type = /circuit|Ω/.test(w) ? 'ntc' : / mA$/.test(w) ? 'ma' : / V$/.test(w) ? 'v010' : /contact/.test(w) ? 'contact' : /relay/.test(w) ? 'relay' : 'soft';
     const dead = (why) => ({ d: '—', n: why });
     if (type === 'ntc') {
-      const T = p.get(), open = T <= -39.9, short = T >= 149.9, R = open ? Infinity : short ? 0 : OS.ntcOhms(T);
+      const T = devV !== undefined ? devV : p.get(), open = T <= -39.9, short = T >= 149.9, R = open ? Infinity : short ? 0 : OS.ntcOhms(T);
       if (m === 'ohm') return L ? { d: open ? 'OL' : short ? '0.0 Ω' : fmtOhm(R), n: open ? 'Open circuit: a broken wire or a dead sensor.' : short ? 'Short circuit: the wires are touching.' : `The sensor on its own. On the 10k chart that is ${f1(T)} °C.` } : dead('Lift one wire first: in circuit, the controller’s input upsets an ohms reading.');
       if (m === 'vdc') return L ? { d: '5.00 V', n: 'Wire lifted: the input’s own 5 V supply across the open terminals.' } : { d: (open ? 5 : short ? 0 : (5 * R) / (R + 10000)).toFixed(2) + ' V', n: 'The controller feeds the sensor through a 10 kΩ resistor and reads how the 5 V divides between them.' };
       return m === 'ma' ? dead('Not a current loop.') : { d: '0.00 V', n: 'No AC on a sensor input.' };
     }
     if (type === 'ma') {
-      const mA = parseFloat(w);
+      const mA = devV !== undefined ? io.raw(term, devV) : parseFloat(w);
       if (m === 'ma') return L ? { d: mA.toFixed(2) + ' mA', n: 'Meter in series across the gap: the loop current. 4 mA is the bottom of the range, 20 mA the top; under 3.8 mA means a broken loop.' } : dead('Current is measured in series: lift one wire and put the meter across the gap.');
       if (m === 'vdc') return L ? { d: '24.0 V', n: 'Loop open: the whole 24 V supply sits across the gap.' } : { d: (mA * 0.25).toFixed(2) + ' V', n: 'Across the input’s 250 Ω: 1 V at 4 mA, 5 V at 20 mA.' };
       return m === 'ohm' ? dead('Don’t: it is a powered loop. Ohms only on dead circuits.') : { d: '0.00 V', n: 'It is a DC loop.' };
@@ -1092,7 +1116,7 @@
       return m === 'ma' ? dead('Don’t: the meter on mA across a voltage output is a short circuit.') : m === 'ohm' ? dead('Live output: ohms only on dead circuits.') : { d: '0.00 V', n: 'It is a DC signal.' };
     }
     if (type === 'contact') {
-      const closed = /contact closed/.test(w);
+      const closed = devV !== undefined ? io.raw(term, devV) : /contact closed|closed —/.test(w);
       if (m === 'ohm') return L ? { d: closed ? '0.3 Ω' : 'OL', n: closed ? 'Contact closed: continuity, the meter beeps.' : 'Contact open: no continuity.' } : dead('Lift one wire first: the input puts a wetting voltage on the contact.');
       if (m === 'vdc') return L ? { d: '24.0 V', n: 'The input’s wetting voltage, across the lifted wire.' } : { d: closed ? '0.0 V' : '24.0 V', n: closed ? 'Closed contact: no voltage across it.' : 'Open contact: the input’s 24 V wetting voltage is across it.' };
       return m === 'ma' ? dead('Not a current loop.') : { d: '0.00 V', n: 'It is a DC input.' };
@@ -1105,32 +1129,256 @@
     }
     return dead('A software or network value: there are no terminals to put a meter on. Read it at the head end.');
   }
-  UI.openMeter = (key) => {
+  UI.openMeter = (key, back) => {
     const [id, tag] = key.split('|');
     const eq = UI.B.eq[id], p = eq && eq.points().find((x) => x.tag === tag);
     if (!p) return;
-    const st = (UI.meterState = { key, mode: 'vdc', lifted: false });
+    const io = UI.B.io, term = io && io.at(key);
+    const st = (UI.meterState = { key, mode: 'vdc', lifted: !!(term && io.stateOf(term.key) === 'lifted') });
     const modes = [['vdc', 'V ⎓'], ['vac', 'V ~'], ['ma', 'mA'], ['ohm', 'Ω']];
     const body = () => `<div class="kick">Multimeter</div><h2>${esc(p.desc)}</h2><p class="legend-note">${esc(eq.name)} · ${esc(p.kind)} ${esc(tag)}</p>
       <div class="meter"><div class="mdisp" id="m-disp">--</div><div class="mnote" id="m-note"></div></div>
       <div class="seg mseg">${modes.map(([k, l]) => `<button data-m="mode:${k}" class="${st.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="seg mseg"><button data-m="lift" class="${st.lifted ? 'on' : ''}">${st.lifted ? 'Wire lifted — put it back' : 'Lift one wire'}</button></div>`;
+      <div class="seg mseg"><button data-m="lift" class="${st.lifted ? 'on' : ''}">${st.lifted ? 'Wire lifted — put it back' : 'Lift one wire'}</button></div>
+      ${term ? `<p class="legend-note">${term.ctl} terminal ${term.name}. ${st.lifted ? 'The wire is really off: the controller sees an open circuit and the plant is reacting to it.' : 'Lifting the wire is real: the controller will see an open circuit.'}</p>` : ''}
+      ${back ? '<div class="acts"><button class="btn small" data-m="back">← Back to the controller</button></div>' : ''}`;
     // Scenarios can check what was measured: st['meter:<id>|<tag>:<mode>'] and ':lift' when a wire was lifted.
     const note = () => { if (UI.B.st) UI.B.st[`meter:${key}:${st.mode}${st.lifted ? ':lift' : ''}`] = true; };
     const live = () => { const r = meterRead(st); const d = $('#m-disp'), n = $('#m-note'); if (d) d.textContent = r.d; if (n) n.textContent = r.n; };
     note();
     UI.modal(body(), live);
     live();
+    UI.onModalClose = () => { if (term && io.stateOf(term.key) === 'lifted') UI.toast(`The wire is still off ${term.ctl} ${term.name}. Land it again when you have finished.`, 'amber'); };
     UI.modalHandler = (m) => {
+      if (m === 'back') { UI.onModalClose = null; return back(); }
       if (m.startsWith('mode:')) st.mode = m.slice(5);
-      if (m === 'lift') st.lifted = !st.lifted;
+      if (m === 'lift') {
+        st.lifted = !st.lifted;
+        if (term) { if (st.lifted) io.lift(term.key); else io.land(term.key); }
+      }
       note();
       $('#modal-card').innerHTML = `<button class="btn icon x" data-m="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` + body();
       live();
     };
   };
 
-  UI.closeModal = () => { $('#modal').hidden = true; UI.modalLive = null; UI.modalHandler = null; };
+  /* ---------- Controller I/O: what an engineer sees with a laptop on a controller ---------- */
+  const devInst = (nd) => (nd.kind === 'fcu' ? 10000 + nd.floor * 100 + (nd.trunk.wing === 'S' ? 10 : 0) + nd.idx + 1 : nd.kind === 'fc' ? 2000 + nd.floor : nd.kind === 'os' ? 1000 + +nd.id.slice(3) : 1);
+  const ctlTitle = (id) => { const nd = UI.B.net.node(id); return !nd ? id : nd.kind === 'fcu' ? 'FCU controller ' + id : nd.kind === 'fc' ? `Floor controller ${id} · Level ${nd.floor}` : nd.name.replace('Outstation ', ''); };
+  // Is the controller alive at all?
+  function ctlPowered(id) {
+    const B = UI.B, nd = B.net.node(id);
+    if (!nd) return false;
+    if (nd.kind === 'os') return B.net.osPowered(id);
+    if (nd.kind === 'fc') return !B.net.fcDead(nd.floor);
+    if (nd.kind === 'fcu') { const z = B.zone(id); return !z.iso && !z.faults.ctrlDead && B.lv.ok('floors'); }
+    return true;
+  }
+  // Remote reading needs the head end to reach it; a laptop on the service port only needs it powered.
+  function ctlReach(id, local) {
+    const B = UI.B, nd = B.net.node(id);
+    if (!ctlPowered(id)) return { ok: false, why: local ? 'No lights on the controller and no reply on its service port: it has no power. Check its 24 V supply.' : `${id} has no power, so nothing answers.` };
+    if (!local && (!B.net.headUp || nd.status === 'offline')) return { ok: false, why: `The head end gets no reply from ${id}, so it cannot read its I/O. Go to the controller and plug your laptop into its service port.` };
+    return { ok: true };
+  }
+  function trunkRows(tr, local) {
+    const B = UI.B, net = B.net, s = net.trunkState(tr);
+    const cut = tr.ids.findIndex((i) => { const z = net.node(i).eq; return z.faults.cableCut || z.hand.net === 'unplug'; });
+    const rows = tr.ids.map((zid, i) => {
+      const nd = net.node(zid), z = nd.eq;
+      const lst = nd.lstatus;
+      let note = lst === 'ok' ? 'answering' : lst === 'flaky' ? `errors ${f0((nd.lema || 0) * 100)} %` : 'not answering';
+      if (lst !== 'ok' && s.dup.includes(i)) note += ' · two devices on one address';
+      if (lst !== 'ok' && s.baud === i) note += ' · framing errors';
+      const dot = lst === 'ok' ? 'var(--green)' : lst === 'flaky' ? 'var(--amber)' : 'var(--red)';
+      return `<li><span class="tm">MAC ${z.mac}</span><i class="pr" style="background:${dot}" aria-label="${lst}"></i><span class="tx">${zid} — ${note}</span><button class="go" data-act="ctlL:${zid}">Open</button></li>`;
+    }).join('');
+    // The meter checks a commissioning engineer does on an MS/TP trunk, at the floor panel end.
+    const farTerm = !s.noTerm && cut < 0;
+    const checks = local ? `<p class="legend-note">At the floor panel, trunk powered down: <b>${farTerm ? '60 Ω' : '120 Ω'}</b> across + and − (${farTerm ? 'both end-of-line terminators in' : cut >= 0 ? 'only this end\u2019s terminator: the far one is cut off' : 'one terminator missing at the far end'}). Powered up and idle: <b>+0.3 V DC</b> from + to −, the bias.</p>` : '';
+    return `<h3 class="sec">Trunk ${tr.id} · ${tr.wing === 'N' ? 'north' : 'south'} wing · 76,800 bit/s</h3><ul class="alist">${rows}</ul>${checks}`;
+  }
+  function ctlNetHtml(id, local) {
+    const B = UI.B, net = B.net, nd = net.node(id);
+    if (nd.kind === 'os') return OS.kv([['Network', `BACnet/IP, device ${devInst(nd)}`], ['Head end sees it', nd.status.toUpperCase(), nd.status === 'ok' ? 'good' : 'bad'], ['Failed polls', nd.polls ? f0((100 * nd.errors) / nd.polls) + ' %' : '—'], ['Supply', ctlPowered(id) ? '24 V AC' : 'NONE', ctlPowered(id) ? '' : 'bad']]);
+    if (nd.kind === 'fc') {
+      const F = B.floor(nd.floor);
+      return OS.kv([['Riser trunk', `MS/TP to the router, MAC ${nd.mac}`], ['Head end sees it', nd.status.toUpperCase(), nd.status === 'ok' ? 'good' : 'bad'], ['Talks to the plant outstations', B.net.peerOK(id) ? 'yes' : 'NO — holding the last outside temperature', B.net.peerOK(id) ? '' : 'bad'], ['Supply', F.fcp.iso ? 'SWITCHED OFF' : F.fcp.faults.fcDead ? 'NONE' : '24.3 V AC']]) + net.trunks.filter((t) => t.fc === id).map((t) => trunkRows(t, local)).join('');
+    }
+    if (nd.kind === 'fcu') {
+      const z = nd.eq, h = z.hand.net, s = net.trunkState(nd.trunk);
+      const swapped = z.faults.polarity || h === 'swap', baud = z.faults.baud || h === 'baud';
+      const rows = [['Network', `MS/TP MAC ${z.mac} on trunk ${nd.trunk.id}`], ['Its floor controller sees it', nd.lstatus.toUpperCase(), nd.lstatus === 'ok' ? 'good' : 'bad'], ['Head end sees it', nd.status.toUpperCase()]];
+      if (local) {
+        rows.push(['Baud rate set', baud ? '38,400 — the trunk runs at 76,800' : '76,800', baud ? 'bad' : '']);
+        rows.push(['MAC address set', z.faults.macDup ? `${z.mac === 1 ? 2 : z.mac - 1} — same as the FCU next to it` : String(z.mac), z.faults.macDup ? 'bad' : '']);
+        rows.push(['Meter on its trunk terminals', swapped ? '−0.3 V DC + to − — A and B swapped here' : h === 'unplug' || z.faults.cableCut ? '0.0 V — no trunk on the terminals' : '+0.3 V DC + to − (bias, as it should be)', swapped || h === 'unplug' || z.faults.cableCut ? 'bad' : '']);
+        if (nd.idx === nd.trunk.ids.length - 1) rows.push(['End-of-line terminator', s.noTerm ? 'NOT FITTED' : '120 Ω fitted', s.noTerm ? 'bad' : '']);
+      }
+      return OS.kv(rows);
+    }
+    return '';
+  }
+  const SIG_SHORT = { ntc: '10k NTC', pot: 'knob, 10 kΩ', ma: '4–20 mA', vin: '0–10 V in', contact: 'contact', pulse: 'pulses', ao: '0–10 V out', relay: 'relay, 24 V AC', mv: '3 relays' };
+  // One terminal, as a row: terminal, what is wired to it, the signal on it, the BMS value, and what you can do.
+  function ioRowHtml(t, local, inSheet) {
+    const io = UI.B.io, r = io.row(t), st = r.state;
+    const what = t.spare ? '<span class="legend-note">Spare</span>' : `<span class="tag">${esc(t.eq)} ${esc(t.tag)}</span> <span class="legend-note">${esc(t.desc)}</span>`;
+    const badge = st ? `<i class="iost ${st}">${st === 'lifted' ? 'WIRE OFF' : st === 'short' ? 'SHORTED' : 'CROSSED → ' + esc(io.x[t.key].split(':')[1])}</i>` : '';
+    let acts = '';
+    if (local && !t.spare) {
+      const b = (act, label, cls = '') => `<button class="btn small ${cls}" data-act="${act}">${label}</button>`;
+      acts += b('iometer:' + t.key, '⎓ Meter');
+      if (st === 'crossed') acts += b('iodrawn:' + t.key, 'Put back as drawn', 'primary');
+      else acts += st === 'lifted' ? b('ioland:' + t.key, 'Land wire', 'primary') : b('iolift:' + t.key, 'Lift wire', 'warn');
+      if (t.io === 'UI' && (t.sig === 'ntc' || t.sig === 'contact') && st !== 'crossed') acts += st === 'short' ? b('ioland:' + t.key, 'Take short off', 'primary') : b('ioshort:' + t.key, 'Short');
+      if (!inSheet && !st) acts += b('iocx:' + t.key, 'Swap…');
+      if (UI.ioCross === t.key) {
+        const fam = OS.SIG[t.sig].fam;
+        const opts = UI.B.io.ctl[t.ctl].terms.filter((o) => o !== t && o.sig && OS.SIG[o.sig].fam === fam).map((o) => `<option value="${o.key}">${o.name} · ${esc(o.eq)} ${esc(o.tag)}</option>`).join('');
+        acts += `<select class="iosel" data-iox="${t.key}" aria-label="Swap this wire with another terminal"><option value="">Land this wire on…</option>${opts}</select>`;
+      }
+    }
+    return `<div class="iorow ${st ? 'st-' + st : ''}" data-io="${t.key}">
+      <div class="iot"><b>${t.name}</b><span>${t.spare ? '' : SIG_SHORT[t.sig]}</span></div>
+      <div class="iop">${what} ${badge}</div>
+      <div class="iov"><span><small>At the terminals</small><b class="io-term ${r.bad ? 'bad' : ''}">${esc(r.term)}</b></span><span><small>${t.io === 'UI' ? 'BMS reads' : 'BMS sends'}</small><b class="io-val">${esc(r.val)}</b></span>${t.io !== 'UI' && !t.spare ? `<span><small>Device gets</small><b class="io-dev ${r.bad ? 'bad' : ''}">${esc(r.dev)}</b></span>` : ''}</div>
+      ${acts ? `<div class="ioa">${acts}</div>` : ''}</div>`;
+  }
+  // Keep the readings in a list of rows up to date without redrawing the buttons.
+  function ioLive(root) {
+    const io = UI.B.io;
+    if (!root || !io) return;
+    for (const el of root.querySelectorAll('[data-io]')) {
+      const t = io.byKey[el.dataset.io];
+      if (!t || t.spare) continue;
+      const r = io.row(t);
+      const a = el.querySelector('.io-term'), b = el.querySelector('.io-val'), c = el.querySelector('.io-dev');
+      if (a && a.textContent !== r.term) { a.textContent = r.term; a.classList.toggle('bad', !!r.bad); }
+      if (b && b.textContent !== r.val) b.textContent = r.val;
+      if (c && c.textContent !== r.dev) { c.textContent = r.dev; c.classList.toggle('bad', !!r.bad); }
+    }
+  }
+  // A picture of the wiring between a plant item and its controller, like the training room bench.
+  function wireSvg(terms) {
+    const io = UI.B.io, W = 360, RH = 46, top = 40, n = terms.length;
+    const row = {};
+    terms.forEach((t, i) => { row[t.key] = top + i * RH; });
+    const col = (t) => (t.io === 'DO' ? '#ff6a5c' : t.io === 'AO' ? '#f6b73c' : '#d9e3e5');
+    const cx = 108, dx = 236;
+    let s = `<text x="10" y="16" class="small">${esc(terms[0].ctl)} terminals</text><text x="${dx + 6}" y="16" class="small">Field devices</text>`;
+    let wires = '';
+    terms.forEach((t) => {
+      const y = row[t.key], st = io.stateOf(t.key);
+      const dev = OS.SIG[t.sig].dev, lab = t.nc && t.sig === 'contact' ? 'C–NC' : dev.slice(0, 2).join('–');
+      s += `<g class="wt-c ${st === 'lifted' ? 'empty' : ''}"><rect x="4" y="${y - 17}" width="${cx + 12}" height="34" rx="6"/><text x="12" y="${y - 2}" class="lbl w">${t.name}</text><text x="12" y="${y + 12}" class="small">${t.io === 'DO' ? 'relay' : t.io === 'AO' ? '0–10 V' : esc(t.sig === 'ntc' ? '10k NTC' : t.sig === 'ma' ? '4–20 mA' : t.sig === 'vin' ? '0–10 V' : t.sig === 'pot' ? 'knob' : t.sig)}</text><circle cx="${cx}" cy="${y}" r="7"/></g>`;
+      s += `<g class="wt-d"><rect x="${dx - 12}" y="${y - 17}" width="${W - dx + 8}" height="34" rx="6"/><circle cx="${dx}" cy="${y}" r="7"/><text x="${dx + 14}" y="${y - 2}" class="lbl w">${esc(t.tag)}</text><text x="${dx + 14}" y="${y + 12}" class="small">${esc((t.eq.split('.').pop() || '').slice(0, 9))} · ${esc(lab)}</text></g>`;
+      const c = col(t);
+      if (st === 'lifted') {
+        // The wire is still on the device, dangling with a bare end next to the terminal.
+        wires += `<g class="wire" data-act="iotap:${t.key}"><path d="M${dx} ${y}C${dx - 60} ${y} ${cx + 60} ${y + 18} ${cx + 22} ${y + 16}" stroke="transparent" stroke-width="18" fill="none"/><path d="M${dx} ${y}C${dx - 60} ${y} ${cx + 60} ${y + 18} ${cx + 22} ${y + 16}" stroke="${c}" stroke-width="3.5" fill="none"/><circle cx="${cx + 21}" cy="${y + 16}" r="3" fill="#d98c3a"/></g>`;
+      } else if (st === 'crossed') {
+        const o = io.byKey[io.x[t.key]], oy = row[o.key];
+        if (oy != null) wires += `<g class="wire" data-act="iotap:${t.key}"><path d="M${cx} ${y}C${cx + 70} ${y} ${dx - 70} ${oy} ${dx} ${oy}" stroke="transparent" stroke-width="18" fill="none"/><path d="M${cx} ${y}C${cx + 70} ${y} ${dx - 70} ${oy} ${dx} ${oy}" stroke="${c}" stroke-width="3.5" fill="none"/></g>`;
+        else wires += `<g class="wire" data-act="iotap:${t.key}"><path d="M${dx} ${y}H${cx + 40}" stroke="transparent" stroke-width="18"/><path d="M${dx} ${y}C${dx - 40} ${y} ${cx + 70} ${y - 14} ${cx + 30} ${y - 14}" stroke="${c}" stroke-width="3.5" fill="none" stroke-dasharray="7 4"/><text x="${cx + 18}" y="${y - 20}" class="small warn">on ${esc(o.name)}</text></g>`;
+      } else {
+        wires += `<g class="wire" data-act="iotap:${t.key}"><path d="M${cx} ${y}C${cx + 60} ${y} ${dx - 60} ${y} ${dx} ${y}" stroke="transparent" stroke-width="18" fill="none"/><path d="M${cx} ${y}C${cx + 60} ${y} ${dx - 60} ${y} ${dx} ${y}" stroke="${c}" stroke-width="3.5" fill="none"/></g>`;
+        if (st === 'short') wires += `<g class="wshort"><path d="M${dx - 8} ${y - 9}l6 4-6 4 6 4-6 4" stroke="#f6b73c" stroke-width="2.5" fill="none"/><text x="${dx - 54}" y="${y - 10}" class="small warn">shorted</text></g>`;
+      }
+    });
+    return `<svg class="sv wsvg wdia" viewBox="0 0 ${W} ${top + n * RH - 8}" xmlns="http://www.w3.org/2000/svg">${s}${wires}</svg>`;
+  }
+  // The wiring section of an equipment sheet.
+  function wiringHtml(eq) {
+    const io = UI.B.io;
+    if (!io) return '';
+    const terms = io.termsOf(eq.id);
+    if (!terms.length) return '';
+    const ctls = [...new Set(terms.map((t) => t.ctl))];
+    const byCtl = ctls.map((c) => terms.filter((t) => t.ctl === c));
+    return `<h3 class="sec">Wiring to ${ctls.join(' and ')}</h3><p class="legend-note">Every wire from this plant to its controller. Tap a wire to lift it off its terminal, and tap it again to land it. Then watch what the BMS and the plant do.</p>
+      ${byCtl.map((ts) => `<div class="wdia-wrap">${wireSvg(ts)}</div>`).join('')}
+      <div class="iolist" id="sh-io">${terms.map((t) => ioRowHtml(t, true, true)).join('')}</div>
+      <div class="acts">${ctls.map((c) => `<button class="btn small" data-act="ctlL:${c}">💻 Plug into ${c}</button>`).join('')}</div>`;
+  }
+  // The controller's own I/O list, in a window.
+  UI.openCtl = (id, local, keepScroll) => {
+    const B = UI.B, io = B.io, c = io && io.ctl[id];
+    if (!c) return;
+    const card = $('#modal-card'), top = keepScroll && card ? card.scrollTop : 0;
+    UI.ctlOpen = { id, local };
+    if (B.st) B.st[(local ? 'ctlL:' : 'ctl:') + id] = true;
+    const nd = B.net.node(id);
+    const filt = UI.ioFilter || 'all';
+    const reach = ctlReach(id, local);
+    const keep = (t) => filt === 'all' || (filt === 'in' ? t.io === 'UI' : filt === 'out' ? t.io !== 'UI' : !!io.stateOf(t.key));
+    const terms = c.terms.filter(keep);
+    const head = `<div class="kick">${local ? '💻 Laptop on the service port' : '🖥 Head end · over the network'}</div><h2>${esc(ctlTitle(id))}</h2>
+      <p class="legend-note">${c.terms.filter((t) => !t.spare).length} points on ${c.terms.length} terminals · BACnet device ${devInst(nd)}${local ? '' : ' · read only from here'}</p>`;
+    const body = () => {
+      let h = head + `<div id="ctl-net">${ctlNetHtml(id, local)}</div>`;
+      if (!reach.ok) return h + `<div class="result bad">${esc(reach.why)}</div><div class="acts"><button class="btn small" data-act="go:${nd.loc}">Go to ${id}</button>${local ? '' : `<button class="btn small" data-act="ctlL:${id}">I'm there: plug in</button>`}</div>`;
+      const n = io.changes().filter((x) => x.t.ctl === id).length;
+      h += `<h3 class="sec">Inputs and outputs</h3><div class="seg mseg">${[['all', 'All'], ['in', 'Inputs'], ['out', 'Outputs'], ['bad', `Not as drawn (${n})`]].map(([k, l]) => `<button data-act="iofilter:${k}" class="${filt === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+      h += `<div class="iolist" id="ctl-io">${terms.map((t) => ioRowHtml(t, local, false)).join('') || '<p class="legend-note">Nothing here.</p>'}</div>`;
+      h += local ? '<p class="legend-note">Lifting a wire on a live system has real effects: the BMS sees an open circuit and the plant reacts. Land it again when you have finished.</p>' : `<div class="acts"><button class="btn small" data-act="go:${nd.loc}">Go to ${id}</button></div>`;
+      return h;
+    };
+    UI.modal(body(), () => { ioLive($('#ctl-io')); const n = $('#ctl-net'); if (n && UI.slowAcc < 0.11) n.innerHTML = ctlNetHtml(id, local); });
+    if (card) card.scrollTop = top;
+    $('#modal-card').onchange = (e) => {
+      const sel = e.target.closest('[data-iox]');
+      if (sel && sel.value) { doAct('iox:' + sel.dataset.iox + '|' + sel.value); }
+    };
+  };
+  // Re-draw whatever is showing the wiring after a change.
+  UI.ioRefresh = () => {
+    if (!$('#modal').hidden && UI.ctlOpen && UI.modalLive) UI.openCtl(UI.ctlOpen.id, UI.ctlOpen.local, true);
+    if (!$('#sheet').hidden) UI.renderSheet();
+  };
+  function ioAct(a) {
+    const B = UI.B, io = B.io;
+    if (!io) return false;
+    const after = (key, msg, cls) => { if (msg) UI.toast(msg, cls); UI.ioCross = null; UI.ioRefresh(); return true; };
+    const word = (t) => `${t.ctl} ${t.name}${t.spare ? '' : ` (${t.eq} ${t.tag})`}`;
+    if (a.startsWith('ctl:')) { UI.ioFilter = 'all'; UI.ioCross = null; UI.openCtl(a.slice(4), false); return true; }
+    if (a.startsWith('ctlL:')) { UI.ioFilter = 'all'; UI.ioCross = null; UI.openCtl(a.slice(5), true); return true; }
+    if (a.startsWith('iofilter:')) { UI.ioFilter = a.slice(9); UI.ioCross = null; if (UI.ctlOpen) UI.openCtl(UI.ctlOpen.id, UI.ctlOpen.local); return true; }
+    const key = a.slice(a.indexOf(':') + 1), t = io.byKey[key.split('|')[0]];
+    if (!t) return false;
+    if (a.startsWith('iolift:')) { io.lift(t.key); B.st && (B.st['lift:' + t.key] = true); return after(key, `Wire lifted off ${word(t)}.`, 'amber'); }
+    if (a.startsWith('ioland:')) { io.land(t.key); return after(key, `${word(t)}: wire landed back on its terminal.`, 'green'); }
+    if (a.startsWith('ioshort:')) { io.short(t.key); return after(key, `${word(t)}: the pair is shorted together.`, 'amber'); }
+    if (a.startsWith('iodrawn:')) { io.asDrawn(t.key); return after(key, `${word(t)}: wired as drawn again.`, 'green'); }
+    if (a.startsWith('iotap:')) {
+      const st = io.stateOf(t.key);
+      if (st) { io.asDrawn(t.key); return after(key, `${word(t)}: wired as drawn again.`, 'green'); }
+      io.lift(t.key); B.st && (B.st['lift:' + t.key] = true);
+      return after(key, `Wire lifted off ${word(t)}.`, 'amber');
+    }
+    if (a.startsWith('iocx:')) { UI.ioCross = UI.ioCross === t.key ? null : t.key; UI.ioRefresh(); return true; }
+    if (a.startsWith('iox:')) {
+      const o = io.byKey[key.split('|')[1]];
+      if (!o) return true;
+      io.cross(t.key, o.key);
+      return after(key, `Swapped: ${t.name}'s wire is on ${o.name} and ${o.name}'s on ${t.name}.`, 'amber');
+    }
+    if (a.startsWith('iometer:')) {
+      if (!t.eq) return true;
+      const back = UI.ctlOpen && !$('#modal').hidden ? { ...UI.ctlOpen } : null;
+      UI.openMeter(t.eq + '|' + t.tag, back ? () => UI.openCtl(back.id, back.local) : null);
+      return true;
+    }
+    return false;
+  }
+  UI.ioAct = ioAct;
+
+  UI.closeModal = () => {
+    const f = UI.onModalClose;
+    UI.onModalClose = null;
+    $('#modal').hidden = true; UI.modalLive = null; UI.modalHandler = null; UI.ctlOpen = null;
+    if (f) f();
+  };
 
   UI.lockedModal = (cell) => {
     const notes = {
@@ -1306,7 +1554,8 @@
       <p><b>Rooms.</b> Tap a room to fly in. Drag to pan, pinch or scroll to zoom. Tap any piece of kit to open it: what it is, its live status, its panel switch, and its BMS points — with what a meter would read on the terminals (volts, milliamps, ohms or a contact).</p>
       <p><b>Fixing things.</b> Inspect is free: it tells you what an engineer would find. Repair costs a callout, and a callout that finds nothing wrong counts against you. Some things just need a reset, a switch put back to AUTO, or an override released.</p>
       <p><b>Hands-on.</b> Every piece of kit you can work on by hand has a Hands-on section: switch off its isolator, close a valve or damper with the manual override, unplug a sensor or an MS/TP cable, shut the gas valve. Then watch what the BMS and the building do: alarms, fail-overs, rooms going cold. The head end's Overrides tab lists everything you changed by hand, with a button to put it back.</p>
-      <p><b>Multimeter.</b> Every hardware point (AI, AO, DI, DO) has a ⎓ button: put the meter on its terminals in V DC, V AC, mA or ohms, and lift a wire when you need to. It tells you what you would really read, and when you have picked a mode that would do damage.</p>
+      <p><b>Multimeter.</b> Every hardware point (AI, AO, DI, DO) has a ⎓ button: put the meter on its terminals in V DC, V AC, mA or ohms, and lift a wire when you need to. It tells you what you would really read, and when you have picked a mode that would do damage. Lifting a wire is real: the controller sees an open circuit until you land it again.</p>
+      <p><b>Controllers and wiring.</b> Every hardwired point sits on a terminal of its controller: universal inputs (UI), 0–10 V outputs (AO) and relays (DO). Open any piece of plant to see its wires and tap one to lift it, then watch the BMS and the plant react. The head end's <i>Controllers</i> tab lists every controller and lets you read its I/O over the network; to lift, short or swap wires, or meter a terminal, plug your laptop into the controller itself (the 💻 buttons). A floor controller's view also shows its MS/TP trunks: which FCUs answer, and what the trunk should measure.</p>
       <p><b>Overrides.</b> OVR on a point forces a value from the BMS, just like on a real head end. Overrides left on are a classic cause of faults, so release them when you're done.</p>
       <p><b>Floors.</b> Each floor has a north wing, a core and a south wing. Every FCU has its own controller on an MS/TP trunk from the floor panel in the core. Use the buttons at the top of a floor to move between the three, and up and down a level.</p>
       <p><b>Who is in charge.</b> The controllers run the building, not the head end. Each floor controller holds its own time schedule and supervises its ten FCUs. If the head end loses a device, you lose sight of it — its values go stale and its alarms stop arriving — but it carries on. An FCU only drops to its own defaults when it cannot talk to its floor controller. Try unplugging the head end's own network cable.</p>

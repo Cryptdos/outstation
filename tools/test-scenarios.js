@@ -1,6 +1,6 @@
 // Plays each scenario headless: first leaving the fault, then applying the intended fix.
 const path = require('path');
-for (const f of ['util', 'sim', 'plant', 'building', 'faults', 'scenarios', 'bench', 'wiring']) require(path.join(__dirname, '..', 'js', f + '.js'));
+for (const f of ['util', 'sim', 'plant', 'io', 'building', 'faults', 'scenarios', 'bench', 'wiring']) require(path.join(__dirname, '..', 'js', f + '.js'));
 const OS = globalThis.OS;
 const run = (B, sec) => { for (let i = 0; i < sec; i++) { B.step(1); if (i % 5 === 0) OS.checkGoals(B); } };
 const goals = (B) => B.scenario.goals.map((g, i) => (B.st.goals[i] ? '✔' : '·') + ' ' + g.text).join('\n   ');
