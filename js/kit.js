@@ -18,6 +18,19 @@
   };
   const K = (OS.Kit = {});
   K.physical = (eq) => !!eq && !LOGICAL.has(eq.type);
+  // A piece of kit as you see it across the room: its close-up drawing at a smaller size, live (its getters go into
+  // the room's G under a prefix of their own). Its own tap targets are left out: the whole of it is one.
+  K.tile = (B, eq, x, y, w, G, pre) => {
+    let n = 0;
+    const c = { g: (name, fn) => { const key = pre + n++ + name; G[key] = fn; return key; }, raw: (s) => s, hit: () => {} };
+    const kind = ART[eq.type] || 'cabinet';
+    let body = '';
+    try { body = (KINDS[kind] || KINDS.cabinet)(eq, c); } catch (e) { body = ''; }
+    return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(w / 560).toFixed(4)})">${body}</g>`;
+  };
+  K.defs = () => defs();
+  K.running = (eq) => running(eq);
+  K.tripped = (eq) => tripped(eq);
   // Kit drawn with parts you can step into (the AHU's sections, the sump's pumps).
   K.drills = (eq) => !!eq && (eq.type === 'ahu' || eq.type === 'sump');
 

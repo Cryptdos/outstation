@@ -104,7 +104,14 @@
     setupPanZoom(wrap);
     if (OS.Scene) OS.Scene.init();
     if (OS.Laptop) OS.Laptop.init();
-    G.addEventListener('resize', () => { if (UI.cell && UI.view && !UI.view.html && !(OS.Scene && OS.Scene.open)) fit(); UI.layoutOverlay(); });
+    G.addEventListener('resize', () => {
+      if (UI.cell && UI.view && !(OS.Scene && OS.Scene.open)) {
+        // Crossing between phone and desktop widths redraws the room for its new shape.
+        if (UI.view.site && ((G.innerWidth || 1200) < 720) !== !!UI.sitePortrait) UI.renderView();
+        if (!UI.view.html || UI.view.site) fit();
+      }
+      UI.layoutOverlay();
+    });
     G.addEventListener('hashchange', () => UI.routeHash());
   };
 
@@ -508,7 +515,7 @@
       room.hidden = false;
       room.classList.add('enter');
       requestAnimationFrame(() => requestAnimationFrame(() => room.classList.remove('enter')));
-      if (!UI.view.html) fit();
+      if (!UI.view.html || UI.view.site) fit();
       UI.B.visited.add(UI.view.key);
       if (UI.view.sub) UI.B.visited.add(UI.view.sub);
       setHash(id);
@@ -563,22 +570,34 @@
     $('#r-title').textContent = v.title;
     $('#r-level').textContent = v.level;
     const wrap = $('#schem-wrap'), sc = $('#schem');
-    wrap.classList.toggle('htmlmode', !!v.html);
-    $('#room').classList.toggle('htmlview', !!v.html);
-    if (v.html) {
+    const onsite = OS.Site && OS.Site.has(c.view);
+    wrap.classList.toggle('htmlmode', !!v.html && !onsite);
+    $('#room').classList.toggle('htmlview', !!v.html && !onsite);
+    if (v.html && !onsite) {
       sc.style.transform = '';
       sc.innerHTML = v.render();
       UI.binder = v.G ? makeBinder(sc, B, v.G) : () => {};
       UI.binder();
       UI.htmlLive = v.live;
     } else {
-      sc.innerHTML = v.svg;
-      UI.Z.W = v.w;
-      UI.Z.H = v.h;
-      UI.binder = makeBinder(sc, B, v.G);
+      // On site: the room as you see it standing in it. Its BMS graphic is on the laptop's head end.
+      const portrait = (G.innerWidth || 1200) < 720;
+      const site = OS.Site && OS.Site.has(c.view) ? OS.Site.render(B, c, portrait) : null;
+      v.site = !!site;
+      sc.innerHTML = site ? site.svg : v.svg;
+      UI.Z.W = site ? site.w : v.w;
+      UI.Z.H = site ? site.h : v.h;
+      UI.binder = makeBinder(sc, B, site ? site.G : v.G);
       UI.binder();
       UI.htmlLive = null;
+      UI.sitePortrait = portrait;
+      // On a phone the room is a page you scroll, full width, with what you notice underneath.
+      const page = !!site && portrait;
+      wrap.classList.toggle('htmlmode', page);
+      $('#room').classList.toggle('htmlview', page);
     }
+    $('#room').classList.toggle('onsite', !!v.site);
+    if (v.site) UI.sideTab = 'status';
     // Tools in the header: quick links.
     if (c.floor) {
       const n = c.floor, k = c.focus;
@@ -600,7 +619,13 @@
       for (const sel in parts) { const el = $(sel); if (el && (cache[sel] !== parts[sel] || !el.firstChild)) { el.innerHTML = parts[sel]; cache[sel] = parts[sel]; } }
     }
     if (UI.view.afterLive) UI.view.afterLive();
-    if (UI.sideTab === 'status') { const el = $('#side-status'); if (el) el.innerHTML = UI.view.side(); }
+    if (UI.view.site) {
+      const el = $('#side-notes');
+      if (el && UI.slowAcc < 0.11) { const h = noticeHtml(); if (el.innerHTML !== h) el.innerHTML = h; }
+      const ce = $('#side-ce');
+      if (ce && UI.slowAcc < 0.11 && UI.view.live) { const h = UI.view.live()['#ce-live'] || ''; if (ce.innerHTML !== h) ce.innerHTML = h; }
+    }
+    else if (UI.sideTab === 'status') { const el = $('#side-status'); if (el) el.innerHTML = UI.view.side(); }
     else if (UI.sideTab === 'points') updatePoints($('#side-body'));
     else if (UI.sideTab === 'trend' && UI.slowAcc < 0.11) drawTrends();
   };
@@ -613,7 +638,13 @@
     const sideKey = (UI.cell && UI.cell.id) + '|' + UI.sideTab, sideTop = UI.sideFor === sideKey ? body.scrollTop : 0;
     UI.sideFor = sideKey;
     requestAnimationFrame(() => { if (sideTop && UI.sideFor === sideKey) body.scrollTop = sideTop; });
-    if (UI.sideTab === 'status') {
+    if (v.site) {
+      const about = (v.side().match(/<p class="note">[\s\S]*?<\/p>/g) || []).join('');
+      body.innerHTML = `<h3 class="sec">What you notice</h3><ul class="notice" id="side-notes">${noticeHtml()}</ul>${roomTickets()}${ctlHere()}` +
+        `<h3 class="sec">On your laptop</h3><div class="lapcards"><button class="lapcard" data-act="headend:gfx">${LAP_ICO}<span><b>BMS graphic</b><small>this room as the head end draws it, live</small></span></button><button class="lapcard" data-act="headend:points">${LAP_ICO}<span><b>Points</b><small>every piece of kit here, with overrides</small></span></button><button class="lapcard" data-act="headend:trends">${LAP_ICO}<span><b>Trends</b><small>the last hours, logged by the BMS</small></span></button></div>` +
+        (UI.cell.view === 'fire' && v.live ? `<h3 class="sec">Cause and effect — your test sheet</h3><div id="side-ce">${v.live()['#ce-live'] || ''}</div>` : '') +
+        (about ? `<h3 class="sec">About this room</h3>${about}` : '');
+    } else if (UI.sideTab === 'status') {
       body.innerHTML = `<div id="side-status">${v.side()}</div>${ctlHere()}${roomTickets()}`;
     } else if (UI.sideTab === 'points') {
       body.innerHTML = pointsHtml(v.equips(), true);
@@ -626,6 +657,12 @@
       requestAnimationFrame(drawTrends);
     }
   };
+  // What you would notice standing in the room: sights, sounds and how it feels, not what the BMS says.
+  function noticeHtml() {
+    const n = OS.Site ? OS.Site.notes(UI.B, UI.cell) : [];
+    return n.length ? n.map((x) => `<li>${esc(x)}</li>`).join('') : '<li class="quiet">Nothing out of the ordinary.</li>';
+  }
+  const LAP_ICO = '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>';
   // Controllers whose panel is in this room: plug a laptop in.
   function ctlHere() {
     const B = UI.B, c = UI.cell;
@@ -763,6 +800,18 @@
     if (!a) return;
     let msg = '';
     if (a.startsWith('panel:') && OS.Scene) { const [id, key] = a.slice(6).split('|'); UI.closeModal(); return OS.Scene.openPanel(id, { focus: key || null }); }
+    if (a.startsWith('callpoint:')) {
+      const zone = a.slice(10), now = Date.now();
+      if (B.fire.active) { UI.toast(`The fire alarm is already in alarm (zone ${B.fire.zone}).`); return; }
+      if (UI.cpArmed !== zone || now - (UI.cpT || 0) > 5000) { UI.cpArmed = zone; UI.cpT = now; UI.toast(`Call point, zone ${zone}: cover lifted. Tap it again to test it with the key.`, 'amber'); return; }
+      UI.cpArmed = null;
+      const m = B.fire.trigger(zone);
+      if (B.trail) B.trail.act(`Operated the fire alarm call point in zone ${zone} with the test key`, { loc: UI.cell && UI.cell.id });
+      UI.toast(m || `Fire alarm: zone ${zone}.`, 'red');
+      UI.renderSide();
+      return;
+    }
+    if (a.startsWith('headend:') && OS.Laptop) { OS.Laptop.head(a.slice(8), UI.cell && UI.cell.id); return; }
     if (a.startsWith('laptop:') && OS.Laptop) { UI.closeModal(); OS.Laptop.pick = a.slice(7); OS.Laptop.open('io'); return; }
     if (/^(ctl|ctlL|io[a-z]+):/.test(a) && UI.ioAct && UI.ioAct(a)) return;
     if (a.startsWith('eq:')) return UI.openEq(a.slice(3));
@@ -840,7 +889,7 @@
       case 'kit-reset': msg = B.kit.pressReset(); break;
     }
     if (msg) UI.toast(msg);
-    if (UI.view && UI.view.html) UI.renderView(); else UI.renderSide();
+    if (UI.view && UI.view.html && !UI.view.site) UI.renderView(); else UI.renderSide();
     void t;
   }
   function benchAct(b, parts) {

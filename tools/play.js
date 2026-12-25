@@ -38,7 +38,7 @@ const log = (...a) => console.log('·', ...a);
   await page.screenshot({ path: out + '/2-energy.png' });
   // Tap P2B: you are standing in front of it. Turn its hand/off/auto switch to AUTO.
   const clickAct = async (act) => { const p = await page.evaluate((a) => OS.Scene.screenOfAct(a), act); if (p) await page.mouse.click(p.x, p.y); await page.waitForTimeout(250); return !!p; };
-  await page.click('.sv [data-eq="P2B"] .body', { force: true });
+  await page.click('svg.site [data-eq="P2B"]', { force: true });
   await page.waitForTimeout(500);
   log('at P2B', await page.evaluate(() => OS.Scene.open && OS.Scene.eqId));
   await clickAct('hoa:AUTO');
@@ -47,7 +47,7 @@ const log = (...a) => console.log('·', ...a);
   await page.click('#sc-back');
   await page.waitForTimeout(500);
   // P2A: look it over, then press its reset if it has one.
-  await page.click('.sv [data-eq="P2A"] .body', { force: true });
+  await page.click('svg.site [data-eq="P2A"]', { force: true });
   await page.waitForTimeout(500);
   await page.click('#sc-head-tools [data-kit="inspect"]');
   log('inspect P2A:', await page.textContent('#sc-card'));
@@ -56,8 +56,10 @@ const log = (...a) => console.log('·', ...a);
   if (acts.length) await clickAct(acts[0].act);
   await page.click('#sc-back');
   await page.waitForTimeout(500);
-  // Duty/standby is software: it opens on the laptop. Reset the fail latches from there.
-  await page.click('.sv [data-eq="DS-P2"] .chipbox', { force: true });
+  // Duty/standby is software: it is on the laptop. From the room's side panel, the head end's points, then DS-P2.
+  await page.click('#side-body [data-act="headend:points"]');
+  await page.waitForTimeout(400);
+  await page.click('#lt-body [data-heq="DS-P2"]');
   await page.waitForTimeout(500);
   const dsActs = await page.$$eval('#lt-body [data-cmd]', (b) => b.map((x) => x.textContent));
   log('DS commands', dsActs.join(', '));
@@ -85,8 +87,13 @@ const log = (...a) => console.log('·', ...a);
   await page.screenshot({ path: out + '/5-ahu.png' });
   const frost = await page.evaluate(() => OS.B.ahu.frostTrip);
   if (frost) {
-    await page.click('#side-body [data-act="ahu-frost"]');
-    await page.waitForTimeout(200);
+    // Reset the frost stat at the AHU's own panel.
+    await page.click('svg.site [data-eq="AHU-01"]', { force: true });
+    await page.waitForTimeout(500);
+    const fa = await page.evaluate(() => (OS.Scene.kitActs().find((a) => /frost/i.test(a.label)) || {}).act);
+    if (fa) await clickAct(fa);
+    await page.click('#sc-back');
+    await page.waitForTimeout(400);
   }
   // Goals modal.
   await page.click('#d-goals');
@@ -109,10 +116,21 @@ const log = (...a) => console.log('·', ...a);
   // Fire test from reception.
   await page.evaluate(() => OS.UI.goLoc('g-fire'));
   await page.waitForTimeout(400);
-  await page.click('[data-act="fire-test"]');
+  // The call point on the wall: the first tap lifts the cover, the second operates it with the test key.
+  await page.click('svg.site [data-act="callpoint:G"]', { force: true });
+  await page.waitForTimeout(200);
+  await page.click('svg.site [data-act="callpoint:G"]', { force: true });
   await page.waitForTimeout(3000);
+  log('fire test', await page.evaluate(() => OS.B.fire.active + ' zone ' + OS.B.fire.zone));
   await page.screenshot({ path: out + '/9-fire.png' });
-  await page.click('[data-act="fire-reset"]');
+  // Reset it at the fire panel.
+  await page.click('svg.site [data-eq="FIRE"]', { force: true });
+  await page.waitForTimeout(500);
+  const ra = await page.evaluate(() => (OS.Scene.kitActs().find((a) => /^Reset panel/.test(a.label)) || {}).act);
+  if (ra) await clickAct(ra);
+  log('fire reset', await page.evaluate(() => !OS.B.fire.active));
+  await page.click('#sc-back');
+  await page.waitForTimeout(300);
   // Break it modal: add a fault.
   await page.click('#d-break');
   await page.waitForTimeout(200);

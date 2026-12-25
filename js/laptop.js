@@ -376,6 +376,7 @@
     if (LT.app === 'io') update(false);
     else if (LT.app === 'eq') updEq(B);
     else if (LT.app === 'prog' && OS.Program) OS.Program.update(B, tg.id);
+    else if (LT.app === 'head' && LT.htab === 'trends') { if (LT.acc > 2) { LT.acc = 0; drawTrends(B); } }
     else if (LT.acc > 1) { LT.acc = 0; LT.key = ''; render(); }
     if (LT.app === 'head' && LT.binder) LT.binder();
   };
@@ -552,7 +553,7 @@
     return LT.pageList;
   }
   function headHtml(B) {
-    let h = `<div class="lt-sub"><button data-htab="alarms" class="${LT.htab === 'alarms' ? 'on' : ''}">Alarms <i>${B.sim.alarms.count() || ''}</i></button><button data-htab="gfx" class="${LT.htab === 'gfx' ? 'on' : ''}">Graphics</button></div>`;
+    let h = `<div class="lt-sub"><button data-htab="alarms" class="${LT.htab === 'alarms' ? 'on' : ''}">Alarms <i>${B.sim.alarms.count() || ''}</i></button>${[['gfx', 'Graphics'], ['points', 'Points'], ['trends', 'Trends']].map(([k, l]) => `<button data-htab="${k}" class="${LT.htab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     if (LT.htab === 'alarms') {
       const al = B.sim.alarms.list.filter((a) => a.active).slice(0, 40);
       h += al.length ? al.map((a) => `<div class="al p${a.pri}"><i></i><span><b>${esc(a.text)}</b><small>${OS.hhmm(a.t)}${a.ack ? ' · acknowledged' : ''}</small></span>${a.loc ? `<button class="ev-go" data-go="${a.loc}|" aria-label="Go there"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>` : ''}</div>`).join('') : '<div class="lt-empty"><p>No alarms. The building is happy — for now.</p></div>';
@@ -564,6 +565,22 @@
     h += `<select class="lt-pick wide" data-page="1" aria-label="Graphics page">${ps.map((c) => `<option value="${c.id}" ${c.id === cur.id ? 'selected' : ''}>${esc(c.title || c.id)}</option>`).join('')}</select>`;
     let v = null;
     try { v = OS.VIEWS[cur.view](B, OS.UI, cur); } catch (e) { v = null; }
+    LT.pageG = null;
+    LT.pageTrends = null;
+    // The page's points: each piece of kit, opening its points (with overrides) on the Points tab.
+    if (LT.htab === 'points') {
+      const ids = (v && v.equips ? v.equips() : []).filter((id) => B.eq[id]);
+      if (!ids.length) return h + '<div class="lt-empty"><p>No points on this page.</p></div>';
+      return h + `<div class="hp-list">${ids.map((id) => { const e = B.eq[id]; let st = ''; try { const r = e.status(); st = Array.isArray(r) && r[0] ? r[0][1] : ''; } catch (er) { st = ''; } return `<button class="hp-row" data-heq="${id}"><b>${esc(id.replace(/^NET:/, ''))}</b><span>${esc(e.name)}</span><small>${esc(String(st))}</small><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>`; }).join('')}</div>`;
+    }
+    // The page's trend logs.
+    if (LT.htab === 'trends') {
+      const groups = (v && v.trends) || [];
+      LT.pageTrends = groups;
+      if (!groups.length) return h + '<div class="lt-empty"><p>No trends logged for this page.</p></div>';
+      const span = OS.UI.span || 6 * 3600;
+      return h + `<div class="spans">${[[3600, '1 h'], [6 * 3600, '6 h'], [24 * 3600, '24 h']].map(([sp, l]) => `<button class="btn small ${span === sp ? 'primary' : ''}" data-hspan="${sp}">${l}</button>`).join('')}</div>${groups.map((g, i) => `<canvas class="chart lt-chart" id="ltch${i}"></canvas>`).join('')}`;
+    }
     if (!v || v.html || !v.svg) return h + '<div class="lt-empty"><p>No graphic for this page.</p></div>';
     LT.pageG = v.G;
     // A read-only copy of the page: ids renamed so they do not clash with the room on screen.
@@ -573,16 +590,25 @@
     const root = $('.lt-gfx', $('#lt-body'));
     LT.binder = root && LT.pageG ? OS.UI.makeBinder(root, B, LT.pageG) : null;
     if (LT.binder) LT.binder();
+    drawTrends(B);
   }
+  function drawTrends(B) {
+    if (!LT.pageTrends || !OS.drawChart) return;
+    LT.pageTrends.forEach((g, i) => { const c = $('#ltch' + i); if (c) OS.drawChart(c, B, g, OS.UI.span || 6 * 3600); });
+  }
+  // From a room: its graphic, points or trends on the head end.
+  LT.head = (tab, page) => { LT.app = 'head'; LT.htab = tab || 'gfx'; if (page) LT.hpage = page; LT.key = ''; LT.open(); };
 
   /* ---------- Clicks ---------- */
   function onClick(e) {
     const B = Bd();
-    const t = e.target.closest('[data-app],[data-ov],[data-row],[data-remap],[data-utype],[data-rset],[data-go],[data-htab],[data-goroom],[data-sub],[data-fix],[data-netpick],[data-pov],[data-cmd]');
+    const t = e.target.closest('[data-app],[data-ov],[data-row],[data-remap],[data-utype],[data-rset],[data-go],[data-htab],[data-hspan],[data-heq],[data-goroom],[data-sub],[data-fix],[data-netpick],[data-pov],[data-cmd]');
     if (!t || !B) return;
     const d = t.dataset;
     if (d.app) { LT.app = d.app; LT.key = ''; render(); return; }
     if (d.htab) { LT.htab = d.htab; LT.key = ''; render(); return; }
+    if (d.hspan) { OS.UI.span = +d.hspan; LT.key = ''; render(); return; }
+    if (d.heq) { LT.showEq(d.heq); return; }
     if (d.go) {
       const [loc, eq] = d.go.split('|');
       if (OS.Scene && OS.Scene.open) OS.Scene.close();

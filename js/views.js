@@ -393,7 +393,7 @@
         ['People', f0(zs.reduce((a, z) => a + z.people, 0))],
         ['FCUs answering', F.trunkUp(w) + ' of 5', F.trunkUp(w) < 5 ? 'bad' : 'good'],
         ['In standby', zs.filter((z) => z.state === 'Standby').length + ' of 5'],
-      ]) + `<p class="note">Each FCU card shows its thermostat strip (it heats left of the pale band, cools right of it; the marker is what its sensor reads), its two valves and the CO₂. Tap an FCU to stand under it and work it by hand; its controller box is one more tap. The trunk runs from the floor panel in the core through each controller in turn.</p>`,
+      ]) + `<p class="note">Each bay has its own FCU above the ceiling. Look at the people: coats on means cold, fanning means hot. Your thermometer reads the real air temperature; compare it with what the BMS reads on your laptop. Tap a ceiling hatch or the room sensor on the column to go up to the FCU; its controller box is one more tap. The trunk runs from the floor panel in the core through each controller in turn.</p>`,
     };
   }
 
