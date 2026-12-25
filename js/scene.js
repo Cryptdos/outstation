@@ -407,7 +407,7 @@
 
   /* ---------- The scene controller ---------- */
   const S = (OS.Scene = {
-    open: false, kind: null, id: null, L: null, ver: -1, tool: 'hand', sel: null, carry: null, leadA: null,
+    open: false, kind: null, id: null, L: null, ver: -1, tool: 'hand', sel: null, carry: null, leadA: null, stack: [],
     Z: { s: 1, x: 0, y: 0 }, opened: new Set(), meter: null, B: null,
   });
 
@@ -433,7 +433,7 @@
       </div>
       <nav id="sc-tray" aria-label="Tools"></nav>`;
     $('#stage').appendChild(sec);
-    $('#sc-back').onclick = () => S.close();
+    $('#sc-back').onclick = () => S.up();
     $('#sc-zin').onclick = () => zoomBy(1.3);
     $('#sc-zout').onclick = () => zoomBy(1 / 1.3);
     $('#sc-zfit').onclick = () => fit(true);
@@ -472,6 +472,7 @@
   S.openPanel = (id, opts = {}) => {
     const B = OS.UI.B;
     if (!B || !B.io || !B.io.ctl[id]) return;
+    if (!opts.keep) S.stack = [];
     els();
     S.B = B;
     if (!S.meter || S.meter.B !== B) S.meter = new OS.Meter(B);
@@ -513,9 +514,10 @@
     if (OS.Laptop && opts.laptop) OS.Laptop.open(opts.laptop);
   };
   // Stand in front of a piece of kit: its own switches, levers and lamps (js/kit.js).
-  S.openKit = (id) => {
+  S.openKit = (id, opts = {}) => {
     const B = OS.UI.B, eq = B && B.eq[id];
     if (!eq || !OS.Kit) return;
+    if (!opts.keep) S.stack = [];
     els();
     S.B = B;
     if (!S.meter || S.meter.B !== B) S.meter = new OS.Meter(B);
@@ -560,7 +562,7 @@
     if (!eq) return;
     if (a === 'panel') {
       const ts = B.io.termsOf(eq.id);
-      if (ts.length) S.openPanel(ts[0].ctl, { focus: ts[0].key, back: S.backTo });
+      if (ts.length) { S.stack.push({ kind: 'kit', id: eq.id }); S.openPanel(ts[0].ctl, { focus: ts[0].key, back: S.backTo, keep: true }); }
       return;
     }
     if (a === 'inspect') {
@@ -595,7 +597,14 @@
     S.opened.add(S.id);
     setTimeout(() => { door.hidden = true; }, 650);
   }
+  // Back: up one level (a part to its unit, a panel to the kit it was opened from), else out to the room.
+  S.up = () => {
+    const prev = S.stack.pop();
+    if (prev && prev.kind === 'kit' && S.B && S.B.eq[prev.id]) return S.openKit(prev.id, { keep: true });
+    S.close();
+  };
   S.close = (silent) => {
+    S.stack = [];
     if (!S.open) return;
     S.open = false;
     if (S.meter) { S.meter.clear(); }
@@ -845,6 +854,8 @@
       const eq = B.eq[S.eqId];
       if (h.act === 'body') return kitAct('inspect');
       if (h.act === 'panel') return kitAct('panel');
+      // A part of a bigger unit: go one level down, to stand in front of it.
+      if (h.act.startsWith('eq:')) { const id = h.act.slice(3); if (B.eq[id]) { S.stack.push({ kind: 'kit', id: eq.id }); S.openKit(id, { keep: true }); } return; }
       const before = JSON.stringify([eq.hand, eq.hoa]);
       let text = '';
       if (B.trail) B.trail.act('…', { eq: eq.id, loc: eq.loc });

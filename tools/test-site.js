@@ -276,6 +276,33 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     check('the controller reads the room right', await page.evaluate(() => { const z = OS.B.zone('FCU-2-S3'); return Math.abs(z.Tmeas - z.T) < 0.3; }));
     await page.screenshot({ path: `${out}/${name}-7-curve.png` });
     await page.evaluate(() => { OS.Laptop.close(); OS.Scene.close(); });
+
+    // 8. Drilling down: the AHU, one of its sections, back up a level at a time; a fire panel's buttons.
+    await scenario('sandbox');
+    await page.evaluate(() => { OS.UI.goLoc('rf-ahu'); OS.UI.openEq('AHU-01'); });
+    await page.waitForTimeout(500);
+    let q = await page.evaluate(() => OS.Scene.screenOfAct('eq:AHU-01.SF'));
+    check('the AHU shows its supply fan section', !!q);
+    if (q) await tap(q.x, q.y);
+    check('tap the section: stand in front of the supply fan', await page.evaluate(() => OS.Scene.kind === 'kit' && OS.Scene.eqId === 'AHU-01.SF'));
+    await tapSel('#sc-back');
+    check('Back: up one level, to the AHU', await page.evaluate(() => OS.Scene.open && OS.Scene.eqId === 'AHU-01'));
+    await tapSel('#sc-head-tools [data-kit="panel"]');
+    check('its panel opens', await page.evaluate(() => OS.Scene.kind === 'panel' && OS.Scene.id === 'OS-03'));
+    await tapSel('#sc-back');
+    check('Back from the panel returns to the AHU', await page.evaluate(() => OS.Scene.kind === 'kit' && OS.Scene.eqId === 'AHU-01'));
+    await tapSel('#sc-back');
+    check('Back again: out to the roof plant room', await page.evaluate(() => !OS.Scene.open && OS.UI.cell && OS.UI.cell.id === 'rf-ahu'));
+    await page.evaluate(() => { OS.B.fire.trigger('L4'); OS.UI.goLoc('g-fire'); OS.UI.openEq('FIRE'); });
+    await page.waitForTimeout(500);
+    q = await page.evaluate(() => OS.Scene.screenOfAct('act:' + OS.B.fire.actions().findIndex((a) => /^Silence/.test(a.label))));
+    if (q) await tap(q.x, q.y);
+    check('press SILENCE on the fire panel', await page.evaluate(() => OS.B.fire.silenced));
+    await page.screenshot({ path: `${out}/${name}-8-fire.png` });
+    q = await page.evaluate(() => OS.Scene.screenOfAct('act:' + OS.B.fire.actions().findIndex((a) => /^Reset panel/.test(a.label))));
+    if (q) await tap(q.x, q.y);
+    check('…then RESET', await page.evaluate(() => !OS.B.fire.active));
+    await page.evaluate(() => OS.Scene.close());
     await ctx.close();
   }
   console.log(errs.length ? errs.join('\n') : 'No page errors');

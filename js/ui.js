@@ -81,7 +81,7 @@
         if (!$('#modal').hidden) UI.closeModal();
         else if (!$('#sheet').hidden) UI.closeSheet();
         else if (OS.Laptop && OS.Laptop.isOpen && G.innerWidth <= 720) OS.Laptop.close();
-        else if (OS.Scene && OS.Scene.open) OS.Scene.close();
+        else if (OS.Scene && OS.Scene.open) OS.Scene.up();
         else if (UI.cell) UI.closeRoom();
       }
     });

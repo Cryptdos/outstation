@@ -14,6 +14,7 @@
     damper: 'damper', firedamper: 'damper', sensor: 'sensor', levelsensor: 'sensor', froststat: 'sensor', dpt: 'dpt',
     isovalve: 'lever', gasvalve: 'lever', water: 'lever', kgasvalve: 'lever', tank: 'tank', fcu: 'fcu', filter: 'filter',
     elecmeter: 'meter', heatmeter: 'meter', watermeter: 'meter', pressunit: 'unit', generator: 'unit',
+    ahu: 'ahu', fire: 'fire', lv: 'switchboard', trace: 'trace', kitchen: 'gaspanel', leak: 'leak', lighting: 'lighting', sump: 'sump', door: 'door', dryroom: 'dryroom',
   };
   const K = (OS.Kit = {});
   K.physical = (eq) => !!eq && !LOGICAL.has(eq.type);
@@ -76,6 +77,8 @@
   K.trueOf = (eq) => { const f = TRUE[eq.id]; try { return f ? f(eq.B) : null; } catch (e) { return null; } };
   const lamp = (x, y, key, col, lab) => `<g><circle cx="${x}" cy="${y}" r="9" class="klamp ${col}" data-c="${key}"/><circle cx="${x - 3}" cy="${y - 3}" r="2.5" fill="#fff" opacity=".35"/>${lab ? T(x, y + 24, lab, 'k-s c') : ''}</g>`;
   const lcd = (x, y, w, key, lab) => `<g><rect x="${x}" y="${y}" width="${w}" height="30" rx="3" fill="#0d1a13" stroke="#000"/><text x="${x + w - 8}" y="${y + 22}" class="k-lcd" text-anchor="end" data-t="${key}">--</text>${lab ? T(x + 6, y - 5, lab, 'k-s') : ''}</g>`;
+  // The same display on a light panel, its label printed dark.
+  const lcdD = (x, y, w, key, lab) => lcd(x, y, w, key) + T(x + 2, y - 6, lab, 'k-s dark');
 
   /* ---------- The kit itself, by kind ---------- */
   // Each draws into a 560 × 460 box with its own live values, through ctx.g(name, fn) → a binder key.
@@ -220,6 +223,218 @@
       const run = c.g('run', () => (running(eq) ? 'on' : ''));
       return `<rect x="110" y="30" width="340" height="400" rx="6" fill="#c4c9c2" stroke="#6f756f" stroke-width="3"/><rect x="130" y="52" width="300" height="40" fill="#f7f7f2" stroke="#9aa09a"/>${T(280, 78, eq.name.length > 34 ? eq.id : eq.name, 'k-plate c dark')}${lamp(200, 140, run, 'g', 'ON')}${lamp(260, 140, c.g('flt', () => (eq.hasFault && eq.hasFault() && tripped(eq) ? 'on' : '')), 'r', 'FAULT')}<rect x="420" y="200" width="14" height="70" rx="7" fill="#2b3134"/>`;
     },
+    /* ---------- Bigger plant and wall panels ---------- */
+    // AHU-01 from the roof walkway: both decks with their doors open. Tap a section to stand in front of that part.
+    ahu(eq, c) {
+      const a = eq, part = (id, x, y, w, h) => c.hit({ kind: 'kit', act: 'eq:' + id, x, y, w, h });
+      const spin = (k) => c.g('spin' + k, () => { const v = a[k] || 0; return v > 2 ? 'on' + (v > 75 ? ' fast' : v < 30 ? ' slow' : '') : ''; });
+      const dirt = (p) => c.g('dirt', () => { const d = clamp(p.dirt || 0, 0, 1); const v = Math.round(239 - d * 150); return `rgb(${v},${Math.round(v * 0.96)},${Math.round(v * 0.84)})`; });
+      let s = T(280, 18, 'TAP A SECTION TO OPEN ITS DOOR', 'k-s c dim');
+      s += `<rect x="16" y="34" width="528" height="124" rx="6" fill="#c9cfd2" stroke="#5d666b" stroke-width="3"/><rect x="16" y="184" width="528" height="146" rx="6" fill="#c9cfd2" stroke="#5d666b" stroke-width="3"/>`;
+      s += T(536, 30, '← EXTRACT FROM THE FLOORS', 'k-s dim', 'text-anchor="end"') + T(24, 177, 'FRESH AIR IN →', 'k-s dim') + T(536, 346, 'TO THE FLOORS →', 'k-s dim', 'text-anchor="end"');
+      // Dampers: blades edge-on, shut when upright.
+      const blades = (x, y0, y1) => { let o = ''; const n = 4, st = (y1 - y0) / n; for (let i = 0; i < n; i++) { const y = (y0 + st * (i + 0.5)).toFixed(1); o += `<path d="M${x} ${y - 13}v26" stroke="#59636a" stroke-width="5" stroke-linecap="round" data-tr="${c.g('bl', () => `rotate(${f0(90 * clamp(a.dmp, 0, 1))} ${x} ${y})`)}"/>`; } return o; };
+      s += `<rect x="24" y="42" width="44" height="108" fill="#e3e7e8" stroke="#8b9499"/>${blades(46, 46, 146)}<rect x="24" y="192" width="44" height="130" fill="#e3e7e8" stroke="#8b9499"/>${blades(46, 196, 318)}`;
+      part('AHU-01.DMP', 20, 38, 52, 290);
+      // Filters, panel then bags.
+      let zig = 'M82 194';
+      for (let y = 204, i = 0; y <= 322; y += 10, i++) zig += `L${i % 2 ? 82 : 108} ${y}`;
+      s += `<rect x="78" y="192" width="34" height="130" fill="#efe6c9" stroke="#b9ab7a" data-fill="${dirt(a.pPF)}"/><path d="${zig}" stroke="#a59865" fill="none"/>`;
+      s += `<rect x="118" y="192" width="62" height="130" fill="#e9ecd9" stroke="#a9ad86" data-fill="${dirt(a.pBF)}"/>${[0, 1, 2, 3, 4].map((i) => { const y = 196 + i * 25; return `<path d="M120 ${y}L176 ${y + 11}L120 ${y + 22}" fill="#f6f4e6" stroke="#a9ad86"/>`; }).join('')}`;
+      part('AHU-01.PF', 76, 188, 38, 138);
+      part('AHU-01.BF', 116, 188, 66, 138);
+      // The heat wheel's cassette: seen at an angle, turning when it runs.
+      s += `<rect x="192" y="38" width="88" height="288" fill="#b7bfc3" stroke="#6b7479" stroke-width="2"/><ellipse cx="236" cy="183" rx="40" ry="134" fill="#8a9296" stroke="#444" stroke-width="3"/>`;
+      s += `<g transform="translate(236 183) scale(0.3 1)"><g class="kspin" data-c="${spin('wheel')}" style="transform-origin:0 0">${Array.from({ length: 12 }, (_, i) => `<path d="M0 0l${(130 * Math.cos((i * 30 * Math.PI) / 180)).toFixed(1)} ${(130 * Math.sin((i * 30 * Math.PI) / 180)).toFixed(1)}" stroke="#5f676c" stroke-width="6"/>`).join('')}</g></g><circle cx="236" cy="183" r="9" fill="#444"/>`;
+      part('AHU-01.HR', 190, 36, 92, 294);
+      // Frost thermostat: its capillary snakes across the face of the heating coil.
+      let cap = 'M292 194';
+      for (let y = 194; y < 318; y += 12) cap += `q6 6 0 12`;
+      s += `<path d="${cap}" stroke="#f4f4f0" stroke-width="2.5" fill="none"/><rect x="284" y="160" width="18" height="22" rx="3" fill="#e4e5df" stroke="#777"/>${T(293, 154, 'FROST', 'k-s c dim')}`;
+      s += `<circle cx="293" cy="171" r="4" class="klamp r" data-c="${c.g('fz', () => (a.frostTrip ? 'on blink' : ''))}"/>`;
+      part('AHU-01.FS', 282, 156, 22, 170);
+      // Coils, tinted by how far open their valves are.
+      for (const [x, col, k, lab, id, pid] of [[302, '#c24a35', 'hv', 'HEAT', 'AHU-01.HC', 'LTHW'], [350, '#3a78b4', 'cv', 'COOL', 'AHU-01.CC', 'CHW']]) {
+        s += `<rect x="${x}" y="192" width="36" height="130" fill="#d6dadc" stroke="#7c858a"/><rect x="${x}" y="192" width="36" height="130" fill="${col}" data-op="${c.g('op' + k, () => (0.18 + 0.7 * clamp(a[k] || 0, 0, 100) / 100).toFixed(2))}"/>`;
+        for (let i = 0; i < 6; i++) s += `<path d="M${x + 4 + i * 6} 194v126" stroke="#f0f0ea" stroke-width="1.5" opacity=".6"/>`;
+        s += `${T(x + 18, 208, lab, 'k-s c lt')}${pipe(x + 12, 322, x + 12, 456, col === '#c24a35' ? 'url(#kPipeH)' : 'url(#kPipeC)', 4)}${pipe(x + 24, 322, x + 24, 456, col === '#c24a35' ? 'url(#kPipeH)' : 'url(#kPipeC)', 4)}`;
+        s += `<rect x="${x + 1}" y="372" width="34" height="26" rx="4" fill="#e8e9e3" stroke="#777"/>${T(x + 18, 390, '', 'k-s c dark', `data-t="${c.g('v' + k, () => f0(a[k] || 0) + '%')}"`)}${T(x + 18, 418, pid, 'k-s c dim')}`;
+        part(id, x - 2, 188, 40, 220);
+      }
+      // Fans.
+      const fan = (cx, cy, r, k) => `<circle cx="${cx}" cy="${cy}" r="${r + 6}" fill="#5d666b"/><g class="kspin" data-c="${spin(k)}" style="transform-origin:${cx}px ${cy}px">${Array.from({ length: 9 }, (_, i) => { const t = (i * 40 * Math.PI) / 180; return `<path d="M${(cx + 10 * Math.cos(t)).toFixed(1)} ${(cy + 10 * Math.sin(t)).toFixed(1)}L${(cx + r * Math.cos(t + 0.35)).toFixed(1)} ${(cy + r * Math.sin(t + 0.35)).toFixed(1)}" stroke="#c9d0d4" stroke-width="6" stroke-linecap="round"/>`; }).join('')}</g>`;
+      s += fan(452, 92, 36, 'ef') + T(452, 148, 'EXTRACT FAN', 'k-s c dark') + fan(452, 252, 42, 'sf') + T(452, 318, 'SUPPLY FAN', 'k-s c dark');
+      part('AHU-01.EF', 398, 38, 112, 116);
+      part('AHU-01.SF', 398, 188, 106, 138);
+      // Supply air sensor and the duct static pressure sensor at the outlet.
+      s += `<rect x="512" y="196" width="22" height="16" rx="3" fill="#e4e5df" stroke="#777"/><path d="M523 212v34" stroke="#888" stroke-width="4"/>${T(523, 262, 'SAT', 'k-s c dark')}`;
+      s += `<rect x="502" y="160" width="40" height="20" rx="3" fill="#e4e5df" stroke="#777"/>${T(522, 174, 'DSP', 'k-s c dark')}<path d="M512 180v14" stroke="#4aa3df" stroke-width="2"/>`;
+      part('AHU-01.SAT', 506, 188, 34, 82);
+      part('AHU-01.DSP', 498, 156, 46, 28);
+      s += T(46, 346, 'DAMPERS', 'k-s c dark') + T(95, 346, 'G4', 'k-s c dark') + T(149, 346, 'F7', 'k-s c dark') + T(236, 346, 'WHEEL', 'k-s c dark');
+      // The unit's own control panel.
+      const STEP = { OFF: 'Off', PREHEAT: 'Preheat', DAMPERS: 'Opening dampers', START_EF: 'Starting extract', START_SF: 'Starting supply', RUN: 'Running' };
+      s += `<rect x="20" y="360" width="250" height="96" rx="6" fill="#d9ddd6" stroke="#7b8179" stroke-width="2"/>${T(30, 378, 'AHU-01 PANEL', 'k-s dark')}`;
+      [['RUN', 'g', () => (a.mode === 'RUN' ? 'on' : '')], ['FAULT', 'r', () => (a.fault ? 'on' : '')], ['FROST', 'r', () => (a.frostTrip ? 'on blink' : '')], ['FIRE', 'r', () => (a.B.fire.active ? 'on blink' : '')]].forEach(([l, col, fn], i) => { s += lamp(150 + i * 32, 378, c.g('al' + i, fn), col, ''); s += T(150 + i * 32, 400, l, 'k-s c dark'); });
+      s += lcd(30, 412, 100, c.g('tsa', () => f1(a.Tsa) + ' °C'));
+      s += T(140, 432, '', 'k-s dark', `data-t="${c.g('step', () => STEP[a.mode] || a.mode)}"`) + T(140, 448, 'supply air ←', 'k-s dim');
+      c.hit({ kind: 'kit', act: 'panel', x: 20, y: 360, w: 250, h: 96 });
+      return s;
+    },
+    // The fire alarm panel at reception, with the relay that tells the BMS.
+    fire(eq, c) {
+      const f = eq, ai = (re) => f.actions().findIndex((x) => re.test(x.label));
+      let s = `<rect x="60" y="20" width="440" height="420" rx="12" fill="#b3121f" stroke="#5a0a10" stroke-width="3"/><rect x="80" y="36" width="400" height="34" rx="4" fill="#f4f4ef"/>${T(280, 59, 'FIRE ALARM CONTROL PANEL', 'k-plate c dark')}`;
+      s += `<rect x="80" y="82" width="400" height="70" rx="6" fill="#16241c" stroke="#000"/>`;
+      s += T(96, 110, '', 'k-lcd', `data-t="${c.g('l1', () => (f.active ? 'FIRE   ZONE ' + f.zone : 'SYSTEM NORMAL'))}"`);
+      s += T(96, 138, '', 'k-lcd', `style="font-size:15px" data-t="${c.g('l2', () => (f.active ? (f.silenced ? 'SOUNDERS SILENCED' : 'SOUNDERS ON — EVACUATE') : 'ALL ZONES NORMAL   ' + OS.hhmm(f.B.sim.t)))}"`);
+      [['POWER', 'g', () => 'on'], ['FIRE', 'r', () => (f.active ? 'on blink' : '')], ['SILENCED', 'a', () => (f.active && f.silenced ? 'on' : '')], ['TO BMS', 'a', () => (f.active ? 'on' : '')]].forEach(([l, col, fn], i) => { s += lamp(118 + i * 108, 178, c.g('fl' + i, fn), col, ''); s += T(118 + i * 108, 204, l, 'k-s c lt'); });
+      s += `<rect x="80" y="216" width="400" height="108" rx="6" fill="#8d0e18"/>${T(92, 234, 'ZONES', 'k-s lt')}`;
+      ['B3', 'B2', 'B1', 'G', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8'].forEach((z, i) => {
+        const x = 120 + (i % 6) * 64, y = 258 + Math.floor(i / 6) * 44;
+        s += `<rect x="${x - 15}" y="${y - 8}" width="30" height="14" rx="3" class="klamp r" data-c="${c.g('z', () => (f.active && f.zone === z ? 'on blink' : ''))}"/>${T(x, y + 22, z, 'k-s c lt')}`;
+      });
+      const btn = (x, lab, i) => { s += `<rect x="${x}" y="342" width="100" height="40" rx="8" fill="#f2f2ec" stroke="#555"/>${T(x + 50, 367, lab, 'k-s c dark')}`; if (i >= 0) c.hit({ kind: 'kit', act: 'act:' + i, x, y: 342, w: 100, h: 40 }); };
+      btn(84, 'SILENCE', ai(/^Silence/));
+      btn(194, 'RESET', ai(/^Reset panel/));
+      s += `<circle cx="336" cy="362" r="18" fill="#d7d7cf" stroke="#555"/><rect x="332" y="348" width="8" height="28" rx="3" fill="#777" transform="rotate(30 336 362)"/>${T(336, 398, 'ACCESS KEY', 'k-s c lt')}`;
+      // The interface relay: its contact opens on fire, and so does a broken wire (fail-safe).
+      s += `<rect x="390" y="336" width="90" height="56" rx="5" fill="#e4e5df" stroke="#777"/>${T(435, 356, 'BMS RELAY', 'k-s c dark')}${T(435, 372, 'opens on fire', 'k-s c dark')}`;
+      s += f.hand.sens === 'open' ? `<path d="M420 392c-8 26-36 34-64 30" stroke="#f2f2f2" stroke-width="3" fill="none"/><circle cx="356" cy="422" r="3.5" fill="#d6902e"/>` : `<path d="M420 392v68M450 392v68" stroke="#f2f2f2" stroke-width="3"/>`;
+      return s;
+    },
+    // The main LV switchboard: incomer, metering, the generator changeover and the outgoing ways.
+    switchboard(eq, c) {
+      const lv = eq, B = eq.B;
+      let s = `<rect x="14" y="24" width="532" height="410" rx="4" fill="#c4cac3" stroke="#6f756f" stroke-width="3"/>`;
+      [[14, 110, 'INCOMER'], [124, 110, 'METERING'], [234, 110, 'CHANGEOVER'], [344, 100, 'ESSENTIAL'], [444, 102, 'GENERAL']].forEach(([x, w, l]) => { s += `<rect x="${x}" y="24" width="${w}" height="410" fill="none" stroke="#6f756f" stroke-width="2"/><rect x="${x + 6}" y="32" width="${w - 12}" height="22" rx="2" fill="#f4f4ef"/>${T(x + w / 2, 47, l, 'k-s c dark')}`; });
+      // Incomer breaker: its window shows I or O.
+      s += `<rect x="28" y="74" width="82" height="130" rx="4" fill="#2d3336"/><rect x="42" y="88" width="54" height="30" rx="3" fill="#111"/>${T(69, 109, '', 'k-plate c', `data-t="${c.g('acb', () => (lv.iso ? 'O  OFF' : 'I  ON'))}" data-fill="${c.g('acbf', () => (lv.iso ? '#ff6a5d' : '#6ff08a'))}"`)}<rect x="52" y="136" width="34" height="50" rx="5" fill="#d8d8d2"/>`;
+      s += lamp(69, 236, c.g('mains', () => (lv.mains ? 'on' : '')), 'g', '') + T(69, 260, 'MAINS', 'k-s c dark');
+      // Meters.
+      s += lcdD(132, 92, 94, c.g('kw', () => f0(lv.kw) + ' kW'), 'LOAD') + lcdD(132, 158, 94, c.g('volts', () => (lv.mains ? '400 V' : '0 V')), 'VOLTS');
+      ['L1', 'L2', 'L3'].forEach((l, i) => { s += lamp(150 + i * 29, 236, c.g('ph', () => (lv.mains ? 'on' : '')), 'g', ''); s += T(150 + i * 29, 260, l, 'k-s c dark'); });
+      // Changeover: which supply the essential board is on.
+      s += `<circle cx="289" cy="130" r="42" fill="#e7e8e2" stroke="#555" stroke-width="2"/>${T(258, 102, 'MAINS', 'k-s c dark')}${T(322, 102, 'GEN', 'k-s c dark')}${T(289, 186, 'OFF', 'k-s c dark')}`;
+      s += `<path d="M289 130v-32" stroke="#c62828" stroke-width="6" stroke-linecap="round" data-tr="${c.g('ats', () => `rotate(${lv.mains ? -48 : lv.gen === 'RUNNING' || lv.gen === 'COOLDOWN' ? 48 : 180} 289 130)`)}"/><circle cx="289" cy="130" r="7" fill="#333"/>`;
+      s += lamp(266, 236, c.g('grun', () => (lv.gen === 'RUNNING' || lv.gen === 'COOLDOWN' ? 'on' : lv.gen === 'STARTING' ? 'on blink' : '')), 'g', '') + T(266, 260, 'GEN RUN', 'k-s c dark');
+      s += lamp(312, 236, c.g('gflt', () => (lv.gen === 'FAULT' ? 'on' : '')), 'r', '') + T(312, 260, 'GEN FAULT', 'k-s c dark');
+      s += `<rect x="248" y="284" width="82" height="40" rx="6" fill="#3b4246"/>${T(289, 309, 'GEN-01 ›', 'k-s c lt')}`;
+      c.hit({ kind: 'kit', act: 'eq:GEN-01', x: 248, y: 284, w: 82, h: 40 });
+      // Outgoing ways: a lamp on each shows whether it has power.
+      const way = (x, y, l, fn) => `<rect x="${x}" y="${y}" width="40" height="42" rx="3" fill="#2d3336"/><rect x="${x + 15}" y="${y + 8}" width="10" height="16" rx="2" fill="#e8e8e2"/><circle cx="${x + 56}" cy="${y + 14}" r="6" class="klamp g" data-c="${c.g('way', fn)}"/>${T(x, y + 56, l, 'k-s dark')}`;
+      ['COMMS ROOM', 'LIFTS 1 + 4', 'BMS PANELS', 'FIRE PANEL', 'EM LIGHTING'].forEach((l, i) => { s += way(352, 66 + i * 72, l, () => (lv.ok('ess') ? 'on' : '')); });
+      [['FLOORS', 'floors'], ['AHU-01', 'ahu'], ['CHILLERS', 'chw'], ['LIFTS', 'lifts'], ['KITCHEN', 'kit']].forEach(([l, g], i) => { s += way(452, 66 + i * 72, l, () => (lv.ok(g) ? 'on' : '')); });
+      return s;
+    },
+    // A trace heating circuit's panel, and the pipe it keeps from freezing.
+    trace(eq, c) {
+      const ch = eq.B.chg, heat = () => !!ch && ch.thOn && !eq.iso && !(eq.faults && eq.faults.thTrip);
+      let s = `<rect x="40" y="40" width="230" height="330" rx="8" fill="#d9ddd6" stroke="#7b8179" stroke-width="2"/>${T(155, 64, eq.id + ' PANEL', 'k-s c dark')}`;
+      s += `<rect x="70" y="84" width="60" height="92" rx="4" fill="#f2f2ec" stroke="#777"/>${T(100, 104, 'RCBO', 'k-s c dark')}<rect x="88" y="114" width="24" height="40" rx="3" fill="#2d3336"/><rect x="92" y="${eq.iso || (eq.faults && eq.faults.thTrip) ? 134 : 118}" width="16" height="16" rx="2" fill="#e05a3a"/><circle cx="100" cy="166" r="5" fill="#ffd23f" stroke="#777"/>`;
+      s += `<rect x="160" y="84" width="76" height="92" rx="4" fill="#e8e8e2" stroke="#777"/>${T(198, 104, 'CONTACTOR', 'k-s c dark')}<rect x="176" y="118" width="44" height="40" rx="3" fill="#3b4246"/><rect x="186" y="122" width="24" height="10" rx="2" fill="#9aa3a8" data-tr="${c.g('ct', () => (heat() ? 'translate(0 18)' : ''))}"/>`;
+      s += lamp(100, 220, c.g('h', () => (heat() ? 'on' : '')), 'g', '') + T(100, 246, 'HEATING', 'k-s c dark');
+      s += lamp(160, 220, c.g('t', () => (eq.faults && eq.faults.thTrip ? 'on' : '')), 'r', '') + T(160, 246, 'RCD TRIP', 'k-s c dark');
+      s += lamp(220, 220, c.g('o', () => (eq.iso ? '' : 'on')), 'a', '') + T(220, 246, 'SUPPLY', 'k-s c dark');
+      s += lcdD(70, 280, 170, c.g('tp', () => (ch ? f1(ch.Tp) + ' °C pipe' : '--')), 'PIPE SURFACE');
+      // The pipe in the cold ramp wall, its heating cable spiralling round it.
+      s += pipe(300, 230, 540, 230, 'url(#kPipeC)', 26);
+      for (let x = 306; x < 536; x += 18) s += `<path d="M${x} 204c8 18 8 34 0 52" stroke="#e07b1a" stroke-width="3" fill="none" class="ktrace" data-op="${c.g('tc', () => (heat() ? '1' : '0.35'))}"/>`;
+      s += `<rect x="300" y="200" width="240" height="60" rx="8" fill="#eef6fb" data-op="${c.g('frost', () => (ch ? clamp((2 - ch.Tp) / 4, 0, 0.75).toFixed(2) : 0))}"/>${T(420, 290, 'RAMP WALL PIPE', 'k-s c dim')}`;
+      s += `<path d="M270 220C290 220 290 210 306 206" stroke="#e07b1a" stroke-width="3" fill="none"/>`;
+      return s;
+    },
+    // The café kitchen's gas safety interlock panel on the wall by the cook line.
+    gaspanel(eq, c) {
+      const k = eq, ai = (re) => k.actions().findIndex((x) => re.test(x.label));
+      let s = `<rect x="100" y="24" width="360" height="410" rx="10" fill="#e9ebe6" stroke="#7b8179" stroke-width="3"/><rect x="116" y="38" width="328" height="34" rx="4" fill="#ffd23f"/>${T(280, 61, 'GAS SAFETY INTERLOCK', 'k-plate c dark')}`;
+      [['GAS ON', 'g', () => (k.gas ? 'on' : '')], ['PROVING', 'a', () => (k.proving > 0 ? 'on blink' : '')], ['EXTRACT', 'g', () => (k.ef.proven ? 'on' : '')], ['SUPPLY', 'g', () => (k.sf.proven ? 'on' : '')], ['CO₂ HIGH', 'r', () => (k.co2 > 2800 ? 'on blink' : k.co2 > 1500 ? 'on' : '')], ['TRIPPED', 'r', () => (k.trip ? 'on' : '')]].forEach(([l, col, fn], i) => {
+        const x = 150 + (i % 3) * 130, y = 104 + Math.floor(i / 3) * 62;
+        s += lamp(x, y, c.g('gl' + i, fn), col, '') + T(x, y + 26, l, 'k-s c dark');
+      });
+      s += lcdD(130, 228, 150, c.g('co2', () => f0(k.co2) + ' ppm'), 'CO₂ AT THE HOB');
+      s += `<rect x="130" y="276" width="300" height="24" rx="3" fill="#f7f7f2" stroke="#bbb"/>${T(138, 293, '', 'k-s dark', `data-t="${c.g('why', () => (k.trip ? 'Tripped: ' + k.trip : k.gas ? 'Gas on' : k.proving > 0 ? 'Proving the pipework…' : 'Gas off — press reset'))}"`)}`;
+      const ri = ai(/reset/i);
+      s += `<circle cx="190" cy="360" r="30" fill="#2e9d4a" stroke="#1b5e2c" stroke-width="3"/>${T(190, 365, 'RESET', 'k-s c lt')}${T(190, 410, 'GAS RESET', 'k-s c dark')}`;
+      if (ri >= 0) c.hit({ kind: 'kit', act: 'act:' + ri, x: 156, y: 326, w: 68, h: 68 });
+      // The emergency knock-off: pushed in it stays in until twisted out.
+      const pushed = !!k.hand.estop;
+      s += `<rect x="314" y="326" width="96" height="68" rx="8" fill="#ffd23f" stroke="#8a6d00"/><circle cx="362" cy="360" r="${pushed ? 24 : 28}" fill="${pushed ? '#8f1a14' : '#d32f2f'}" stroke="#5a0a08" stroke-width="3"/>${T(362, 410, pushed ? 'PRESSED — TAP TO TWIST OUT' : 'EMERGENCY KNOCK-OFF', 'k-s c dark')}`;
+      c.hit({ kind: 'kit', act: 'opt:estop:' + (pushed ? '' : '1'), x: 314, y: 326, w: 96, h: 68 });
+      return s;
+    },
+    // A floor's WC leak detection panel, and the sensing cable on the floor.
+    leak(eq, c) {
+      const f = eq.B.floor(+eq.id.split('-')[1]), ai = (re) => eq.actions().findIndex((x) => re.test(x.label));
+      let s = `<rect x="170" y="30" width="220" height="190" rx="8" fill="#e9ebe6" stroke="#7b8179" stroke-width="2"/>${T(280, 54, 'LEAK DETECTION', 'k-s c dark')}`;
+      [['POWER', 'g', () => 'on'], ['LEAK', 'r', () => (f.leakWet ? 'on blink' : '')], ['CABLE FAULT', 'a', () => (eq.hand.net ? 'on' : '')]].forEach(([l, col, fn], i) => { s += lamp(214 + i * 66, 92, c.g('ll' + i, fn), col, '') + T(214 + i * 66, 118, l, 'k-s c dark'); });
+      const ri = ai(/reset/i);
+      s += `<rect x="226" y="150" width="108" height="40" rx="8" fill="#f2f2ec" stroke="#555"/>${T(280, 175, 'RESET', 'k-s c dark')}`;
+      if (ri >= 0) c.hit({ kind: 'kit', act: 'act:' + ri, x: 226, y: 150, w: 108, h: 40 });
+      // The floor of the WC, the cable along it, and a puddle when it is wet.
+      s += `<rect x="20" y="330" width="520" height="110" fill="#d9dcd4"/>${Array.from({ length: 9 }, (_, i) => `<path d="M${20 + i * 65} 330v110" stroke="#c4c8bf"/>`).join('')}`;
+      s += `<ellipse cx="300" cy="380" rx="120" ry="26" fill="#4aa3df" opacity=".7" data-show="${c.g('wet', () => (f.leakWet ? '1' : ''))}"/>`;
+      s += eq.hand.net ? `<path d="M60 370H250" stroke="#ffd23f" stroke-width="5"/><path d="M280 220c0 40-20 60-60 70" stroke="#ffd23f" stroke-width="4" fill="none"/>` : `<path d="M280 220v150M60 370H520" stroke="#ffd23f" stroke-width="5" fill="none"/>`;
+      s += T(80, 420, 'SENSING CABLE', 'k-s dark');
+      return s;
+    },
+    // A floor's lighting contactor panel.
+    lighting(eq, c) {
+      const f = eq.B.floor(+eq.id.split('-')[1]);
+      const lit = (w) => () => (!eq.iso && f.zones.some((z) => (w ? z.wing === w : true) && z.light > 0) ? 'on' : '');
+      let s = `<rect x="60" y="30" width="440" height="380" rx="8" fill="#d9ddd6" stroke="#7b8179" stroke-width="2"/>${T(280, 56, 'LIGHTING CONTROL — LEVEL ' + f.n, 'k-s c dark')}`;
+      [['NORTH', 'N'], ['SOUTH', 'S'], ['CORE', null]].forEach(([l, w], i) => {
+        const x = 110 + i * 130, on = c.g('lc' + i, lit(w));
+        s += `<rect x="${x}" y="90" width="80" height="120" rx="4" fill="#e8e8e2" stroke="#777"/><rect x="${x + 16}" y="116" width="48" height="56" rx="3" fill="#3b4246"/><rect x="${x + 24}" y="120" width="32" height="12" rx="2" fill="#9aa3a8" data-tr="${c.g('ct' + i, () => (lit(w)() ? 'translate(0 26)' : ''))}"/>${T(x + 40, 196, l, 'k-s c dark')}`;
+        s += lamp(x + 40, 244, on, 'g', '') + T(x + 40, 270, 'LIT', 'k-s c dark');
+      });
+      s += lcdD(110, 310, 180, c.g('mode', () => 'MODE ' + f.lightMode), 'SET FROM THE BMS');
+      s += T(320, 330, '', 'k-s dark', `data-t="${c.g('zl', () => f.zones.filter((z) => z.light > 0).length + ' of 10 zones lit')}"`);
+      return s;
+    },
+    // The plant room sump pit in section: the water, the two pumps and the level probe.
+    sump(eq, c) {
+      const sp = eq;
+      let s = T(280, 18, 'TAP A PUMP OR THE LEVEL PROBE', 'k-s c dim');
+      s += `<rect x="70" y="90" width="420" height="360" fill="#9a9a92"/><rect x="90" y="110" width="380" height="330" fill="#30373a"/><rect x="60" y="80" width="150" height="14" fill="#7b7b74"/><rect x="350" y="80" width="150" height="14" fill="#7b7b74"/>`;
+      s += `<rect x="90" y="110" width="380" height="0" fill="#3a78b4" opacity=".85" data-lvl="${c.g('lvl', () => clamp(sp.level, 0, 100))}" data-y0="110" data-h0="330"/>`;
+      for (const [p, l] of [[90, 'HIGH ALARM'], [80, 'ASSIST'], [60, 'DUTY START'], [20, 'STOP']]) { const y = 110 + 330 * (1 - p / 100); s += `<path d="M90 ${y}H470" stroke="#e9f1f2" stroke-dasharray="6 6" opacity=".55"/>${T(476, y + 4, l, 'k-s')}`; }
+      for (const [x, p, id] of [[180, sp.pa, 'SP-1'], [300, sp.pb, 'SP-2']]) {
+        s += `${pipe(x, 60, x, 398, 'url(#kDuct)', 7)}<rect x="${x - 26}" y="398" width="52" height="40" rx="10" fill="#4d6b7f" stroke="#223" stroke-width="2"/>${T(x, 422, id, 'k-s c lt')}`;
+        s += lamp(x + 36, 60, c.g('pr', () => (running(p) ? 'on' : '')), 'g', '');
+        c.hit({ kind: 'kit', act: 'eq:' + id, x: x - 32, y: 60, w: 64, h: 384 });
+      }
+      s += `${pipe(150, 46, 340, 46, 'url(#kDuct)', 7)}${T(250, 36, 'TO DRAIN', 'k-s c dim')}`;
+      s += `<path d="M420 80V380" stroke="#222" stroke-width="3"/><rect x="410" y="380" width="20" height="44" rx="6" fill="#d9a53a" stroke="#6b4f12"/>${T(420, 70, 'LS-01', 'k-s c')}`;
+      c.hit({ kind: 'kit', act: 'eq:LS-01', x: 396, y: 60, w: 48, h: 372 });
+      s += lcd(96, 120, 110, c.g('lv', () => 'dip ' + f0(sp.level) + ' %'));
+      return s;
+    },
+    // The bin store door and its door switch.
+    door(eq, c) {
+      const bins = eq.B.bins, open = () => !!(bins && bins.door);
+      let s = `<rect x="150" y="40" width="260" height="400" fill="#5b5f5a" stroke="#3a3d39" stroke-width="4"/><rect x="164" y="54" width="232" height="386" fill="#2b2f2c"/>`;
+      s += `<g data-tr="${c.g('door', () => (open() ? 'matrix(0.28 0 0 1 118.1 0)' : ''))}"><rect x="164" y="54" width="232" height="386" fill="#8a6f4b" stroke="#5a472e" stroke-width="3"/><circle cx="372" cy="250" r="8" fill="#ccc"/></g>`;
+      s += `<rect x="250" y="30" width="34" height="14" rx="2" fill="#e8e8e2" stroke="#777"/><rect x="290" y="30" width="34" height="14" rx="2" fill="#e8e8e2" stroke="#777"/>${T(287, 24, 'DOOR SWITCH', 'k-s c')}`;
+      if (eq.hand.wedge) s += `<path d="M170 440l40-18v18z" fill="#c9a36b" stroke="#6b4f2a"/>${T(210, 456, 'WEDGED', 'k-s warn')}`;
+      s += lamp(470, 120, c.g('dsw', () => (open() ? 'on' : '')), 'a', 'OPEN');
+      return s;
+    },
+    // The drying room's heater panel: time switch, thermostat and the heater itself.
+    dryroom(eq, c) {
+      const d = eq;
+      let s = `<rect x="40" y="40" width="230" height="330" rx="8" fill="#d9ddd6" stroke="#7b8179" stroke-width="2"/>${T(155, 64, 'DRYING ROOM HEATERS', 'k-s c dark')}`;
+      // A 24-hour dial with the on periods marked.
+      s += `<circle cx="155" cy="150" r="62" fill="#f4f4ef" stroke="#555" stroke-width="2"/>`;
+      for (const [a0, a1] of d.sched) { const p = (h) => { const t = (h / 24) * 2 * Math.PI - Math.PI / 2; return [155 + 54 * Math.cos(t), 150 + 54 * Math.sin(t)]; }; const [x0, y0] = p(a0), [x1, y1] = p(a1); s += `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)}A54 54 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="#2e9d4a" stroke-width="8" fill="none"/>`; }
+      s += `<path d="M155 150v-46" stroke="#c62828" stroke-width="4" stroke-linecap="round" data-tr="${c.g('hand', () => `rotate(${((d.B.sim.hour / 24) * 360).toFixed(1)} 155 150)`)}"/><circle cx="155" cy="150" r="6" fill="#333"/>${T(155, 230, 'TIME SWITCH', 'k-s c dark')}`;
+      s += lamp(100, 270, c.g('en', () => (d.en ? 'on' : '')), 'g', '') + T(100, 294, 'ENABLED', 'k-s c dark');
+      s += lamp(210, 270, c.g('ht', () => (d.kw > 0 ? 'on' : '')), 'a', '') + T(210, 294, 'HEATING', 'k-s c dark');
+      s += lcdD(70, 316, 170, c.g('t', () => f1(d.T) + ' °C room'), 'THERMOSTAT ' + f0(d.sp) + ' °C');
+      // The heater on the wall, glowing when it is on.
+      s += `<rect x="320" y="120" width="200" height="130" rx="8" fill="#d0d4d6" stroke="#777"/>${Array.from({ length: 8 }, (_, i) => `<path d="M${336 + i * 23} 134v102" stroke="#9aa3a8" stroke-width="6" stroke-linecap="round"/>`).join('')}<rect x="320" y="120" width="200" height="130" rx="8" fill="#ff6a2a" data-op="${c.g('glow', () => (d.kw > 0 ? '0.35' : '0'))}"/>${T(420, 272, '6 kW HEATER', 'k-s c dim')}`;
+      return s;
+    },
   };
 
   /* ---------- The controls you can put your hand on ---------- */
@@ -313,10 +528,10 @@
     // The nameplate.
     s += `<rect x="20" y="16" width="${Math.min(W - 40, 420)}" height="40" rx="3" fill="#f4f4ef" stroke="#999"/>${T(32, 34, eq.id, 'k-np')}${T(32, 50, eq.name.toUpperCase(), 'k-nps')}`;
     // The kit, scaled into its box; tap it to look closely.
-    const sc = Math.min(art.w / 560, art.h / 460);
+    const sc = Math.min(art.w / 560, art.h / 460), n0 = hits.length;
     s += `<g transform="translate(${art.x + (art.w - 560 * sc) / 2} ${art.y}) scale(${sc})">${(KINDS[kind] || KINDS.cabinet)(eq, c)}</g>`;
     // Hits from the kit drawing are in its own coordinates: move them into the scene's.
-    for (const h of hits) if (h.kind === 'kit' && h.act === 'panel' && !h.placed) { h.x = art.x + (art.w - 560 * sc) / 2 + h.x * sc; h.y = art.y + h.y * sc; h.w *= sc; h.h *= sc; h.placed = true; }
+    for (let i = n0; i < hits.length; i++) { const h = hits[i]; h.x = art.x + (art.w - 560 * sc) / 2 + h.x * sc; h.y = art.y + h.y * sc; h.w *= sc; h.h *= sc; h.placed = true; }
     hits.push({ kind: 'kit', act: 'body', x: art.x + (art.w - 560 * sc) / 2, y: art.y, w: 560 * sc, h: 460 * sc, low: true });
     for (const p of placed) s += p.w.draw(p.x, p.y, colW);
     return { svg: `<svg class="kit" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${s}</svg>`, w: W, h: H, hits: hits.sort((a, b) => (a.low ? 1 : 0) - (b.low ? 1 : 0)), G: Gs };
