@@ -169,14 +169,21 @@
   H.calcs = () => {
     const B = OS.UI.B, S = OS.Scene;
     const place = S && S.open ? (S.kind === 'panel' || S.kind === 'field' ? (B.eq[S.eqId] || {}).loc || (B.net.node(S.id) || {}).loc : S.place) : null;
+    H.calcOpen = H.calcOpen || new Set();
+    // Each line opens to say where it comes from; the open ones stay open as the numbers change.
     const render = () => {
       const c = OS.Calcs && OS.Calcs.forPlace(B, place || 'all');
       if (!c) return '<p class="note">Nothing to work out here.</p>';
-      return `<div class="calc"><h2>${esc(c.title)}</h2><p class="note">Worked out from what is happening now. Meters you can read on site: step through their displays and check the sums yourself.</p>${c.sections.map((sc) => `<section><h3>${esc(sc.h)}</h3>${sc.rows.map((r) => `<div class="cr ${r.cls}"><span class="cr-k">${esc(r.k)}${r.w ? `<small>${esc(r.w)}</small>` : ''}</span><b>${esc(r.v)}</b></div>`).join('')}${sc.note ? `<p class="note">${esc(sc.note)}</p>` : ''}</section>`).join('')}</div>`;
+      return `<div class="calc"><h2>${esc(c.title)}</h2><p class="note">Worked out from what is happening now. Tap a line to see where it comes from.</p>${c.sections.map((sc, i) => `<section><h3>${esc(sc.h)}</h3>${sc.rows.map((r) => { const key = i + '|' + r.k, open = H.calcOpen.has(key); return `<div class="cr ${r.cls}${r.x ? ' has-x' : ''}${open ? ' open' : ''}"${r.x ? ` data-cx="${esc(key)}"` : ''}><span class="cr-k">${esc(r.k)}${r.w ? `<small>${esc(r.w)}</small>` : ''}</span><b>${esc(r.v)}</b>${r.x && open ? `<p class="cr-x">${esc(r.x)}</p>` : ''}</div>`; }).join('')}${sc.note ? `<p class="note">${esc(sc.note)}</p>` : ''}</section>`).join('')}<section class="how"><h3>How these sums are worked out</h3>${(OS.Calcs.how || []).map((p) => `<p class="note">${esc(p)}</p>`).join('')}</section></div>`;
     };
     H.app = 'calcs';
     H.phoneShow(render(), null, 'Calcs');
-    H.calcLive = () => { const c = document.querySelector('#phone .ph-scroll'); if (c && H.phoneOpen && H.app === 'calcs') { const t = c.scrollTop; c.innerHTML = render(); c.scrollTop = t; } };
+    H.calcLive = () => { const c = document.querySelector('#phone .ph-scroll'); if (c && H.phoneOpen && H.app === 'calcs') { const tp = c.scrollTop; c.innerHTML = render(); c.scrollTop = tp; } };
+    const sc = document.querySelector('#phone .ph-scroll');
+    if (sc && !sc.dataset.cx) {
+      sc.dataset.cx = '1';
+      sc.addEventListener('click', (e) => { const r = e.target.closest('[data-cx]'); if (!r || H.app !== 'calcs') return; const k = r.dataset.cx; if (H.calcOpen.has(k)) H.calcOpen.delete(k); else H.calcOpen.add(k); H.calcLive(); });
+    }
   };
   function counts() {
     const B = OS.UI.B;

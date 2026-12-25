@@ -39,6 +39,10 @@
     a.addEventListener('click', onClick);
     a.addEventListener('input', onInput);
     a.addEventListener('change', onInput);
+    // While a drop-down is open, nothing redraws under it (a redraw would shut it before you could choose).
+    a.addEventListener('focusin', (e) => { if (e.target.tagName === 'SELECT') LT.selBusy = true; });
+    a.addEventListener('focusout', (e) => { if (e.target.tagName === 'SELECT') LT.selBusy = false; });
+    a.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') LT.selBusy = false; }, true);
     const dock = document.body.classList.contains('diegetic') ? null : $('#dock');
     if (dock && !$('#d-laptop')) {
       const b = document.createElement('button');
@@ -391,13 +395,17 @@
     const B = Bd();
     if (!B) return;
     const tg = target();
-    if (keyOf(B, tg) !== LT.key) { render(); return; }
-    // Events and the head end redraw once a second; the I/O and the program every frame.
+    const busy = LT.selBusy && document.activeElement && document.activeElement.tagName === 'SELECT' && $('#laptop').contains(document.activeElement);
+    if (!busy) LT.selBusy = false;
+    if (keyOf(B, tg) !== LT.key && !busy) { render(); return; }
+    // Events and the head end's lists redraw once a second; the I/O and the program every frame; a graphics page keeps
+    // itself live through its bindings, so it is not redrawn (its drop-down stays open while you choose).
     if (LT.app === 'io') update(false);
     else if (LT.app === 'eq') updEq(B);
     else if (LT.app === 'prog' && OS.Program) OS.Program.update(B, tg.id);
-    else if (LT.app === 'head' && LT.htab === 'trends') { if (LT.acc > 2) { LT.acc = 0; drawTrends(B); } }
-    else if (LT.acc > 1) { LT.acc = 0; LT.key = ''; render(); }
+    else if (LT.app === 'head' && LT.htab === 'trends') { if (LT.acc > 2 && !busy) { LT.acc = 0; drawTrends(B); } }
+    else if (LT.app === 'head' && LT.htab === 'gfx') { /* live through LT.binder */ }
+    else if (LT.acc > 1 && !busy) { LT.acc = 0; LT.key = ''; render(); }
     if (LT.app === 'head' && LT.binder) LT.binder();
   };
 

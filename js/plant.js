@@ -63,6 +63,17 @@
       const keys = Object.keys(this.faults).filter((k) => this.faults[k] && (OS.FAULT_INFO[k] || {}).repairable !== false);
       // An input set up for the wrong kind of sensor: a controls engineer sets it up for the one fitted.
       const mm = this.B.io ? this.B.io.mismatches(this.id) : [];
+      // Wiring someone has disturbed on this kit: a core off a sensor's terminals, a lead across them, cores lifted or
+      // moved at the controller. The engineer puts it back as drawn.
+      const put = [];
+      for (const k of Object.keys(this.hands || {})) if (this.hands[k].kind === 'sens' && this.hand[k]) { put.push(this.hand[k] === 'short' ? 'took the jumper lead off its terminals' : 'landed the loose core back in its terminal'); delete this.hand[k]; }
+      const io = this.B.io;
+      if (io) for (const t of io.termsOf(this.id)) {
+        const cid = io.cidOf(t);
+        const moved = cid && (io.where(cid) !== io.home[cid] || io.flift[cid]), jumped = io.jumps.some((j) => j.a.startsWith(t.key + '.') || j.b.startsWith(t.key + '.'));
+        if ((moved || jumped) && !(io.dead && io.dead[t.key])) { io.asDrawn(t.key); put.push(`put ${t.ctl} ${t.name} back as drawn`); }
+      }
+      if (put.length && !keys.length && !mm.length) { this.sim.stats.repairs++; return { ok: true, text: `The engineer ${put.join(', ')}. Nothing else wrong with ${this.id}.` }; }
       if (!keys.length && !mm.length) {
         this.sim.stats.nff++;
         return { ok: false, text: 'No fault found. The engineer had a look and left — that callout was wasted.' };
@@ -71,6 +82,7 @@
       for (const m of mm) this.B.io.matchUp(m);
       this.sim.stats.repairs++;
       const txt = keys.map((k) => (OS.FAULT_INFO[k] || {}).fix || 'Repaired: ' + k);
+      if (put.length) txt.push(`The engineer also ${put.join(', ')}.`);
       for (const m of mm) txt.push(`The controls engineer found ${m.t.ctl} ${m.t.name} set up for ${m.kind === 'curve' ? 'a ' : ''}${m.cfgName} with a ${m.devName} on it, and set it up to match.`);
       return { ok: true, text: txt.join(' ') };
     }

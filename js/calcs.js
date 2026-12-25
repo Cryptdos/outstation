@@ -153,8 +153,74 @@
     ], note: 'Stored hot water must stay at 60 °C or more, and get back to 50 °C within a minute at every tap, to keep Legionella down.' }];
   }
 
+  // Where each line comes from, for anyone who taps it: the physics, and who does the sum in real life.
+  const EXPL = [
+    [/^People$/, 'A person sitting at a desk gives off about 90 W of heat you can feel (sensible heat), and some moisture besides. The number in follows the working day. Designers allow for the most people the floor will hold.'],
+    [/^Lights$/, 'Every watt the lights use ends up as heat in the room. LED office lighting uses about 6–8 W per m² when it is on; the lighting control dims it in daylight and switches it off when a zone is empty.'],
+    [/^Computers/, 'Small power: PCs, screens, printers, chargers, the kettle. It all ends up as heat: about 10–15 W per m² in a busy office, less as it empties.'],
+    [/^Sun through/, 'Solar gain: sunshine through the glass, more on the sunny side and in summer. Some of it warms the concrete instead of the air and comes back out later.'],
+    [/^Fresh air/, 'kW = 1.2 × air flow (m³/s) × (supply temperature − room temperature). The 1.2 is how many kJ it takes to warm one cubic metre of air by 1 K: air weighs about 1.2 kg per m³, and each kg takes about 1 kJ per K. Supply air colder than the room takes heat away (−); warmer air brings it in (+).'],
+    [/^Walls and glass/, 'Heat conducted through the outside wall and windows: U-value × area × (outside − inside). The U-value is the watts through 1 m² for every degree of difference: about 1.4 for double glazing, 0.3 for an insulated wall. Colder outside takes heat away (−).'],
+    [/^Night vents/, 'Open vents let outside air straight in: the same 1.2 × flow × temperature difference.'],
+    [/^The concrete slab/, 'The concrete floor and ceiling store heat. While the room is warmer than the concrete it soaks heat up (−); after a hot day it gives it back (+). That is why offices stay warm into the evening, and why night cooling works.'],
+    [/needed to hold it$/, 'Add every line up. If more heat comes in than goes out, that much has to be taken away to hold the room where it is: that is the cooling load right now (or, the other way, the heating load). Designers do this same sum for the hottest afternoon and the coldest morning to size the fan coils and the plant.'],
+    [/^Per square metre/, 'The load ÷ the floor area, so you can compare floors and buildings and check against the design. Offices are usually designed for 60–100 W/m² of cooling.'],
+    [/^(Fan coils cooling|Cooling)$/, 'What the cooling coils are taking out of the air now. A coil gives more with its valve further open, its fan faster, and the chilled water colder than the room.'],
+    [/^(Fan coils heating|Heating)$/, 'What the heating coils are putting in now: more with the valve further open, the fan faster, and the hot water hotter than the room.'],
+    [/^Cooling flat out/, 'What the coils could give with every valve wide open, at the fan speed they are on now. A coil’s output goes up in proportion to the difference between the room and the chilled water, so warmer chilled water or slower fans mean less.'],
+    [/top speed$/, 'The same with the fans on high: more air across the coil moves more heat.'],
+    [/^Heating flat out/, 'Every heating valve wide open: output in proportion to the difference between the hot water and the room.'],
+    [/^So the rooms are/, 'Heat left over (everything coming in, less everything going out, plus the heating, less the cooling) ÷ the heat it takes to warm the room by 1 K (its thermal capacity in kJ/K: the air, the furniture, the surfaces) gives degrees per second; × 3600 gives per hour. Near 0: the fan coils are keeping up.'],
+    [/^Chilled water for that/, 'Water flow = kW ÷ (4.19 × temperature rise). 4.19 kJ warms one litre (1 kg) of water by 1 K, so with 7 °C out and 12 °C back each litre carries 4.19 × 5 = 21 kJ: every kW of cooling needs about 0.05 l/s. That is how pipes, valves and pumps are sized.'],
+    [/^Fresh air per person/, 'Total fresh air ÷ the people in. UK guidance for offices is about 10 l/s per person, to keep CO₂ down. The AHU’s CO₂ control turns the air down when the floors are empty.'],
+    [/^Flow and return/, 'The temperature difference (ΔT) between the water going out and coming back. The bigger it is, the more heat each litre carries. A small ΔT usually means water is going round without doing work: a valve stuck open, a bypass left open.'],
+    [/going out$/, 'flow (l/s) × 4.19 × ΔT: the same sum a heat meter does.'],
+    [/says$/, 'A heat meter has a flow sensor in the pipe and a temperature probe in the flow and in the return. Its calculator works out flow × 4.19 × ΔT many times a second and adds it up into kWh. The BMS does not do the sum: it reads the meter’s answer over M-Bus, or counts its pulses (one per kWh).'],
+    [/of which the fan coils$/, 'The fan coils’ share of the chilled water load: what all their cooling coils are taking out of the offices.'],
+    [/AHU cooling coil$/, 'The AHU’s share: cooling and drying the fresh air before it goes to the floors.'],
+    [/calorifier coil/, 'The coil inside the hot water calorifier, taking heat from the boilers’ water to heat the stored water.'],
+    [/^Firing$/, 'How many boilers are running and how hard (their modulation). The BMS enables them and sets the flow temperature; each boiler’s own controls run its burner.'],
+    [/^Heat from the boilers/, 'What the burners are putting into the water now.'],
+    [/^Gas going in/, 'Gas in = heat out ÷ efficiency. At 90 %, 100 kW of heat takes 111 kW of gas.'],
+    [/^Efficiency/, 'A condensing boiler recovers the heat in the water vapour in its flue gas, but only when the water coming back is cool enough (below about 55 °C) for the vapour to condense. A hotter return means a less efficient boiler.'],
+    [/^CH-0\d$/, 'How much of its 250 kW the chiller is giving. The BMS enables it and sets the water temperature; its own controls run the compressors and fans to hold it.'],
+    [/^Electricity in$/, 'The power the chillers’ compressors and fans draw.'],
+    [/^COP$/, 'Coefficient of performance: kW of cooling ÷ kW of electricity. A chiller moves heat rather than making cold, so it can move about 3 kW of heat for each kW it uses. It falls on a hot day.'],
+    [/^Air flow$/, 'How much air the AHU moves. 1 m³/s is 1000 l/s.'],
+    [/^Outside$/, 'The outside air sensor on the roof, in its screen out of the sun.'],
+    [/^After the heat wheel/, 'kW = 1.2 × air flow (m³/s) × (temperature after − before). The wheel turns slowly through the outgoing and incoming air, picking heat up from the warm extract air and handing it to the cold fresh air (in summer, the other way round). 1.2 is the kJ to warm 1 m³ of air by 1 K.'],
+    [/^After the heating coil/, 'The LTHW coil adds heat: 1.2 × air flow × the rise across it.'],
+    [/^After the cooling coil/, 'The chilled water coil takes heat (and some moisture) out: 1.2 × air flow × the drop across it.'],
+    [/^Supply, after the fan/, 'The fan’s motor warms the air slightly, about 1 K at full speed. The sequence opens the coils and turns the wheel to hold this temperature at its setpoint.'],
+    [/^Back from the offices/, 'The extract air, coming back from the rooms. The wheel recovers heat from it.'],
+    [/^Fan power$/, 'Electricity to both fans.'],
+    [/^Specific fan power/, 'Fan power ÷ air flow, in W per l/s: how hard the fans work to move each litre. Lower is better. Dirty filters and a high duct pressure setpoint push it up.'],
+    [/saved by the wheel$/, 'The heat (or cooling) the wheel gets back from the extract air, that the coils do not have to provide.'],
+    [/^Heat from the racks/, 'Every watt the servers use becomes heat, day and night.'],
+    [/^AC-\d$/, 'One close-control unit’s cooling. One unit can carry the whole room; the other stands by.'],
+    [/^Cooling against heat/, 'If the cooling out matches the heat in, the room holds its temperature.'],
+    [/^Room$/, 'Servers are happy with air at 18–27 °C going in at the front.'],
+    [/^Electricity for cooling/, 'Compressor and fan power for the cooling units.'],
+    [/^Top and bottom/, 'Hot water rises: the top of the tank is hotter than the bottom, where the cold water comes in.'],
+    [/^Heat to bring it/, 'Heat for water: litres × 4.19 × the rise, in kJ; ÷ 3600 for kWh.'],
+    [/^Coil giving now/, 'What the coil inside the tank is putting in from the boilers.'],
+    [/^Time to recover/, 'Heat needed ÷ power = hours.'],
+    [/^Electricity$/, 'The floor’s electricity sub-meter, read by the floor controller over Modbus.'],
+    [/into the floor$/, 'What the floor’s fan coils are taking from the heating or chilled water. The tenant heat meter on the floor’s branch measures it (flow × 4.19 × ΔT) and the BMS reads it over M-Bus.'],
+    [/^Fan speeds$/, 'Three fan speeds: more air means more output, and more noise.'],
+  ];
+  const explain = (k) => { for (const [re, x] of EXPL) if (re.test(k)) return x; return ''; };
+  // How it is all worked out, at the foot of the app.
+  C.how = [
+    'In the game: every second, the room model adds up these same lines for every room and moves each room’s temperature by what is left over. The numbers here are its numbers.',
+    'On a real site the BMS does not do these sums. It measures (temperature sensors, meters) and controls (valves, fans, plant) to hold setpoints. A heat meter does its own flow × 4.19 × ΔT sum and the BMS reads the answer.',
+    'Engineers do these sums when designing (to size the fan coils, pipes, chillers and boilers for the worst day) and when checking a system, from readings you can take on site.',
+  ];
+
   // The sums for where you are standing. Returns { title, sections } or null.
-  C.forPlace = (B, place) => {
+  const withWhy = (c) => { if (c) for (const sc of c.sections) for (const r of sc.rows) if (!r.x) r.x = explain(r.k); return c; };
+  C.forPlace = (B, place) => withWhy(forPlace(B, place));
+  function forPlace(B, place) {
     if (!B || !place) return null;
     let m;
     if ((m = /^L(\d+)-(n|s)$/.exec(place))) {
@@ -184,6 +250,6 @@
     // Anywhere else: the whole building.
     const s = zones(B, B.zones, 'All offices', 16 * WING_M2);
     return { title: 'The whole building', sections: s.concat(lthw(B).slice(0, 1), chw(B).slice(0, 1)) };
-  };
+  }
   C.zone = (B, z) => one(B, z);
 })(typeof window !== 'undefined' ? window : globalThis);

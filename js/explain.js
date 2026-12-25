@@ -34,10 +34,11 @@
     ma: (t, io) => {
       const r = io && io.spanOf ? io.spanOf(t) : null;
       return [
-        `${t.name} is a 4–20 mA input. ${t.dev || 'The transmitter'} is loop powered: 24 V DC from the panel goes out to it, and it lets through a current that says what it measures.`,
-        '4 mA is the bottom of its range, 20 mA the top. 0 mA is not a reading: it means the loop is broken or unpowered.',
-        `The controller reads the current across a 250 Ω resistor: 1 V is 4 mA, 5 V is 20 mA. The input’s scaling on the laptop says what 4 and 20 mA mean${r ? ` (here the transmitter fitted is ${io.rangeText(r, t.units || '')})` : ''}; it must match the transmitter.`,
-        'Meter on V⎓ across the input: 1–5 V. To read the current itself, lift the core and put the meter on mA between the core and its screw, so the loop runs through it.',
+        `${t.name} is a 4–20 mA input. The loop is powered from the panel’s 24 V DC: out to ${t.dev || 'the transmitter'}’s + terminal, through the transmitter, back from its − terminal to the input, and through a 250 Ω resistor inside the input to 0 V.`,
+        'The transmitter decides the current, not the supply: it lets through 4 mA at the bottom of its range and 20 mA at the top, whatever the 24 V is doing. 0 mA is not a reading: the loop is broken or unpowered.',
+        'The controller reads the current as the voltage across its 250 Ω resistor (V = I × R): 4 mA × 250 Ω = 1 V, 20 mA × 250 Ω = 5 V. The rest of the 24 V is dropped across the transmitter and the cable: about 23 V at 4 mA, 19 V at 20 mA. A transmitter needs about 10–12 V left to work, which is why a loop can only have so much resistance in it.',
+        `The input’s scaling on the laptop says what 4 and 20 mA mean${r ? ` (the transmitter fitted is ${io.rangeText(r, t.units || '')})` : ''}; it must match the transmitter.`,
+        'Meter on V⎓ across the input (screw to ⊥): 1–5 V. Across the transmitter’s + and −: what is left of the 24 V, 19–23 V. On mA: lift a core and put the meter in series, between the core and its screw, so the loop current runs through the meter.',
       ];
     },
     vin: (t) => [`${t.name} is a 0–10 V input: the device sends a voltage, 0 V at the bottom of its range and 10 V at the top. Meter on V⎓ input to ⊥ reads it directly.`],
@@ -75,6 +76,19 @@
     return { title: `${t.name} · ${t.dev || t.desc || ''}`, lines: f ? f(t, io) : [`${t.name}: ${t.desc || ''}`] };
   };
 
+  // What lifting a core at the device does, and what you can measure with it off.
+  X.lifted = (B, t, on) => {
+    const sig = t.sig;
+    const what = {
+      contact: ['With the core off, the controller’s input is open: it reads OFF whatever the contact does.', 'Now you can test each side on its own. Meter on Ω across the device’s own terminals: about 0 Ω closed, OL open. Meter on V⎓ from the lifted core to the other core: about 24 V, the input’s wetting voltage, which proves the controller and the cable.', 'On mA, between the lifted core and its terminal, the meter closes the circuit: about 5 mA when the contact is closed (24 V through 4.7 kΩ).'],
+      ntc: ['With the core off, the input is open circuit: a 10k NTC input reads about −40 °C (a PT1000 one very hot).', 'Meter on Ω across the sensor’s own terminals: its resistance, to look up on its chart. Meter on V⎓ from the lifted core to the other core: about 5 V, the input’s pull-up voltage.'],
+      ma: ['With the core off, the loop is open: 0 mA, below range. The BMS shows a loop fault.', 'Meter on V⎓ from the lifted core to 0 V: nothing (the input is just its 250 Ω to 0 V). From the + terminal to the lifted core: the loop supply, about 24 V.', 'On mA, between the lifted core and the transmitter’s − terminal, the meter goes in series: the loop current, 4–20 mA, runs through it.'],
+      ao: ['With the Y core off, the actuator gets no signal: it drives to 0 % (shut, for a direct-acting valve), whatever the BMS asks.', 'Meter on V⎓ from the lifted core to ⊥: the command straight from the controller (0–10 V), with nothing loading it.'],
+      relay: ['With the A1 core off, the coil gets nothing: the starter drops out and the plant stops, whatever the BMS asks. The BMS will see it fail to run.', 'Meter on V~ from the lifted core to A2: 24 V AC when the controller’s relay is closed, 0 V when it is open. On Ω across A1 and A2 on the device: the coil, about 150 Ω.'],
+    }[sig === 'pulse' ? 'contact' : sig === 'pot' ? 'ntc' : sig === 'mv' ? 'relay' : sig] || ['With the core off, the circuit is open.'];
+    return { title: on ? 'A core lifted at the device' : 'Landed again', lines: on ? what : ['Back as drawn: the circuit is whole again. Give the screw a tug test: a loose core is a fault waiting to happen.'] };
+  };
+
   // What the meter is showing, for where its probes are.
   X.reading = (B, m) => {
     const io = B && B.io;
@@ -87,11 +101,23 @@
     lines.push(`Red on ${nr}, black on ${nb}. Meter on ${names[mode]}.`);
     if (r && r.flag === 'fuse') { lines.push('Its fuse has blown: on mA the meter is nearly a dead short, and across a supply that is a lot of current. Change the fuse, and only use mA in series with a loop.'); return { title: 'What this means', lines }; }
     const v = r && typeof r.v === 'number' ? r.v : parseFloat(r && r.text);
+    // At the field end, with a core lifted: the controller's side or the device's own.
+    const fc = (pr && pr.fcore) || (pb && pb.fcore), fd = (pr && pr.fdev) || (pb && pb.fdev);
+    if (fc || fd) {
+      const D = io.byKey[io.home[fc || fd]], vv = r && typeof r.v === 'number' ? r.v : parseFloat(r && r.text), rd = r ? r.text + (r.unit ? ' ' + r.unit : '') : '—';
+      if (fc && fd && mode === 'ma') lines.push(`The meter is in series between the lifted core and the terminal it came off: the circuit’s current runs through it. ${rd}${D && D.sig === 'ma' ? ': the loop current, 4–20 mA when the transmitter is working.' : D && D.sig === 'contact' ? ': about 5 mA with the contact closed (24 V through 4.7 kΩ), 0 open.' : '.'}`);
+      else if (fd && mode === 'ohm') lines.push(`On the device on its own, with the controller off its terminal: ${rd}. ${D && D.sig === 'contact' ? 'A contact reads about 0 Ω closed and OL open.' : D && (D.sig === 'ntc' || D.sig === 'pot') ? 'That is the sensor’s own resistance: look it up on its chart.' : D && (D.sig === 'relay' || D.sig === 'mv') ? 'A coil reads about 150 Ω; OL means it is open circuit (burnt out).' : D && D.sig === 'ao' ? 'An actuator’s signal input is a high resistance.' : ''}`);
+      else if (fc) lines.push(`On the lifted core: what the controller puts out with the device disconnected. ${rd}. ${D && D.sig === 'contact' ? 'About 24 V here is the input’s wetting voltage: the controller and the cable are fine.' : D && (D.sig === 'ntc' || D.sig === 'pot') ? 'About 5 V here is the input’s pull-up: the controller and the cable are fine.' : D && D.sig === 'ao' ? 'That is the command, 0–10 V.' : D && (D.sig === 'relay' || D.sig === 'mv') ? '24 V AC means the controller’s relay is closed (on).' : ''}`);
+      else lines.push(`On the device’s own terminal: ${rd}.`);
+      void vv;
+      return { title: 'What this means', lines };
+    }
     // Both probes on one input's screws: say what the reading means for that kind of circuit.
     const t = pr && pr.t ? pr.t : pb && pb.t ? pb.t : null;
     const same = pr && pb && pr.t && pb.t && pr.t.key === pb.t.key;
     const toZero = (q) => q && (q.sup === 'G0' || q.part === 'm');
-    const across = same || (t && (toZero(pr) || toZero(pb)));
+    const loop = t && t.sig === 'ma' && ((pr && pr.sup === 'DC') || (pb && pb.sup === 'DC'));
+    const across = same || loop || (t && (toZero(pr) || toZero(pb)));
     if (r && r.live && mode === 'ohm') lines.push('LIVE: there is a voltage across these points. A meter on ohms cannot measure a powered circuit. Isolate the panel, or lift the core and meter the field side.');
     else if (t && across && !Number.isNaN(v)) {
       const sig = t.sig;
@@ -99,7 +125,8 @@
       else if (mode === 'ohm' && (sig === 'contact' || sig === 'pulse')) lines.push(v < 5 ? `${f1(v)} Ω: a closed path, a dead short. A closed contact reads like this; so does a link.` : `A resistance of ${f1(v)} Ω: a contact should read about 0 Ω closed and OL open.`);
       else if (mode === 'vdc' && (sig === 'ntc' || sig === 'pot')) lines.push(v > 4.8 ? `About ${f1(v)} V, the whole 5 V: no current is flowing, so the sensor is open circuit or not connected.` : v < 0.2 ? `About ${f1(v)} V: the input is shorted, so the sensor is short circuit or something bridges it.` : `${f1(v)} V: the sensor and the 10 kΩ pull-up are dividing the 5 V. Lower means less resistance in the sensor (warmer, for an NTC).`);
       else if (mode === 'ohm' && (sig === 'ntc' || sig === 'pot')) lines.push(`${f1(v)} ${r.unit || 'Ω'}: the sensor’s own resistance. Look it up on the chart for the sensor fitted (10k NTC, 20k NTC or PT1000) to get its temperature.`);
-      else if (mode === 'vdc' && sig === 'ma') lines.push(v < 0.5 ? 'About 0 V: no current in the loop. It is broken somewhere, or the transmitter has no supply.' : `${f1(v)} V across 250 Ω is ${f1(v * 4)} mA: ${f1(Math.max(0, (v * 4 - 4) / 16) * 100)} % of the transmitter’s range.`);
+      else if (mode === 'vdc' && sig === 'ma' && (pr.sup === 'DC' || pb.sup === 'DC')) lines.push(v > 23.5 ? `About ${f1(v)} V: nearly all of the 24 V, so almost no current is flowing (under 4 mA): the loop is broken, or the transmitter is dead.` : `${f1(v)} V across the transmitter: the 24 V supply (24.1 V on this panel) less what the input’s 250 Ω resistor drops. 24.1 − ${v.toFixed(2)} = ${(24.1 - v).toFixed(2)} V across 250 Ω is ${f1(((24.1 - v) / 250) * 1000)} mA.`);
+      else if (mode === 'vdc' && sig === 'ma') lines.push(v < 0.5 ? 'About 0 V: no current in the loop. It is broken somewhere, or the transmitter has no supply.' : `${v.toFixed(2)} V across 250 Ω is ${f1(v * 4)} mA (I = V ÷ R): ${f1(Math.max(0, (v * 4 - 4) / 16) * 100)} % of the transmitter’s range.`);
       else if (mode === 'ma' && sig === 'ma') lines.push(`${f1(v)} mA flowing in the loop: ${v < 3.8 ? 'below 4 mA, which is not a valid reading: a broken loop or a faulty transmitter.' : f1(((v - 4) / 16) * 100) + ' % of its range.'}`);
       else if (mode === 'vdc' && sig === 'ao') lines.push(`${f1(v)} V: the controller’s command to the actuator, about ${f1(v * 10)} %.`);
       else if (mode === 'vac' && (sig === 'relay' || sig === 'mv')) lines.push(v > 18 ? `${f1(v)} V AC: the relay is closed and 24 V AC is going out to the coil.` : 'About 0 V AC: the relay is open (off), or there is no 24 V on the panel.');

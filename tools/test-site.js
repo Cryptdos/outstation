@@ -500,6 +500,25 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
       check('a ? beside what you think about the terminal', !!chip);
       if (chip) { await tapSel('#say .say-more'); await page.waitForTimeout(300); }
       check('the ? gives the circuit’s details', await page.evaluate(() => /wetting|24 V|contact/i.test(document.getElementById('say').textContent)));
+      // Lift the contact's core at the boiler with the screwdriver, meter the controller's side, land it again.
+      await page.evaluate(() => { if (OS.Hands.tool !== 'driver') OS.Hands.take('driver'); });
+      await tapPin('f' + row + '_0');
+      await page.waitForTimeout(400);
+      check('screwdriver in the box: lift the contact’s core at the boiler', await page.evaluate((r) => { const L = OS.Scene.L; return !!L.pins['f' + r + '_c'] && /^fdev:/.test(L.pins['f' + r + '_0'].io) && Object.keys(OS.B.io.flift).length === 1; }, row));
+      await page.evaluate(() => { if (OS.Hands.tool !== 'meter') OS.Hands.take('meter'); });
+      await page.waitForTimeout(300);
+      await tapSel('#sc-meter .dpos[data-mode="vdc"]');
+      await tapPin('f' + row + '_c');
+      await tapPin('f' + row + '_1');
+      await page.waitForTimeout(400);
+      const wv = await page.evaluate(() => parseFloat(document.getElementById('mtr-val').textContent));
+      check('the lifted core to the other core: the input’s 24 V wetting voltage', wv > 23 && wv < 25, wv);
+      await page.evaluate(() => { OS.Hands.take('meter'); OS.Hands.take('driver'); });
+      await page.waitForTimeout(300);
+      await tapPin('f' + row + '_c');
+      await page.waitForTimeout(400);
+      check('…and land it again from its loose end', await page.evaluate(() => Object.keys(OS.B.io.flift).length === 0));
+      await page.evaluate(() => OS.Hands.take('hand'));
     }
     await stepBack();
     check('back from the box to the boiler', await page.evaluate(() => OS.Scene.kind === 'kit' && OS.Scene.eqId === 'B-01'));
@@ -514,6 +533,53 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     check('its display goes dead', await page.evaluate(() => !!document.querySelector('#sc-stage .dead .w-lcd')));
     check('its fault contact opens', await page.evaluate(() => OS.B.eq['PU-01'].common === true));
     await page.evaluate(() => { delete OS.B.eq['PU-01'].hand.iso; OS.Scene.close(true); });
+
+    // 15. The duct pressure transmitter: lift its core, land it again from the loose core, meter across its terminals.
+    await page.evaluate(() => OS.UI.goLoc('rf-ahu'));
+    await page.waitForTimeout(700);
+    await page.evaluate(() => OS.Scene.openKit('AHU-01.DSP'));
+    await page.waitForTimeout(800);
+    const termsAt = () => page.evaluate(() => { const hs = OS.Scene.L.hits.filter((x) => x.terms && x.eq === 'AHU-01.DSP'); const h = hs[hs.length - 1]; if (!h) return null; const xs = h.poly.map((q) => q[0]), ys = h.poly.map((q) => q[1]); const r = document.getElementById('sc-wrap').getBoundingClientRect(), Z = OS.Scene.Z; return { x: r.left + Z.x + ((Math.min(...xs) + Math.max(...xs)) / 2) * Z.s, y: r.top + Z.y + ((Math.min(...ys) + Math.max(...ys)) / 2) * Z.s }; });
+    await page.evaluate(() => { if (OS.Hands.tool !== 'driver') OS.Hands.take('driver'); });
+    q = await termsAt();
+    if (q) await tap(q.x, q.y);
+    await page.waitForTimeout(400);
+    check('screwdriver: lift the transmitter’s core', await page.evaluate(() => OS.B.eq['AHU-01.DSP'].hand.sens === 'open'));
+    q = await termsAt();
+    if (q) await tap(q.x, q.y);
+    await page.waitForTimeout(400);
+    check('…and land it again from the loose core', await page.evaluate(() => !OS.B.eq['AHU-01.DSP'].hand.sens));
+    await page.evaluate(() => { if (OS.Hands.tool !== 'meter') OS.Hands.take('meter'); });
+    q = await termsAt();
+    if (q) await tap(q.x, q.y);
+    await page.waitForTimeout(600);
+    check('the meter on its terminal head opens its terminals', await page.evaluate(() => OS.Scene.kind === 'field' && OS.Scene.eqId === 'AHU-01.DSP'));
+    await tapSel('#sc-meter .dpos[data-mode="vdc"]');
+    await tapPin('f0_0');
+    await tapPin('f0_1');
+    await page.waitForTimeout(400);
+    const lv = await page.evaluate(() => parseFloat(document.getElementById('mtr-val').textContent));
+    check('across + and −: what the 24 V loop leaves for the transmitter', lv > 18 && lv < 23.6, lv);
+    await page.evaluate(() => { OS.Hands.take('meter'); OS.Scene.close(true); });
+    // 16. Calcs on the phone: tap a line to see where it comes from.
+    await page.evaluate(() => OS.UI.goLoc('L4-n'));
+    await page.waitForTimeout(600);
+    await page.evaluate(() => { OS.Hands.take('phone'); OS.Hands.openApp('calcs'); });
+    await page.waitForTimeout(500);
+    await tapSel('#phone .cr.has-x');
+    await page.waitForTimeout(300);
+    check('Calcs: a line opens to say where it comes from', await page.evaluate(() => !!document.querySelector('#phone .cr-x')));
+    await page.waitForTimeout(1300);
+    check('…and stays open as the numbers update', await page.evaluate(() => !!document.querySelector('#phone .cr-x')));
+    await page.evaluate(() => OS.Hands.phoneClose());
+    // 17. The head end's graphics drop-down is not redrawn under you while you choose.
+    await page.evaluate(() => { OS.Laptop.head('gfx', 'rf-ahu'); });
+    await page.waitForTimeout(500);
+    await page.focus('#lt-body select[data-page]');
+    const selA = await page.evaluate(() => { const el = document.querySelector('#lt-body select[data-page]'); el.dataset.probe = 'x'; return !!el; });
+    await page.waitForTimeout(2600);
+    check('the graphics drop-down stays put while it is open', selA && await page.evaluate(() => { const el = document.querySelector('#lt-body select[data-page]'); return !!el && el.dataset.probe === 'x'; }));
+    await page.evaluate(() => OS.Laptop.close());
     await ctx.close();
   }
   console.log(errs.length ? errs.join('\n') : 'No page errors');

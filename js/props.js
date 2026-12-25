@@ -258,6 +258,8 @@
     else s += `<path d="M${r1(t1)} ${r1(ty)}v${r1(w * 0.44 + 10)}" stroke="#c8372d" stroke-width="${w * 0.05}"/><path d="M${r1(t2)} ${r1(ty)}v${r1(w * 0.44 + 10)}" stroke="#1d1d1d" stroke-width="${w * 0.05}"/>`;
     if (st === 'short') s += `<path d="M${r1(t1)} ${r1(ty)}q${r1((t2 - t1) / 2)} ${r1(-w * 0.3)} ${r1(t2 - t1)} 0" stroke="#d32f2f" stroke-width="${w * 0.045}" fill="none"/><path d="M${r1(t1 - 1.5)} ${r1(ty - 2)}h3v3h-3zM${r1(t2 - 1.5)} ${r1(ty - 2)}h3v3h-3z" fill="#e53935"/>`;
     if (A.lod === 'close') A.hit({ x, y, w, h: w * 0.8 }, { terms: k, eq: eq.id });
+    // The loose core hanging out of it: tap that with the screwdriver to land it again.
+    if (A.lod === 'close' && st === 'open') A.hit({ x: t1 - 22, y: y + w * 0.7, w: 26, h: 16 }, { terms: k, eq: eq.id });
     return s;
   }
   PR.termHead = termHead;

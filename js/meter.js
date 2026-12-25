@@ -90,13 +90,15 @@
       const on = io.powered(p.ctl);
       if (p.sup) return p.sup === 'G0' ? { dc: 0, ac: 0 } : p.sup === 'G' ? { dc: 0, ac: on ? 24.3 : 0 } : { dc: on ? 24.1 : 0, ac: 0 };
       if (p.cid) return this.coreVolts(p.cid);
+      if (p.fcore) { const at = io.where(p.fcore); return at ? this.volts(at + (io.byKey[at].io === 'DO' ? '.no' : '.s')) : { float: true }; }
+      if (p.fdev) return this.devVolts(p.fdev);
       const t = p.t;
       if (p.part === 'm') return { dc: 0, ac: 0 };
       if (p.part === 'c') return { dc: 0, ac: on ? 24.3 : 0 };
       if (t.io === 'DO') {
         if (io.relayClosed(t, p.part)) return { dc: 0, ac: on ? 24.3 : 0 };
         // Contact open: the terminal sits at whatever the device's other end is on (0 V through its coil).
-        return io.coreOn(t.key) ? { dc: 0, ac: 0 } : { float: true };
+        return io.coreOn(t.key) && !io.flift[io.coreOn(t.key)] ? { dc: 0, ac: 0 } : { float: true };
       }
       if (t.io === 'AO') {
         if (!on || io.dead[t.key] || io.jx[t.key] === 'short' || !t.sig) return { dc: 0, ac: 0 };
@@ -136,9 +138,10 @@
       return 0;
     }
     // The device on the end of a core: { R } passive, { V } a voltage source, { I } a loop current, in mA.
-    device(c) {
+    device(c, own) {
       const io = this.io, D = io.byKey[io.home[c]];
       if (!D || !D.sig) return null;
+      if (!own && io.flift[c] && io.fvia !== c) return null; // lifted off the device at the field end
       const v = this.devVal(c, D), up = io.powered(D.ctl);
       switch (D.sig) {
         case 'ntc': case 'pot': return { R: v === undefined ? Infinity : io.raw(D, v) };
@@ -162,6 +165,16 @@
       return io.value(D);
     }
     // The bare end of a core that has been pulled out.
+    // A device's own terminal at the field end, with the core lifted off it: what the device does on its own.
+    devVolts(c) {
+      const io = this.io, D = io.byKey[io.home[c]];
+      if (!D) return { float: true };
+      const dev = this.device(c, true), up = io.powered(D.ctl);
+      if (!dev) return { float: true };
+      if (dev.I != null) return { dc: up ? 23.6 : 0, ac: 0 }; // a loop transmitter's − terminal, its + still on 24 V: no current, so it sits near the supply
+      if (dev.V != null) return { dc: dev.V, ac: 0 };
+      return isFinite(dev.R) ? { dc: 0, ac: 0 } : { float: true }; // passive: tied to its other terminal (0 V) through itself
+    }
     coreVolts(c) {
       const io = this.io, at = io.where(c);
       if (at) return this.volts(at + (io.byKey[at].io === 'DO' ? '.no' : '.s'));
@@ -186,6 +199,8 @@
         if (!dev) return Infinity;
         return dev.V != null || dev.I != null ? 'live' : dev.R;
       }
+      if (p.fcore) { const at = io.where(p.fcore); return at ? this.rz(at + (io.byKey[at].io === 'DO' ? '.no' : '.s')) : Infinity; }
+      if (p.fdev) { const dev = this.device(p.fdev, true); if (!dev) return Infinity; return dev.V != null || dev.I != null ? 'live' : dev.R; }
       const t = p.t;
       if (p.part === 'm') return 0;
       if (on) return 'live';
@@ -205,6 +220,8 @@
       if (this.busOf(p)) return 680;
       const on = io.powered(p.ctl);
       if (p.sup) return p.sup === 'G0' ? 0 : p.sup === 'G' ? WIND : 0.5;
+      if (p.fcore) { const at = io.where(p.fcore); return at ? this.rs(at + (io.byKey[at].io === 'DO' ? '.no' : '.s')) : Infinity; }
+      if (p.fdev) { const D = io.byKey[io.home[p.fdev]]; return D && D.sig === 'vin' ? 100 : Infinity; }
       if (p.cid) {
         const at = io.where(p.cid);
         if (at) return this.rs(at + (io.byKey[at].io === 'DO' ? '.no' : '.s'));
@@ -237,11 +254,15 @@
     apply() {
       const io = this.io;
       if (!io) return;
-      const was = JSON.stringify([io.via, io.mlink]);
+      const was = JSON.stringify([io.via, io.mlink, io.fvia]);
       io.via = null;
       io.mlink = null;
+      io.fvia = null;
       if (this.mode === 'ma' && this.fuseOK && this.red && this.black) {
         const a = io.pin(this.red), b = io.pin(this.black);
+        // At the field end, between a lifted core and the terminal it came off: the circuit runs through the meter.
+        const fc = a && a.fcore ? a.fcore : b && b.fcore ? b.fcore : null, fd = a && a.fdev ? a.fdev : b && b.fdev ? b.fdev : null;
+        if (fc && fc === fd && io.flift[fc]) io.fvia = fc;
         const core = a && a.cid ? [a, b, this.black] : b && b.cid ? [b, a, this.red] : null;
         if (core && core[1] && core[1].t && !io.where(core[0].cid)) {
           const t = core[1].t, D = io.byKey[io.home[core[0].cid]];
@@ -249,7 +270,7 @@
           if (fit && !io.coreOn(t.key)) io.via = { cid: core[0].cid, key: t.key };
         } else if (a && b && !a.cid && !b.cid) io.mlink = { a: this.red, b: this.black };
       }
-      if (JSON.stringify([io.via, io.mlink]) !== was) io.sync();
+      if (JSON.stringify([io.via, io.mlink, io.fvia]) !== was) io.sync();
     }
     // What the display shows right now: { text, unit, live, ol, beep, flag }.
     read() {
@@ -293,6 +314,19 @@
     // Current through the meter on mA, in amps, DC and AC.
     amps(a, b) {
       const io = this.io;
+      if (io.fvia) {
+        // In series at the field end: whatever the circuit drives through its device now flows through the meter.
+        const c = io.fvia, D = io.byKey[io.home[c]], at = io.where(c), T = at && io.byKey[at];
+        if (!D || !T) return { dc: 0, ac: 0 };
+        const dev = this.device(c, true), on = io.powered(T.ctl);
+        if (D.sig === 'ma') return { dc: dev && dev.I != null ? dev.I / 1000 : 0, ac: 0 };
+        if (D.io === 'DO') return { dc: 0, ac: io.relayClosed(T, 'no') && on ? 24.3 / COIL : 0 };
+        if (!on || !dev) return { dc: 0, ac: 0 };
+        if (D.sig === 'contact' || D.sig === 'pulse') return { dc: isFinite(dev.R) ? VWET / (RWET + dev.R) : 0, ac: 0 };
+        if (D.sig === 'ntc' || D.sig === 'pot') return { dc: isFinite(dev.R) ? VPU / (RPU + dev.R) : 0, ac: 0 };
+        if (D.sig === 'ao') return { dc: io.raw(T, io.value(T)) / RY, ac: 0 };
+        return { dc: 0, ac: 0 };
+      }
       if (io.via) {
         const D = io.byKey[io.home[io.via.cid]];
         if (D.sig === 'ma') { const dev = this.device(io.via.cid); return { dc: dev && dev.I != null ? dev.I / 1000 : 0, ac: 0 }; }

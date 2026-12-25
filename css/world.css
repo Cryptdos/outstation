@@ -205,3 +205,13 @@ svg.world .dead .wflame, svg.world .dead .kflame { display: none; }
 #phone .calc p.note { font-size: 12.5px; color: #a9bcb8; margin: 6px 0 0; line-height: 1.4; }
 /* On a phone, with the laptop up, your phone's banners come up from the bottom instead of over the laptop's tabs. */
 @media (max-width: 720px) { body.lt-open #notes { top: auto; bottom: calc(var(--bagH) + env(safe-area-inset-bottom) + 10px); } }
+
+/* Calcs: tap a line for where it comes from. */
+#phone .calc .cr { flex-wrap: wrap; }
+#phone .calc .cr.has-x { cursor: pointer; }
+#phone .calc .cr.has-x .cr-k::after { content: '?'; display: inline-grid; place-items: center; width: 15px; height: 15px; margin-left: 6px; border-radius: 50%; border: 1px solid #48e3c9; color: #48e3c9; font: 700 10px var(--cond); vertical-align: 1px; }
+#phone .calc .cr.has-x .cr-k { display: block; }
+#phone .calc .cr.has-x .cr-k small { display: block; }
+#phone .calc .cr.open .cr-k::after { background: #48e3c9; color: #0b1418; }
+#phone .calc .cr-x { flex-basis: 100%; margin: 6px 0 2px; padding: 8px 10px; border-left: 3px solid #48e3c9; background: rgba(72, 227, 201, .07); border-radius: 0 8px 8px 0; font-size: 13px; line-height: 1.45; color: #dfe9e6; }
+#phone .calc section.how { margin-top: 18px; border-top: 1px solid rgba(255, 255, 255, .12); padding-top: 4px; }

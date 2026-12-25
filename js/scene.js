@@ -457,7 +457,7 @@
     S.leadA = null;
     if (!S.open) return;
     $('#sc-meter').hidden = k !== 'meter' && !(S.meter && (S.meter.red || S.meter.black));
-    if (k === 'meter' && S.kind === 'panel') drawMeter();
+    if (k === 'meter' && (S.kind === 'panel' || S.kind === 'field')) drawMeter();
     $('#sc-wrap').dataset.tool = k;
     render(true);
   }
@@ -595,31 +595,43 @@
     render(true);
     pickTool(H() ? H().tool : S.tool);
     fit(false);
-    say(`${id}'s BMS terminals, cover off. Each core’s ferrule says where its other end lands.`, { quick: true });
+    say(`${id}'s BMS terminals, cover off. Each core’s ferrule says where its other end lands. Your screwdriver lifts a signal core here.`, { quick: true });
   };
-  // Which controller pin each field terminal is on the same circuit as.
+  // Which controller pin each field terminal is on the same circuit as. The signal core (the one that carries the
+  // point: a contact's 1, an actuator's Y, a coil's A1, a transmitter's −) can be lifted here; then its terminal is
+  // the device's own ('fdev:') and the core's bare end hangs below it ('fcore:').
+  const SIGIX = { contact: 0, pulse: 0, ntc: 0, pot: 0, vin: 0, ma: 1, ao: 2, relay: 0, mv: 0 };
+  const sensOf = (eq) => eq && eq.type !== 'fcu' && Object.keys(eq.hands || {}).find((k) => eq.hands[k].kind === 'sens');
   function fieldRows(B, id) {
     const io = B.io;
     return io.termsOf(id).filter((t) => !t.spare).map((t) => {
       const cid = io.cidOf(t), at = io.where(cid), sig = t.sig, ctl = t.ctl, sKey = at ? at + '.s' : 'core:' + cid;
       const T = sig === 'ao' ? [['1 ⊥', ctl + ':G0'], ['2 ~', ctl + ':G'], ['3 Y', sKey]] : sig === 'relay' || sig === 'mv' ? [['A1', (at || t.key) + '.no'], ['A2', ctl + ':G0']] : sig === 'ma' ? [['+', ctl + ':DC'], ['−', sKey]] : [['1', sKey], ['2', t.key + '.m']];
-      return { t, cid, T, lifted: !at, open: t.eq && B.eq[t.eq] && B.eq[t.eq].hand && B.eq[t.eq].hand.sens === 'open' };
+      const dev = t.eq && B.eq[t.eq], sk = sensOf(dev), ix = SIGIX[sig] != null ? SIGIX[sig] : 0;
+      const lifted = !!io.flift[cid] || !!(sk && dev.hand[sk] === 'open');
+      if (lifted) T[ix] = [T[ix][0], 'fdev:' + cid];
+      return { t, cid, T, ix, lifted, sk, panelLifted: !at };
     });
   }
   function drawField(B, id) {
-    const rows = fieldRows(B, id), W = 560, rh = 78, H = 110 + rows.length * rh, pins = {};
+    const rows = fieldRows(B, id), W = 560, rh = 86, H = 110 + rows.length * rh, pins = {};
     let s = `<svg class="kit" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg"><rect x="10" y="10" width="${W - 20}" height="${H - 20}" rx="10" fill="#c9cdc6" stroke="#6f756f" stroke-width="4"/><rect x="26" y="24" width="${W - 52}" height="34" rx="3" fill="#f4f4ef" stroke="#999"/>${T(W / 2, 47, id + ' · BMS TERMINALS', 'k-plate c dark')}`;
     rows.forEach((r, i) => {
       const y = 74 + i * rh, col = SIGCOL[r.t.io] || '#c8372d';
-      s += `<rect x="30" y="${y}" width="${W - 60}" height="${rh - 8}" rx="4" fill="#dfe2dc" stroke="#9aa09a"/>${T(44, y + 22, r.t.desc || r.t.tag, 'k-s dark')}${T(44, y + 40, r.t.sig === 'ao' ? '0–10 V signal, 24 V AC supply' : r.t.sig === 'relay' || r.t.sig === 'mv' ? 'coil, switched 24 V AC' : r.t.sig === 'ma' ? '4–20 mA, loop powered' : r.t.sig === 'contact' || r.t.sig === 'pulse' ? 'volt-free contact' : 'sensor', 'k-s dim')}${T(44, y + 58, 'other end: ' + r.t.ctl + ' ' + r.t.name + (r.lifted ? ' (lifted there)' : ''), 'k-s ' + (r.lifted ? 'warn' : 'dark'))}`;
+      s += `<rect x="30" y="${y}" width="${W - 60}" height="${rh - 8}" rx="4" fill="#dfe2dc" stroke="#9aa09a"/>${T(44, y + 22, r.t.desc || r.t.tag, 'k-s dark')}${T(44, y + 40, r.t.sig === 'ao' ? '0–10 V signal, 24 V AC supply' : r.t.sig === 'relay' || r.t.sig === 'mv' ? 'coil, switched 24 V AC' : r.t.sig === 'ma' ? '4–20 mA, loop powered' : r.t.sig === 'contact' || r.t.sig === 'pulse' ? 'volt-free contact' : 'sensor', 'k-s dim')}${T(44, y + 58, 'other end: ' + r.t.ctl + ' ' + r.t.name + (r.panelLifted ? ' (lifted there)' : ''), 'k-s ' + (r.panelLifted ? 'warn' : 'dark'))}${r.lifted ? T(44, y + 74, 'core lifted here', 'k-s warn') : ''}`;
       r.T.forEach(([lab, io], j) => {
-        const x = 330 + j * 70, pid = 'f' + i + '_' + j;
+        const x = 330 + j * 70, pid = 'f' + i + '_' + j, sig = j === r.ix;
         s += `<rect x="${x - 26}" y="${y + 6}" width="52" height="48" rx="3" fill="#3a6fb7" stroke="#1d3d6a"/>${T(x, y + 21, lab, 'k-s c lt')}<g class="scr"><circle cx="${x}" cy="${y + 36}" r="7"/><path class="slot" d="M${x - 4.6} ${y + 37.8}l9.2 -3.6"/></g>`;
-        s += j === 0 && r.open ? `<path d="M${x} ${y + 62}c-6 8 -18 10 -26 6" stroke="${col}" stroke-width="5" fill="none"/>` : `<path d="M${x} ${y + 42}V${y + rh - 8}" stroke="${j === 0 ? col : '#1b1b1b'}" stroke-width="5"/>`;
-        pins[pid] = { x, y: y + 36, io };
+        if (sig && r.lifted) {
+          // The core out of its terminal, bare end showing, hanging off to one side.
+          const ex = x - 22, ey = y + rh - 14;
+          s += `<path d="M${x} ${y + rh - 8}C${x} ${y + 62} ${ex + 6} ${ey + 8} ${ex} ${ey}" stroke="${col}" stroke-width="5" fill="none"/><rect x="${ex - 4}" y="${ey - 9}" width="8" height="10" rx="2" fill="#d6902e" stroke="#7a4f10"/>`;
+          pins['f' + i + '_c'] = { x: ex, y: ey - 6, io: 'fcore:' + r.cid, row: i, core: true };
+        } else s += `<path d="M${x} ${y + 42}V${y + rh - 8}" stroke="${j === r.ix ? col : '#1b1b1b'}" stroke-width="5"/>`;
+        pins[pid] = { x, y: y + 36, io, row: i, sig };
       });
     });
-    return { w: W, h: H, svg: s + '</svg>', pins, hits: [], chan: {}, parts: {}, field: true };
+    return { w: W, h: H, svg: s + '</svg>', pins, hits: [], chan: {}, parts: {}, field: true, rows };
   }
 
   // What a tap on a thing does, when it is not a switch: look at it, read its plate, ring its service number.
@@ -657,7 +669,7 @@
     }
     const prev = S.stack.pop();
     if (prev && (prev.kind === 'kit' || prev.kind === 'kitold') && S.B && (S.B.eq[prev.id] || /^rs:/.test(prev.id))) return S.openKit(prev.id, { keep: true, quiet: true });
-    if (S.kind === 'field' && S.eqId) { S.stack = S.stack.filter((x) => x.id !== S.eqId); return S.openKit(S.eqId, { keep: true, quiet: true }); }
+    if (S.kind === 'field' && S.eqId) { const back = S.stack.length && S.stack[S.stack.length - 1].kind === 'kit' ? S.stack.pop().id : S.eqId; S.stack = S.stack.filter((x) => x.id !== back); return S.openKit(back, { keep: true, quiet: true }); }
     if (S.kind !== 'place' && S.place && OS.Rooms.has(S.place)) return S.openPlace(S.place, { keep: true, quiet: true });
     if (prev && prev.kind === 'place' && OS.Rooms.has(prev.id)) return S.openPlace(prev.id, { keep: true, quiet: true });
     const def = S.place && OS.Rooms.places[S.place];
@@ -717,6 +729,7 @@
       if (!force && k2 === S.key) return;
       S.key = k2;
       S.L = drawField(B, S.eqId);
+      for (const k of ['red', 'black']) { const pid = S.probeAt && S.probeAt[k]; if (!pid) continue; const P = S.L.pins[pid]; if (P) { if (S.meter[k] !== P.io) S.meter.place(k, P.io); } else { S.meter.place(k, null); delete S.probeAt[k]; } }
       const st = $('#sc-stage');
       st.innerHTML = S.L.svg; st.style.width = S.L.w + 'px'; st.style.height = S.L.h + 'px';
       S.binder = () => {};
@@ -1006,8 +1019,21 @@
       const P = h && h.pin && S.L.pins[h.pin];
       if (!P) return;
       if (tool === 'meter') { const m = S.meter, which = !m.red ? 'red' : !m.black ? 'black' : S.nextProbe || 'red'; m.place(which, P.io); S.probeAt[which] = h.pin; S.nextProbe = which === 'red' ? 'black' : 'red'; drawMeter(); drawOver(); return; }
-      if (tool === 'driver' || tool === 'lead') return say('Lift and link cores at the panel end: this box is for checking.', { quick: true });
-      return say(`The other end of this core is ${io.pinName(P.io)} at ${S.B.eq[S.eqId].node || 'the panel'}.`, { quick: true, more: OS.Explain ? () => OS.Explain.terminal(B, P.io) : null });
+      const r = S.L.rows[P.row], term = r && r.T[r.ix];
+      if (tool === 'driver') {
+        if (!r || !(P.sig || P.core)) return say(`Lift the core that carries the signal: terminal ${term ? term[0] : '1'}. That breaks the circuit at the device.`, { quick: true });
+        const dev = B.eq[r.t.eq], on = !r.lifted;
+        const text = on ? `You undo terminal ${term[0]} on ${r.t.eq} and lift its core out.` : `You land the core back in terminal ${term[0]} on ${r.t.eq} and tighten it.`;
+        if (B.trail) B.trail.act(text, { eq: r.t.eq, loc: dev && dev.loc });
+        if (r.sk) { if (on) dev.hand[r.sk] = 'open'; else delete dev.hand[r.sk]; if (B.st) B.st['hand:' + dev.id] = true; }
+        else io.fieldLift(r.cid, on);
+        if (B.st) B.st['flift:' + r.cid] = on;
+        say(text, { quick: true, more: OS.Explain ? () => OS.Explain.lifted(B, r.t, on) : null });
+        render(true);
+        return;
+      }
+      if (tool === 'lead') return say('Bridge terminals at the panel end: this box is for lifting cores and checking.', { quick: true });
+      return say(P.core ? `The core lifted off ${r.t.eq}. Its other end is ${io.pinName(r.T[r.ix][1].startsWith('fdev:') ? (io.where(r.cid) || r.t.key) + '.s' : r.T[r.ix][1])} at ${r.t.ctl}.` : `The other end of this core is ${io.pinName(P.io)} at ${S.B.eq[S.eqId].node || r.t.ctl}.`, { quick: true, more: OS.Explain ? () => OS.Explain.terminal(B, r.t.key) : null });
     }
     if (S.kind === 'kitold') {
       if (!h || h.kind !== 'kit') return;
@@ -1160,6 +1186,8 @@
   function termTap(h) {
     const B = S.B, eq = B.eq[h.eq], k = h.terms, d = (eq.hands || {})[k] || {}, cur = eq.hand[k];
     const canShort = d.kind === 'sens' && (d.opts || ['open', 'short']).includes('short');
+    // With the meter: open the head up to put the probes on its terminals.
+    if (S.tool === 'meter' && B.io && B.io.termsOf(eq.id).length) { S.stack.push({ kind: 'kit', id: S.eqId }); return S.openField(eq.id); }
     if (S.tool === 'driver') return handAct({ act: `opt:${k}:${cur === 'open' ? '' : 'open'}`, eq: eq.id, say: cur === 'open' ? 'You land the core back in terminal 1 and tighten the screw.' : 'You undo terminal 1 and lift the core out.' });
     if (S.tool === 'lead') {
       if (!canShort) return say('No point bridging that one.', { quick: true });
