@@ -128,6 +128,11 @@
       s += poly([p(0, by, z), p(w, by, z), p(w, h, z), p(0, h, z)], `fill="${shade(ceil, 0.12)}"`) + poly([p(0, by, z - 0.35), p(w, by, z - 0.35), p(w, by, z), p(0, by, z)], `fill="${shade(ceil, -0.15)}"`);
     }
     R.add(1e9, s);
+    // Light washing down the back wall from the battens nearest it.
+    if (!st.sky) for (const [x, z] of (st.lights || []).filter((l) => l[1] < 2.5)) {
+      const q = p(x, h - 0.6, 0);
+      R.add(1e9 - 1, `<ellipse cx="${r1(q.x)}" cy="${r1(q.y)}" rx="${r1(q.s * 2.2)}" ry="${r1(q.s * 1.4)}" fill="url(#pPool)" opacity="${(0.9 - z * 0.25).toFixed(2)}"/>`);
+    }
     // Lights: LED battens under the ceiling, each with its glow and a pool of light on the floor below.
     for (const [x, z, len = 1.2] of st.lights || []) {
       const y = st.lightY || h - 0.05;
@@ -282,6 +287,14 @@
             const ax = q.x + ux * w2 * 3.2, ay = q.y + uy * w2 * 3.2, aw = rr * 0.55;
             s += `<path d="M${r1(ax + nx * aw)} ${r1(ay + ny * aw)}L${r1(ax + ux * aw * 1.6)} ${r1(ay + uy * aw * 1.6)}L${r1(ax - nx * aw)} ${r1(ay - ny * aw)}Z" fill="${svc.band}"/>`;
           }
+        }
+      }
+      // A stencilled label on long level runs of lagged pipe: what it carries, and which way.
+      if (lag && svc.label && Math.abs(sg.A[1] - sg.B[1]) < 0.01 && sg.len > 1.1 && !o.noLabel) {
+        const m = sg.A.map((v, k) => (v + sg.B[k]) / 2), q = p(...m), fs = r * q.s * 0.95;
+        if (fs > 4.5) {
+          const ang = (Math.atan2(uy, ux) * 180) / Math.PI, flip = Math.abs(ang) > 90;
+          s += `<text x="${r1(q.x)}" y="${r1(q.y + fs * 0.35)}" font-size="${r1(fs)}" class="w-stencil" text-anchor="middle" transform="rotate(${r1(flip ? ang + 180 : ang)} ${r1(q.x)} ${r1(q.y)})">${flip ? '◀ ' + svc.label : svc.label + ' ▶'}</text>`;
         }
       }
       run += sg.len;

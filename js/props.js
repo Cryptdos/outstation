@@ -148,6 +148,9 @@
         return s;
       } });
     PR.controls(R, eq, b.x0 - (eq.hoa !== undefined ? 0.5 : 0.22), 0.36, (b.z0 + b.z1) / 2, { post: true });
+    // A dial gauge on the delivery, reading higher when the pump runs.
+    const gq = R.p(b.x0 + L * 0.27 + 0.08, b.y1 + 0.32, (b.z0 + b.z1) / 2 + 0.06), gr = Math.max(3, 0.045 * gq.s);
+    R.add(R.dist((b.z0 + b.z1) / 2 + 0.07), `<path d="M${r1(gq.x - 0.08 * gq.s)} ${r1(gq.y)}h${r1(0.06 * gq.s)}" stroke="#9aa0a3" stroke-width="${r1(Math.max(1, 0.012 * gq.s))}"/><circle cx="${r1(gq.x)}" cy="${r1(gq.y)}" r="${r1(gr)}" fill="#f6f6f2" stroke="#555" stroke-width="${r1(Math.max(0.8, gr * 0.12))}"/><path d="M${r1(gq.x)} ${r1(gq.y)}l0 ${r1(-gr * 0.78)}" stroke="#c62828" stroke-width="${r1(Math.max(0.8, gr * 0.12))}" data-tr="${R.g('gg', () => `rotate(${running(eq) ? 40 : -60} ${r1(gq.x)} ${r1(gq.y)})`)}"/>`);
     return Object.assign(b, { suc: [b.x0, 0.14 + 0.26, (b.z0 + b.z1) / 2], dis: [b.x0 + L * 0.27, b.y1, (b.z0 + b.z1) / 2] });
   };
 
