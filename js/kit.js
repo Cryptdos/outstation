@@ -9,11 +9,11 @@
   // Software objects (duty/standby, schedules, summaries) have nothing to stand in front of: they open on the laptop.
   const LOGICAL = new Set(['ds', 'chw', 'dhw', 'comms', 'changing', 'bins', 'lifts']);
   const ART = {
-    pump: 'pump', boiler: 'boiler', chiller: 'chiller', crac: 'unit', fan: 'fan', hrwheel: 'wheel',
+    pump: 'pump', boiler: 'boiler', chiller: 'chiller', crac: 'crac', fan: 'fan', hrwheel: 'wheel',
     'coil-h': 'valve', 'coil-c': 'valve', dhwvalve: 'valve', balvalve: 'valve', lthw: 'valve',
     damper: 'damper', firedamper: 'damper', sensor: 'sensor', levelsensor: 'sensor', froststat: 'sensor', dpt: 'dpt',
     isovalve: 'lever', gasvalve: 'lever', water: 'lever', kgasvalve: 'lever', tank: 'tank', fcu: 'fcu', filter: 'filter',
-    elecmeter: 'meter', heatmeter: 'meter', watermeter: 'meter', pressunit: 'unit', generator: 'unit',
+    elecmeter: 'meter', heatmeter: 'meter', watermeter: 'meter', pressunit: 'pressunit', generator: 'genset',
     ahu: 'ahu', fire: 'fire', lv: 'switchboard', trace: 'trace', kitchen: 'gaspanel', leak: 'leak', lighting: 'lighting', sump: 'sump', door: 'door', dryroom: 'dryroom',
   };
   const K = (OS.Kit = {});
@@ -232,6 +232,54 @@
       return `<rect x="110" y="30" width="340" height="400" rx="6" fill="#c4c9c2" stroke="#6f756f" stroke-width="3"/><rect x="130" y="52" width="300" height="40" fill="#f7f7f2" stroke="#9aa09a"/>${T(280, 78, eq.name.length > 34 ? eq.id : eq.name, 'k-plate c dark')}${lamp(200, 140, run, 'g', 'ON')}${lamp(260, 140, c.g('flt', () => (eq.hasFault && eq.hasFault() && tripped(eq) ? 'on' : '')), 'r', 'FAULT')}<rect x="420" y="200" width="14" height="70" rx="7" fill="#2b3134"/>`;
     },
     /* ---------- Bigger plant and wall panels ---------- */
+    // The standby generator on its skid: engine, alternator, radiator, exhaust, and its control panel.
+    genset(eq, c) {
+      const lv = eq.B.lv, runs = () => lv.gen === 'RUNNING' || lv.gen === 'COOLDOWN' || lv.gen === 'STARTING';
+      let s = `<rect x="30" y="360" width="500" height="26" fill="#3b4246"/><rect x="40" y="386" width="20" height="40" fill="#2b3134"/><rect x="500" y="386" width="20" height="40" fill="#2b3134"/>`;
+      s += `<rect x="40" y="170" width="110" height="190" rx="6" fill="#4b5458" stroke="#2b3134" stroke-width="3"/>${Array.from({ length: 9 }, (_, i) => `<path d="M52 ${186 + i * 19}h86" stroke="#2b3134" stroke-width="5"/>`).join('')}${T(95, 160, 'RADIATOR', 'k-s c')}`;
+      s += `<rect x="160" y="200" width="190" height="160" rx="10" fill="#e8b23a" stroke="#8a6512" stroke-width="3"/>${T(255, 285, 'DIESEL ENGINE', 'k-s c dark')}<rect x="180" y="214" width="150" height="24" rx="4" fill="#c89a2e"/>`;
+      s += `<rect x="350" y="236" width="130" height="110" rx="40" fill="url(#kBlue)" stroke="#1f3d63" stroke-width="3"/>${T(415, 296, 'ALTERNATOR', 'k-s c lt')}`;
+      s += `<rect x="240" y="96" width="24" height="104" fill="#6b7479"/><rect x="232" y="88" width="40" height="14" rx="3" fill="#59636a"/>`;
+      s += `<g data-show="${c.g('smoke', () => (runs() ? '1' : ''))}">${[0, 1, 2].map((i) => `<circle cx="${252 + i * 10}" cy="${70 - i * 18}" r="${10 + i * 4}" fill="#8f979b" opacity="${(0.55 - i * 0.15).toFixed(2)}"/>`).join('')}</g>`;
+      s += `<g class="kspin" data-c="${c.g('fan', () => (lv.gen === 'RUNNING' || lv.gen === 'COOLDOWN' ? 'on fast' : lv.gen === 'STARTING' ? 'on slow' : ''))}" style="transform-origin:95px 265px">${Array.from({ length: 6 }, (_, i) => `<path d="M95 265l${(38 * Math.cos((i * 60 * Math.PI) / 180)).toFixed(1)} ${(38 * Math.sin((i * 60 * Math.PI) / 180)).toFixed(1)}" stroke="#9aa3a8" stroke-width="6" stroke-linecap="round" opacity=".8"/>`).join('')}</g>`;
+      // Its control panel.
+      s += `<rect x="370" y="40" width="160" height="170" rx="6" fill="#d9ddd6" stroke="#7b8179" stroke-width="2"/>${T(450, 60, 'GEN-01 CONTROL', 'k-s c dark')}`;
+      s += lcd(382, 70, 136, c.g('st', () => lv.gen));
+      [['RUN', 'g', () => (lv.gen === 'RUNNING' || lv.gen === 'COOLDOWN' ? 'on' : lv.gen === 'STARTING' ? 'on blink' : '')], ['FAULT', 'r', () => (lv.gen === 'FAULT' ? 'on' : '')], ['MAINS', 'g', () => (lv.mains ? 'on' : '')]].forEach(([l, col, fn], i) => { s += lamp(400 + i * 50, 124, c.g('gl' + i, fn), col, '') + T(400 + i * 50, 148, l, 'k-s c dark'); });
+      s += `<rect x="384" y="160" width="132" height="14" rx="7" fill="#1d2a2e"/><rect x="384" y="160" width="0" height="14" rx="7" fill="#e8b23a" data-w="${c.g('fuel', () => lv.fuel)}" data-w0="132"/>${T(450, 194, '', 'k-s c dark', `data-t="${c.g('fuelt', () => 'FUEL ' + f0(lv.fuel) + ' %  ·  ' + f0(lv.genKw) + ' kW')}"`)}`;
+      return s;
+    },
+    // The pressurisation unit: break tank, make-up pump, gauge, and the expansion vessel beside it.
+    pressunit(eq, c) {
+      const pu = eq;
+      let s = `<rect x="60" y="80" width="260" height="320" rx="8" fill="#e3e6e0" stroke="#7b8179" stroke-width="2"/>${T(190, 104, 'PRESSURISATION UNIT', 'k-s c dark')}`;
+      // The gauge, in bar.
+      s += `<circle cx="190" cy="180" r="58" fill="#fbfbf7" stroke="#555" stroke-width="3"/>`;
+      for (let b = 0; b <= 4; b++) { const a = ((-135 + (b / 4) * 270) * Math.PI) / 180; s += `<path d="M${(190 + 46 * Math.sin(a)).toFixed(1)} ${(180 - 46 * Math.cos(a)).toFixed(1)}L${(190 + 54 * Math.sin(a)).toFixed(1)} ${(180 - 54 * Math.cos(a)).toFixed(1)}" stroke="#333" stroke-width="2"/>${T((190 + 36 * Math.sin(a)).toFixed(1), (184 - 36 * Math.cos(a)).toFixed(1), String(b), 'k-s c dark')}`; }
+      s += `<path d="M190 180v-44" stroke="#c62828" stroke-width="4" stroke-linecap="round" data-tr="${c.g('needle', () => `rotate(${(-135 + clamp(pu.P / 4, 0, 1) * 270).toFixed(1)} 190 180)`)}"/><circle cx="190" cy="180" r="6" fill="#333"/>${T(190, 226, 'bar', 'k-s c dark')}`;
+      // The break tank and its water.
+      s += `<rect x="84" y="262" width="100" height="110" rx="4" fill="#cfd8dc" stroke="#777"/><rect x="86" y="264" width="96" height="0" fill="#4aa3df" opacity=".75" data-lvl="${c.g('tank', () => pu.tank)}" data-y0="264" data-h0="106"/>${T(134, 390, 'BREAK TANK', 'k-s c dark')}`;
+      // The make-up pump, turning while it tops up.
+      s += `<circle cx="254" cy="318" r="34" fill="#4d6b7f" stroke="#223" stroke-width="2"/><g class="kspin" data-c="${c.g('pump', () => (pu.pump ? 'on' : ''))}" style="transform-origin:254px 318px">${[0, 1, 2, 3].map((i) => `<path d="M254 318l${(26 * Math.cos((i * 90 * Math.PI) / 180)).toFixed(1)} ${(26 * Math.sin((i * 90 * Math.PI) / 180)).toFixed(1)}" stroke="#c9d0d4" stroke-width="6" stroke-linecap="round"/>`).join('')}</g>${T(254, 372, 'MAKE-UP PUMP', 'k-s c dark')}`;
+      s += lamp(254, 262, c.g('run', () => (pu.pump ? 'on' : '')), 'g', '') + T(278, 266, 'PUMP', 'k-s dark');
+      // The expansion vessel on the system.
+      s += `<rect x="380" y="100" width="120" height="260" rx="56" fill="#c62828" stroke="#7a1414" stroke-width="3"/>${T(440, 236, 'EXPANSION', 'k-s c lt')}${T(440, 252, 'VESSEL', 'k-s c lt')}${pipe(320, 380, 540, 380, 'url(#kPipeH)', 10)}<path d="M440 360v20" stroke="#7a1414" stroke-width="10"/>`;
+      s += T(190, 250, '', 'k-s c dark', `data-t="${c.g('band', () => 'tops up below ' + f1(pu.lo) + ' bar')}"`);
+      return s;
+    },
+    // A close control unit for the comms room: front panel with its display, and the fans at the bottom.
+    crac(eq, c) {
+      const u = eq, C = eq.B.comms;
+      let s = `<rect x="150" y="20" width="260" height="420" rx="6" fill="#e7e9e4" stroke="#7b8179" stroke-width="3"/><rect x="170" y="44" width="220" height="96" rx="6" fill="#26323a"/>`;
+      s += lcd(184, 58, 192, c.g('rt', () => (C ? f1(C.T) + ' °C room' : '--')));
+      s += T(280, 118, '', 'k-s c lt', `data-t="${c.g('msg', () => (u.trip ? u.reason.toUpperCase() : u.iso ? 'ISOLATED' : u.run ? 'COOLING ' + f0(u.load) + ' %' : u.asc > 0 ? 'RESTART IN ' + f0(Math.max(0, 180 - u.asc)) + ' s' : 'STANDBY'))}"`);
+      [['RUN', 'g', () => (u.run ? 'on' : '')], ['ALARM', 'r', () => (u.trip ? 'on blink' : '')], ['POWER', 'a', () => (u.iso ? '' : 'on')]].forEach(([l, col, fn], i) => { s += lamp(214 + i * 66, 172, c.g('cl' + i, fn), col, '') + T(214 + i * 66, 198, l, 'k-s c dark'); });
+      s += `<rect x="176" y="222" width="208" height="90" rx="4" fill="#d3d7d1" stroke="#999"/>${Array.from({ length: 8 }, (_, i) => `<path d="M186 ${232 + i * 10}h188" stroke="#b5bab3" stroke-width="3"/>`).join('')}${T(280, 330, 'RETURN AIR', 'k-s c dark')}`;
+      for (const x of [220, 340]) s += `<circle cx="${x}" cy="400" r="34" fill="#3b4246"/><g class="kspin" data-c="${c.g('f', () => (u.run ? 'on' : ''))}" style="transform-origin:${x}px 400px">${Array.from({ length: 6 }, (_, i) => `<path d="M${x} 400l${(28 * Math.cos((i * 60 * Math.PI) / 180)).toFixed(1)} ${(28 * Math.sin((i * 60 * Math.PI) / 180)).toFixed(1)}" stroke="#9aa3a8" stroke-width="5" stroke-linecap="round"/>`).join('')}</g>`;
+      s += T(280, 354, 'SUPPLY AIR UNDER THE FLOOR ↓', 'k-s c dark');
+      return s;
+    },
+
     // AHU-01 from the roof walkway: both decks with their doors open. Tap a section to stand in front of that part.
     ahu(eq, c) {
       const a = eq, part = (id, x, y, w, h) => c.hit({ kind: 'kit', act: 'eq:' + id, x, y, w, h });
