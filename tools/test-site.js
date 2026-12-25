@@ -332,6 +332,30 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     check('the Checks tab ticks what has been proved', ticks >= 4, ticks + ' ticked');
     await page.screenshot({ path: `${out}/${name}-9-checks.png` });
     await page.evaluate(() => { OS.Laptop.close(); OS.Scene.close(); });
+
+    // 10. "Fan flat out": the transmitter's own display, then the input's scaling typed on the laptop.
+    await scenario('scaling');
+    await speed(10);
+    await page.evaluate(() => { OS.UI.goLoc('rf-ahu'); OS.UI.openEq('AHU-01'); });
+    await page.waitForTimeout(500);
+    q = await page.evaluate(() => OS.Scene.screenOfAct('eq:AHU-01.DSP'));
+    if (q) await tap(q.x, q.y);
+    check('step into the duct pressure sensor from the AHU', await page.evaluate(() => OS.Scene.eqId === 'AHU-01.DSP' && !!OS.B.st['kit:AHU-01.DSP']));
+    const dsp = await page.evaluate(() => document.getElementById('sc-stage').textContent);
+    check('its label shows the 0–1000 Pa range', /RANGE 0–1000 Pa/.test(dsp));
+    await page.screenshot({ path: `${out}/${name}-10-dpt.png` });
+    await tapSel('#sc-head-tools [data-kit="panel"]');
+    await door();
+    await tapSel('[data-tool="laptop"]');
+    await page.waitForTimeout(400);
+    await tapSel('.lt-tabs [data-app="io"]');
+    const dkey = await page.evaluate(() => OS.B.io.at('AHU-01.DSP|DSP').key);
+    await tapSel(`#lt-body [data-row="${dkey}"]`);
+    await page.fill(`#lt-body [data-rhi="${dkey}"]`, '1000');
+    await tapSel(`#lt-body [data-rset="${dkey}"]`);
+    check('scale the input 0 to 1000 Pa on the laptop', await page.evaluate(() => OS.B.io.mismatches('AHU-01.DSP').length === 0));
+    await page.screenshot({ path: `${out}/${name}-10-scaling.png` });
+    await page.evaluate(() => { OS.Laptop.close(); OS.Scene.close(); });
     await ctx.close();
   }
   console.log(errs.length ? errs.join('\n') : 'No page errors');

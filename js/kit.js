@@ -75,7 +75,7 @@
   }
   const pipe = (x1, y1, x2, y2, fill = 'url(#kPipeH)', r = 13) => (y1 === y2 ? `<rect x="${Math.min(x1, x2)}" y="${y1 - r}" width="${Math.abs(x2 - x1)}" height="${2 * r}" fill="${fill}"/>` : `<rect x="${x1 - r}" y="${Math.min(y1, y2)}" width="${2 * r}" height="${Math.abs(y2 - y1)}" fill="${fill}"/>`);
   // What a calibrated thermometer (or a dipstick) would read next to a sensor: the real value, whatever the BMS says.
-  const TRUE = { 'TT-LTHW': (B) => B.lthw.T, 'AHU-01.SAT': (B) => B.ahu.Tsa, 'OAT-01': (B) => B.oat, 'DHW.TT': (B) => B.dhw.Tt, 'TT-COMMS': (B) => B.comms.T, 'TT-PIPE': (B) => B.chg.Tp, 'LS-01': (B) => B.sump.level, 'AHU-01.FS': (B) => B.ahu.Thc };
+  const TRUE = { 'DPT-01': (B) => B.lthw.dp, 'AHU-01.DSP': (B) => B.ahu.P, 'TT-LTHW': (B) => B.lthw.T, 'AHU-01.SAT': (B) => B.ahu.Tsa, 'OAT-01': (B) => B.oat, 'DHW.TT': (B) => B.dhw.Tt, 'TT-COMMS': (B) => B.comms.T, 'TT-PIPE': (B) => B.chg.Tp, 'LS-01': (B) => B.sump.level, 'AHU-01.FS': (B) => B.ahu.Thc };
   K.trueOf = (eq) => { const f = TRUE[eq.id]; try { return f ? f(eq.B) : null; } catch (e) { return null; } };
   const lamp = (x, y, key, col, lab) => `<g><circle cx="${x}" cy="${y}" r="9" class="klamp ${col}" data-c="${key}"/><circle cx="${x - 3}" cy="${y - 3}" r="2.5" fill="#fff" opacity=".35"/>${lab ? T(x, y + 24, lab, 'k-s c') : ''}</g>`;
   const lcd = (x, y, w, key, lab) => `<g><rect x="${x}" y="${y}" width="${w}" height="30" rx="3" fill="#0d1a13" stroke="#000"/><text x="${x + w - 8}" y="${y + 22}" class="k-lcd" text-anchor="end" data-t="${key}">--</text>${lab ? T(x + 6, y - 5, lab, 'k-s') : ''}</g>`;
@@ -169,9 +169,15 @@
       return s;
     },
     dpt(eq, c) {
-      let s = pipe(0, 380, 560, 380, 'url(#kPipeH)', 22);
-      s += `<rect x="190" y="70" width="180" height="160" rx="10" fill="#dfe2dc" stroke="#777" stroke-width="2"/>${T(280, 100, 'DIFF. PRESSURE', 'k-s c dark')}${T(280, 116, 'TRANSMITTER 4–20 mA', 'k-s c dark')}`;
-      s += `<path d="M230 230c0 60-80 80-90 150M330 230c0 60 80 80 90 150" stroke="#c9ced1" stroke-width="5" fill="none"/>`;
+      // A pressure transmitter with its own display: what it measures, whatever the BMS makes of its 4–20 mA.
+      const io = eq.B.io, t = io && io.termsOf(eq.id).find((x) => x.sig === 'ma'), duct = /DSP/.test(eq.id);
+      const u = (t && t.units) || '', span = t ? io.rangeText(io.spanOf(t), u) : '';
+      let s = duct ? `<rect x="0" y="300" width="560" height="140" fill="url(#kDuct)" stroke="#6b7479" stroke-width="3"/>` : pipe(0, 380, 560, 380, 'url(#kPipeH)', 22);
+      s += `<rect x="180" y="40" width="200" height="200" rx="10" fill="#dfe2dc" stroke="#777" stroke-width="2"/>${T(280, 66, 'PRESSURE TRANSMITTER', 'k-s c dark')}`;
+      s += lcd(204, 82, 152, c.g('dpv', () => { const v = K.trueOf(eq); return v != null ? (Math.abs(v) >= 100 ? f0(v) : f1(v)) + ' ' + u : '--'; }));
+      s += `<rect x="196" y="128" width="168" height="50" rx="4" fill="#f7f7f2" stroke="#bbb"/>${T(280, 148, 'RANGE ' + span, 'k-s c dark')}${T(280, 166, '= 4–20 mA, loop powered', 'k-s c dark')}`;
+      s += T(280, 206, 'its own display', 'k-s c dark') + T(280, 222, 'compare with the BMS', 'k-s c dim');
+      s += duct ? `<path d="M240 240v60M320 240c0 30 30 40 30 60" stroke="#4aa3df" stroke-width="4" fill="none"/>` : `<path d="M230 240c0 60-80 80-90 140M330 240c0 60 80 80 90 140" stroke="#c9ced1" stroke-width="5" fill="none"/>`;
       return s;
     },
     lever(eq, c) {

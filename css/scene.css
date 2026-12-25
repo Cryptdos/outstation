@@ -409,3 +409,9 @@ body.lt-open .ripple { left: 12px; max-width: min(560px, calc(100vw - 480px)); }
 .ck-x b { display: block; font: 600 14px var(--cond); color: #fff; }
 .ck-x i { display: block; font-style: normal; font-size: 12px; color: var(--muted); line-height: 1.35; }
 .ck.ok .ck-x i { color: var(--faint); }
+
+/* A 4–20 mA input's scaling on the laptop. */
+.lio-rng { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lio-rng input { width: 80px; min-height: 34px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line2); background: #0a1215; color: #fff; font: 600 14px var(--cond); }
+.lio-rng input[disabled] { opacity: 0.55; }
+.lio-rng i { font-style: normal; color: var(--muted); font-size: 12px; }

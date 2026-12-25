@@ -490,6 +490,24 @@
       ],
     },
     {
+      id: 'scaling', blurb: 'AHU-01\u2019s supply fan has run flat out since a new duct pressure sensor went in.', title: 'Fan flat out', kicker: 'Set-up', level: 2,
+      season: 'spring', day: 1, hour: 10, pre: 4 * H,
+      brief: 'A new duct static pressure sensor went in on AHU-01 last week. Since then the supply fan runs at 100 % all day, yet the head end says the duct never reaches its 250 Pa setpoint. The grilles on the top floors whistle and the electricity bill has jumped. The old sensor was tested on the bench and was fine too. Find out what is going on and put it right.',
+      setup: (B) => { B.io.fitSpan('AHU-01.DSP|DSP', 0, 1000); },
+      goals: [
+        { text: 'Read the duct pressure sensor\u2019s own display', check: (B, st) => st['kit:AHU-01.DSP'] },
+        { text: 'Meter its 4–20 mA loop', check: (B, st) => Object.keys(st).some((k) => k.startsWith('meter:AHU-01.DSP|DSP:')) },
+        { text: 'Scale the input for the transmitter that is fitted', check: (B) => B.io.mismatches('AHU-01.DSP').length === 0 },
+        { text: 'The fan below 90 % and the duct at its setpoint', check: (B) => B.io.mismatches('AHU-01.DSP').length === 0 && B.ahu.sf < 90 && Math.abs(B.ahu.P - B.ahu.dspAct) < 30 },
+        { text: 'Fixed without a callout', final: true, check: (B, st) => st.done && B.sim.stats.repairs === 0 && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'A fan flat out with the BMS reading under its setpoint: either the fan cannot make the pressure, or the reading is wrong. On the roof, tap AHU-01, then the DSP sensor at its outlet. The transmitter has a display of its own.',
+        'Its display shows about twice what the BMS reads. In OS-03, take the DSP core out and put the meter on mA between the loose core and its terminal. A 0–500 Pa transmitter at 250 Pa gives 12 mA; this one gives about that at 500 Pa.',
+        'Look the sensor over: the new one is a 0–1000 Pa transmitter. On the laptop, open OS-03 UI15 and set its scaling to 0 to 1000 Pa. Then land the core again.',
+      ],
+    },
+    {
       id: 'curve', blurb: 'A tenant says it is like a sauna. The head end says their corner is 6 °C and heats it flat out.', title: 'Reads cold, feels hot', kicker: 'Set-up', level: 2,
       season: 'spring', day: 2, hour: 10, pre: 6 * H,
       brief: 'A tenant on Level 2 south says the office around FCU S3 is like a sauna, with hot air pouring out of the ceiling. The head end says that corner is barely above 6 °C and calling for full heat, so the helpdesk lent them a fan heater. The room sensor was replaced last week after a cleaner knocked the old one off the wall. Find out who is right, and fix it.',

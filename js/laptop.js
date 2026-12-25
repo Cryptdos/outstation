@@ -191,7 +191,7 @@
     const sig = t.spare ? 'Not set up' : t.sig === 'ntc' ? OS.CURVES[io.cfgOf(t)].name + ' sensor' : OS.SIG[t.sig].name;
     let h = `<div class="lio-more"><div class="kv2"><span>Terminal</span><b>${esc(tg.id)} ${t.name}</b><span>Set up as</span><b>${esc(sig)}</b>`;
     if (!t.spare) h += `<span>Device</span><b>${esc(t.dev)}</b>`;
-    if (t.sig === 'ntc' && !t.spare) h += `<span>On the terminals</span><b class="lio-raw">--</b>`;
+    if ((t.sig === 'ntc' || t.sig === 'ma') && !t.spare) h += `<span>On the terminals</span><b class="lio-raw">--</b>`;
     const rem = !t.spare && io.remapped[io.cidOf(t)];
     if (rem) h += `<span>Moved</span><b>from ${esc(rem.from.split(':')[1])} (drawings marked up)</b>`;
     h += '</div>';
@@ -199,6 +199,11 @@
     if (t.sig === 'ntc' && !t.spare) {
       const cur = io.cfgOf(t);
       h += `<div class="lio-acts"><small>Input type${tg.via === 'service' ? '' : ' (plug in at the panel to change it)'}:</small><span class="seg lio-type">${Object.keys(OS.CURVES).map((k) => `<button ${tg.via === 'service' ? `data-utype="${t.key}|${k}"` : 'disabled'} class="${k === cur ? 'on' : ''}">${OS.CURVES[k].name}</button>`).join('')}</span><small class="lio-hint">At 21 °C: ${Object.keys(OS.CURVES).map((k) => `${OS.CURVES[k].name} ${OS.CURVES[k].at21}`).join(' · ')}</small></div>`;
+    }
+    // A 4–20 mA input's scaling: what 4 mA and 20 mA mean, in the point's units.
+    if (t.sig === 'ma' && !t.spare) {
+      const svc = tg.via === 'service', dis = svc ? '' : 'disabled';
+      h += `<div class="lio-acts"><small>Scaling: 4 mA is the low end, 20 mA the high end${svc ? '' : ' (plug in at the panel to change it)'}:</small><span class="lio-rng"><input type="number" step="any" inputmode="decimal" data-rlo="${t.key}" value="${t.rng[0]}" ${dis} aria-label="Low end"><i>to</i><input type="number" step="any" inputmode="decimal" data-rhi="${t.key}" value="${t.rng[1]}" ${dis} aria-label="High end"><i>${esc(t.units || '')}</i>${svc ? `<button class="btn small" data-rset="${t.key}">Set</button>` : ''}</span></div>`;
     }
     if (tg.via === 'service' && !t.spare && t.sig !== 'mv') {
       const spares = io.ctl[tg.id].terms.filter((x) => x.spare && x.io === t.io);
@@ -534,7 +539,7 @@
   /* ---------- Clicks ---------- */
   function onClick(e) {
     const B = Bd();
-    const t = e.target.closest('[data-app],[data-ov],[data-row],[data-remap],[data-utype],[data-go],[data-htab],[data-goroom],[data-sub],[data-fix],[data-netpick],[data-pov],[data-cmd]');
+    const t = e.target.closest('[data-app],[data-ov],[data-row],[data-remap],[data-utype],[data-rset],[data-go],[data-htab],[data-goroom],[data-sub],[data-fix],[data-netpick],[data-pov],[data-cmd]');
     if (!t || !B) return;
     const d = t.dataset;
     if (d.app) { LT.app = d.app; LT.key = ''; render(); return; }
@@ -581,6 +586,19 @@
         if (B.trail) B.trail.act(`${short(term)} ${term.tag} (${term.name}) set up for a ${OS.CURVES[k].name} sensor`, { eq: term.eq });
         if (B.st) B.st['utype:' + io.cidOf(term)] = k;
         OS.UI.toast(`${term.name} now reads with the ${OS.CURVES[k].name} curve.`, 'green');
+      }
+      LT.key = '';
+      render();
+      return;
+    }
+    if (d.rset) {
+      const key = d.rset, io = B.io, term = io.byKey[key], row = t.closest('.lio');
+      const lo = parseFloat(row.querySelector('[data-rlo]').value), hi = parseFloat(row.querySelector('[data-rhi]').value);
+      if (!term || !isFinite(lo) || !isFinite(hi) || hi <= lo) { OS.UI.toast('The high end has to be above the low end.', 'amber'); return; }
+      if (io.setRange(key, lo, hi)) {
+        if (B.trail) B.trail.act(`${short(term)} ${term.tag} (${term.name}) scaled ${io.rangeText([lo, hi], term.units)} = 4–20 mA`, { eq: term.eq });
+        if (B.st) B.st['urange:' + io.cidOf(term)] = [lo, hi];
+        OS.UI.toast(`${term.name} now reads 4–20 mA as ${io.rangeText([lo, hi], term.units)}.`, 'green');
       }
       LT.key = '';
       render();

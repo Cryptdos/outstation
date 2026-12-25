@@ -235,5 +235,38 @@ B = fresh();
   check('resetting the types puts the drawings’ sensors and set-up back', B.io.mismatches().length === 0 && !Object.keys(B.io.sensor).length && Math.abs(z2.Tmeas - z2.T) < 0.05);
 }
 
+/* ---------- 4–20 mA: the transmitter's range against the input's scaling ---------- */
+B = fresh();
+{
+  const t = B.io.at('AHU-01.DSP|DSP'), a = B.ahu;
+  run(B, 600);
+  const P0 = a.P;
+  check('the duct pressure input reads the duct', Math.abs(a.dspMeas - a.P) < 1, OS.f0(a.dspMeas) + ' / ' + OS.f0(a.P));
+  B.io.fitSpan('AHU-01.DSP|DSP', 0, 1000);
+  check('a 0–1000 Pa transmitter on a 0–500 Pa input reads half', Math.abs(a.dspMeas - a.P / 2) < 1, OS.f0(a.dspMeas) + ' / ' + OS.f0(a.P));
+  const mA = 4 + (16 * a.P) / 1000;
+  check('…and the terminals show its real loop current', B.io.rawText(t, B.io.value(t)) === mA.toFixed(2) + ' mA', B.io.rawText(t, B.io.value(t)));
+  check('looking it over finds its range on the label', B.eq['AHU-01.DSP'].inspect().some((l) => /0–1000 Pa/.test(l)));
+  const M = new OS.Meter(B);
+  B.io.pull('AHU-01.DSP|DSP');
+  M.setMode('ma'); M.place('red', 'core:AHU-01.DSP|DSP'); M.place('black', t.key + '.s');
+  const rd = M.read();
+  check('the meter in series reads the loop current', Math.abs(parseFloat(rd.text) - (4 + (16 * a.P) / 1000)) < 0.2 && rd.unit === 'mA', rd.text + ' ' + rd.unit);
+  M.clear(); B.io.land(t.key);
+  run(B, 1800);
+  check('reading half, the fan runs flat out', a.sf > 95, OS.f0(a.sf) + ' %');
+  B.io.setRange(t.key, 0, 1000);
+  check('scaled 0–1000 Pa, it reads the duct again', Math.abs(a.dspMeas - a.P) < 1 && B.io.mismatches().length === 0);
+  run(B, 1800);
+  check('…and the fan comes back down', a.sf < 90 && Math.abs(a.P - a.dspAct) < 30, OS.f0(a.sf) + ' % at ' + OS.f0(a.P) + ' Pa');
+  // A callout sets a mismatched range up to match, and resetting puts the drawings back.
+  B.io.fitSpan('DPT-01|DP', 0, 250);
+  const r = B.eq['DPT-01'].repair();
+  check('a callout scales a mismatched input to match its transmitter', r.ok && B.io.at('DPT-01|DP').rng[1] === 250, r.text);
+  B.io.resetTypes();
+  check('resetting puts every range back as drawn', B.io.at('DPT-01|DP').rng[1] === 100 && B.io.at('AHU-01.DSP|DSP').rng[1] === 500 && !Object.keys(B.io.span).length);
+  void P0;
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL OK');
 process.exit(fails ? 1 : 0);

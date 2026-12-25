@@ -50,6 +50,7 @@ const fixes = {
     z.ovr.VENT = true; run(60); z.ovr.VENT = false; run(60);
     z.ovr = {};
   },
+  scaling: (B) => { B.st['kit:AHU-01.DSP'] = true; B.st['meter:AHU-01.DSP|DSP:ma:lift'] = true; B.io.setRange(B.io.at('AHU-01.DSP|DSP').key, 0, 1000); },
   curve: (B) => { B.st['kit:FCU-2-S3'] = true; B.io.pull('FCU-2-S3|RT'); B.st['meter:FCU-2-S3|RT:ohm:lift'] = true; B.io.setType(B.io.at('FCU-2-S3|RT').key, '20k'); B.io.land(B.io.at('FCU-2-S3|RT').key); },
   deadfloor: (B) => { B.st['panel:FC-3'] = true; B.io.jumps.slice().forEach((j) => B.io.dropJump(j.id)); B.io.fixFuse('FC-3'); },
   wrongway: (B) => { B.st['prog:FCU-3-N2'] = true; B.zone('FCU-3-N2').strat.standard(); },
@@ -98,6 +99,7 @@ const plans = {
   deadfloor: { before: 600, mid: 0, after: 900 },
   curve: { before: 1800, mid: 0, after: 3 * 3600 },
   commission: { before: 600, mid: 0, after: 300 },
+  scaling: { before: 1800, mid: 0, after: 3600 },
 };
 const only = process.argv[2];
 for (const sc of OS.SCENARIOS) {

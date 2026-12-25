@@ -151,6 +151,8 @@
     { group: 'Wiring and set-up', id: 'w20k', lvl: true, name: 'Room sensor replaced with a 20k NTC', apply: (B, n) => { B.io.fitSensor(pick(B, n).id + '|RT', '20k'); } },
     { group: 'Wiring and set-up', id: 'wpt', lvl: true, name: 'Room sensor replaced with a PT1000', apply: (B, n) => { B.io.fitSensor(pick(B, n).id + '|RT', 'pt1000'); } },
     { group: 'Wiring and set-up', id: 'wcfg', lvl: true, name: 'Room sensor input set up as a PT1000', apply: (B, n) => { const z = pick(B, n); B.io.setType(B.io.at(z.id + '|RT').key, 'pt1000'); } },
+    { group: 'Wiring and set-up', id: 'wdsp', name: 'AHU duct pressure sensor replaced with a 0–1000 Pa one', apply: (B) => { B.io.fitSpan('AHU-01.DSP|DSP', 0, 1000); } },
+    { group: 'Wiring and set-up', id: 'wdpt', name: 'Index DP sensor replaced with a 0–250 kPa one', apply: (B) => { B.io.fitSpan('DPT-01|DP', 0, 250); } },
     { group: 'Wiring and set-up', id: 'wlift', lvl: true, name: 'Room sensor core loose in its terminal', apply: (B, n) => { B.io.liftPt(pick(B, n).id + '|RT'); } },
     { group: 'Wiring and set-up', id: 'wwin', lvl: true, name: 'Window contact core loose in its terminal', apply: (B, n) => { B.io.liftPt(pick(B, n).id + '|WIN'); } },
     { group: 'Wiring and set-up', id: 'wfry', lvl: true, name: '24 V AC put on a room sensor input', apply: (B, n) => { const t = B.io.at(pick(B, n).id + '|RT'); B.io.dead[t.key] = true; B.io.zap[t.key] = B.sim.t; B.io.sync(); } },

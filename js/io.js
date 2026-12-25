@@ -68,6 +68,7 @@
       this.mlink = null; // the multimeter on mA straight across two pins: { a, b }
       this.remapped = {}; // core id -> { from, to }: points moved to a spare terminal in the controller's set-up
       this.sensor = {}; // core id -> the kind of sensor fitted, when it is not the 10k NTC the drawings show
+      this.span = {}; // core id -> [lo, hi]: a 4–20 mA transmitter's range, when it is not the one the drawings show
       this.field = {}; // core id -> the value at its device end (inputs) or the command (outputs)
       this.fieldT = {}; // core id -> when that value was last seen
       this.busy = false;
@@ -96,7 +97,7 @@
         try { val = p.get(); } catch (e) { val = undefined; }
         const t = { ctl: eq.node, eq: eq.id, tag: p.tag, sig, desc: p.desc, units: p.units || '', kind: p.kind, dev: eq.name, also: [] };
         if (sig === 'contact') t.nc = p.nc != null ? !!p.nc : typeof val === 'boolean' && /contact closed/.test(w) !== val;
-        if (sig === 'ma') t.rng = cap && cap.ma ? cap.ma : [0, 100];
+        if (sig === 'ma') { t.rng = cap && cap.ma ? cap.ma.slice() : [0, 100]; t.rng0 = t.rng.slice(); }
         if (sig === 'vin') t.vs = cap && cap.v > 0.5 && typeof val === 'number' && val > 0 ? val / (cap.v / 10) : 10;
         this.add(this.ctlFor(eq.node), t);
       };
@@ -185,7 +186,7 @@
           return Math.max(0, C.ohms(v));
         }
         case 'pot': return v >= 3.5 ? Infinity : v <= -3.5 ? 0 : 5000 + (clamp(v, -3, 3) / 3) * 5000;
-        case 'ma': return 4 + (16 * (v - t.rng[0])) / (t.rng[1] - t.rng[0]);
+        case 'ma': { const R = side === 'cfg' ? t.rng : this.spanOf(t); return 4 + (16 * (v - R[0])) / (R[1] - R[0]); }
         case 'vin': return v / t.vs;
         case 'contact': return t.nc ? !v : !!v;
         case 'pulse': return !!v;
@@ -293,7 +294,7 @@
       if (this.dead[t.key]) return this.fromVolts(t, 0); // a damaged input reads 0 V whatever is on it
       if (this.jx[t.key] === 'short' || this.linked(t.key + '.s')) return this.shorted(t);
       const c = this.via && this.via.key === t.key ? this.via.cid : this.coreOn(t.key);
-      if (c === cid) return t.sig === 'ntc' && this.devOf(t) !== this.cfgOf(t) ? this.fromRaw(t, this.raw(t, v)) : v;
+      if (c === cid) return this.mismatched(t) ? this.fromRaw(t, this.raw(t, v)) : v;
       if (!c) return this.open(t);
       return this.carry(t, c);
     }
@@ -354,8 +355,8 @@
       }
       this.jx = {};
       for (const j of this.jumps) this.jumpEffect(j);
-      let typed = Object.keys(this.sensor).length > 0;
-      if (!typed) for (const k in this.byKey) if (this.byKey[k].cfg) { typed = true; break; }
+      let typed = Object.keys(this.sensor).length > 0 || Object.keys(this.span).length > 0;
+      if (!typed) for (const k in this.byKey) { const t = this.byKey[k]; if (t.cfg || (t.rng0 && (t.rng[0] !== t.rng0[0] || t.rng[1] !== t.rng0[1]))) { typed = true; break; } }
       this.any = Object.keys(this.pos).length > 0 || this.jumps.length > 0 || Object.keys(this.dead).length > 0 || !!this.via || !!this.mlink || typed;
       if (!this.any) { this.field = {}; this.fieldT = {}; }
       this.ver++;
@@ -455,7 +456,7 @@
     remap(a, b) {
       const A = this.byKey[a], S = this.byKey[b];
       if (!A || !S || A === S || A.spare || !S.spare || A.io !== S.io || A.ctl !== S.ctl || A.sig === 'mv') return false;
-      const F = ['sig', 'eq', 'tag', 'desc', 'units', 'kind', 'dev', 'also', 'nc', 'rng', 'vs', 'spare', 'cfg'];
+      const F = ['sig', 'eq', 'tag', 'desc', 'units', 'kind', 'dev', 'also', 'nc', 'rng', 'rng0', 'vs', 'spare', 'cfg'];
       const tmp = {};
       for (const f of F) { tmp[f] = A[f]; A[f] = S[f]; S[f] = tmp[f]; }
       for (const f of F) if (A[f] === undefined) delete A[f];
@@ -541,30 +542,59 @@
       this.sync();
       return true;
     }
-    // Temperature inputs set up for one curve with another kind of sensor on them.
+    // A 4–20 mA transmitter's range, and setting an input's scaling to match it (from the laptop).
+    spanOf(t) { const c = this.cidOf(t); return (c && this.span[c]) || t.rng0 || t.rng; }
+    setRange(key, lo, hi) {
+      const t = this.byKey[key];
+      if (!t || t.io !== 'UI' || t.sig !== 'ma' || !(hi > lo)) return false;
+      t.rng = [lo, hi];
+      this.sync();
+      return true;
+    }
+    fitSpan(pt, lo, hi) {
+      const t = this.at(pt), c = t && this.cidOf(t);
+      if (!c || t.sig !== 'ma' || !(hi > lo)) return false;
+      const d = t.rng0 || t.rng;
+      if (lo === d[0] && hi === d[1]) delete this.span[c];
+      else this.span[c] = [lo, hi];
+      this.sync();
+      return true;
+    }
+    rangeText(R, u) { return `${OS.f0(R[0])}–${OS.f0(R[1])} ${u || ''}`.trim(); }
+    // Does what is on the terminal follow a different curve or range from the one the input is set up for?
+    mismatched(t) {
+      if (t.sig === 'ntc') return this.devOf(t) !== this.cfgOf(t);
+      if (t.sig === 'ma') { const R = this.spanOf(t); return R[0] !== t.rng[0] || R[1] !== t.rng[1]; }
+      return false;
+    }
+    // Inputs set up for one curve or range with another kind of sensor or transmitter on them.
     mismatches(eqId) {
       const out = [];
       for (const t of eqId ? this.termsOf(eqId) : Object.values(this.byKey)) {
-        if (t.io !== 'UI' || t.sig !== 'ntc') continue;
-        const d = this.devOf(t), k = this.cfgOf(t);
-        if (d !== k) out.push({ t, cid: this.cidOf(t), dev: d, cfg: k });
+        if (t.io !== 'UI' || t.spare || !this.mismatched(t)) continue;
+        if (t.sig === 'ntc') out.push({ t, cid: this.cidOf(t), kind: 'curve', dev: this.devOf(t), cfg: this.cfgOf(t), devName: CURVES[this.devOf(t)].name, cfgName: CURVES[this.cfgOf(t)].name });
+        else out.push({ t, cid: this.cidOf(t), kind: 'range', dev: this.spanOf(t), cfg: t.rng, devName: this.rangeText(this.spanOf(t), t.units) + ' transmitter', cfgName: this.rangeText(t.rng, t.units) + ' scaling' });
       }
       return out;
     }
-    // What you would notice looking the kit over: a sensor that is not the drawings' 10k NTC.
+    // Set an input up to match what is fitted (a controls engineer's callout).
+    matchUp(m) { return m.kind === 'curve' ? this.setType(m.t.key, m.dev) : this.setRange(m.t.key, m.dev[0], m.dev[1]); }
+    // What you would notice looking the kit over: a sensor or transmitter that is not the one the drawings show.
     notes(eqId) {
       const out = [];
       for (const t of this.termsOf(eqId)) {
-        if (t.io !== 'UI' || t.sig !== 'ntc') continue;
-        const d = this.devOf(t);
-        if (d !== '10k') out.push(`The ${String(t.desc || t.tag).toLowerCase()} sensor is a replacement. Its label says ${CURVES[d].name}.`);
+        if (t.io !== 'UI' || t.spare) continue;
+        const what = String(t.desc || t.tag).toLowerCase();
+        if (t.sig === 'ntc' && this.devOf(t) !== '10k') out.push(`The ${what} sensor is a replacement. Its label says ${CURVES[this.devOf(t)].name}.`);
+        if (t.sig === 'ma' && this.span[this.cidOf(t)]) out.push(`The ${what} transmitter is a replacement. Its label says ${this.rangeText(this.spanOf(t), t.units)} = 4–20 mA.`);
       }
       return out;
     }
-    // Every input back on the curve the drawings show, and the drawings' sensors fitted.
+    // Every input back on the curve and range the drawings show, with the drawings' sensors fitted.
     resetTypes() {
       this.sensor = {};
-      for (const k in this.byKey) delete this.byKey[k].cfg;
+      this.span = {};
+      for (const k in this.byKey) { const t = this.byKey[k]; delete t.cfg; if (t.rng0) t.rng = t.rng0.slice(); }
       this.sync();
     }
     // Everything not as drawn, in words, for the head end's list.

@@ -68,10 +68,10 @@
         return { ok: false, text: 'No fault found. The engineer had a look and left — that callout was wasted.' };
       }
       keys.forEach((k) => { this.faults[k] = false; if (this.onRepair) this.onRepair(k); });
-      for (const m of mm) this.B.io.setType(m.t.key, m.dev);
+      for (const m of mm) this.B.io.matchUp(m);
       this.sim.stats.repairs++;
       const txt = keys.map((k) => (OS.FAULT_INFO[k] || {}).fix || 'Repaired: ' + k);
-      for (const m of mm) txt.push(`The controls engineer found ${m.t.ctl} ${m.t.name} set up for a ${OS.CURVES[m.cfg].name} with a ${OS.CURVES[m.dev].name} on it, and set it up to match.`);
+      for (const m of mm) txt.push(`The controls engineer found ${m.t.ctl} ${m.t.name} set up for ${m.kind === 'curve' ? 'a ' : ''}${m.cfgName} with a ${m.devName} on it, and set it up to match.`);
       return { ok: true, text: txt.join(' ') };
     }
   }
