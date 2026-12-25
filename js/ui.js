@@ -1291,7 +1291,7 @@
     let done = [];
     try { done = JSON.parse(localStorage.getItem('outstation.done') || '[]'); } catch (e) { done = []; }
     const cards = OS.SCENARIOS.map((sc) => `<button class="sccard ${done.includes(sc.id) ? 'done' : ''}" data-m="sc:${sc.id}"><small>${esc(sc.kicker)}</small><b>${esc(sc.title)}</b><span>${esc(sc.blurb || sc.brief)}</span><span class="lvlpips">${[1, 2, 3].map((i) => `<i class="${sc.level >= i ? 'on' : ''}"></i>`).join('')}</span></button>`).join('');
-    UI.modal(`${welcome ? `<div class="kick">Welcome to Outstation</div><h2>Halcyon House needs you</h2><p>This is a working office building in a side-on cutaway. Every room is live: boilers, pumps, an AHU, fan coils, metering, leak detection, fire alarm hooks and the BMS network all run on a real control strategy.</p><p>You play it on site. Tap a room to go in, then a piece of kit to stand in front of it: its switches, valves and panel work by hand. Open a controller and use a screwdriver, a jumper lead and a meter. Your laptop shows what the BMS sees, live, wherever you are. Break something, watch the building react, then fix it.</p>` : '<div class="kick">Scenarios</div><h2>Pick a job</h2>'}
+    UI.modal(`${welcome ? `<div class="kick">Message · Dave, contracts manager</div><h2>Morning! You're at Halcyon House today</h2><p class="msg">Ten storeys of offices, every bit of it live: boilers, pumps, the AHU on the roof, 80 fan coils, metering, leak detection, the fire alarm and the BMS network, all on real control strategies.</p><p class="msg">Walk in, walk up to the kit and work it by hand. Your tools are in the bag at your feet, the time's on your watch, and the jobs, helpdesk calls and BMS alerts come to this phone. Plug the laptop in at a panel to see what the BMS sees. Pick a job below.</p>` : '<div class="kick">Jobs</div><h2>Pick a job</h2>'}
       <div class="sclist"><button class="sccard train" data-m="bench"><small>New to controls? Start here</small><b>Training room</b><span>One outstation wired to a valve, a sensor, a pressure transmitter and a fan. Move the signals, read them with a meter, tune a PID loop, find a hidden fault.</span></button>${cards}</div>`);
     UI.modalHandler = (m) => {
       if (m === 'bench') {
@@ -1313,7 +1313,7 @@
     const B = UI.B;
     UI.modal(`<div class="kick">${esc(sc.kicker)} · ${OS.DAYS_LONG[B.sim.day]} ${B.sim.clock}</div><h2>${esc(sc.title)}</h2><p>${esc(sc.brief)}</p>
       ${sc.goals.length ? `<ul class="goals">${sc.goals.map((g) => `<li><i></i><span>${esc(g.text)}</span></li>`).join('')}</ul>` : ''}
-      <div class="acts"><button class="btn primary" data-m="close">Start</button></div><p class="note">Goals and hints are always under Goals at the bottom. Speed up time with the speed control at the top.</p>`);
+      <div class="acts"><button class="btn primary" data-m="close">On my way</button></div><p class="note">This job stays on your phone under Jobs, with hints. Tap your watch to make time go faster.</p>`);
   };
 
   UI.debrief = () => {
@@ -1421,22 +1421,24 @@
     const ico = (k) => { const t = T.find((x) => x[0] === k); return t ? `<svg viewBox="0 0 24 24">${t[2]}</svg>` : ''; };
     const row = (icon, title, text) => `<div class="gd"><span class="gd-i">${icon}</span><div><b>${title}</b> ${text}</div></div>`;
     const svg = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
+    const bag = (k) => (OS.Hands ? `<span class="gd-bag">${OS.Hands.art(k)}</span>` : '');
     UI.modal(`<div class="kick">How to play</div><h2>Field guide</h2>
       <div class="guide">
-        ${row(svg('<path d="M4 21V8l8-5 8 5v13M9 21v-6h6v6M8 11h2M14 11h2"/>'), 'The building.', 'Tap a room to go in. Blue is cold, orange is hot. A red pulse is an alarm, a yellow number a helpdesk ticket.')}
-        ${row(svg('<circle cx="12" cy="12" r="7"/><path d="M12 5v7l4 3"/>'), 'The plant.', 'Tap any kit to stand in front of it. Its switches, valves and dials work: turn the isolator, set Hand/Off/Auto, wind an actuator by hand, pull a sensor wire.')}
-        ${row(svg('<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 7h8M8 11h8M8 15h3"/>'), 'The panel.', '<i>Its panel</i> takes you to the controller. Open the door and pick a tool.')}
+        ${row(svg('<path d="M4 21V8l8-5 8 5v13M9 21v-6h6v6M8 11h2M14 11h2"/>'), 'The building.', 'Tap a room to walk in. Blue is cold, orange is hot. A red pulse is an alarm. Your phone’s Site plan brings you back out here.')}
+        ${row(svg('<circle cx="12" cy="12" r="7"/><path d="M12 5v7l4 3"/>'), 'Rooms.', 'Tap kit to walk up to it. Its switches, levers, buttons and plugs work by hand. Tap the kit itself to look it over, its plate to read what it is, its service sticker to ring the engineer. Doors go next door; the chevron at the bottom right steps back.')}
+        ${row(svg('<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 7h8M8 11h8M8 15h3"/>'), 'Panels.', 'Walk up to a panel and tap its door handle: inside, the terminals, breaker and fuse. A fan coil’s controller is up in the ceiling: lift the tile by its grille.')}
         <div class="gd-tools">
-          <div>${ico('hand')}<b>Hand</b><span>breakers, plugs, switches</span></div>
-          <div>${ico('driver')}<b>Screwdriver</b><span>undo a terminal, carry the core, land it</span></div>
-          <div>${ico('lead')}<b>Jumper lead</b><span>link two terminals</span></div>
-          <div>${ico('meter')}<b>Meter</b><span>pick a range, place red and black</span></div>
+          <div>${bag('hand')}<b>Hand</b><span>switches, plugs, buttons</span></div>
+          <div>${bag('driver')}<b>Screwdriver</b><span>lift a core, land it again</span></div>
+          <div>${bag('lead')}<b>Jumper lead</b><span>bridge two terminals</span></div>
+          <div>${bag('meter')}<b>Meter</b><span>pick a range, place the probes</span></div>
+          <div>${bag('thermo')}<b>Thermometer</b><span>what it really is</span></div>
+          <div>${bag('water')}<b>Water</b><span>test leak detection</span></div>
         </div>
-        ${row(ico('laptop'), 'The laptop.', 'Always in the dock. In a panel it plugs into the service port: live I/O, overrides, the FCU program. On the network it is the head end: alarms and graphics. <i>Events</i> follows what happens after anything you do by hand.')}
-        ${row(svg('<path d="M4.5 19.5l8.2-8.2"/><path d="M12.7 11.3a4.6 4.6 0 0 1 5.9-6.6l-2.9 2.9.4 2.3 2.3.4 2.9-2.9a4.6 4.6 0 0 1-6.6 5.9"/><path d="M3.5 18.5l2 2"/>'), 'Fixing.', '<i>Look it over</i> is free. A specialist costs a callout, and one who finds nothing counts against you. Put things back to AUTO and release overrides when you are done.')}
-        ${row(svg('<path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="4"/>'), 'Who is in charge.', 'The controllers run the building, not the head end. Lose a device on the network and you lose sight of it, but it carries on.')}
-        ${row(svg('<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>'), 'Energy.', 'The head end shows what the building costs. Switch off a strategy (optimum start, setback, heat recovery…) and see what it costs.')}
-        ${row(svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'), 'Time.', 'Speed up to watch a day in minutes, or slow down to watch a loop settle.')}
+        ${row(ico('laptop'), 'The laptop.', 'In your bag. Plugged in at a panel: live I/O, overrides, the FCU program and its checks. Anywhere else: the head end’s alarms, graphics, points and trends. <i>Events</i> follows what happens after anything you do by hand.')}
+        ${row(svg('<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M10 18h4"/>'), 'Your phone.', 'Jobs and hints, helpdesk messages, BMS alert texts, this guide, and the trainer’s app for breaking things.')}
+        ${row(svg('<path d="M4.5 19.5l8.2-8.2"/><path d="M12.7 11.3a4.6 4.6 0 0 1 5.9-6.6l-2.9 2.9.4 2.3 2.3.4 2.9-2.9a4.6 4.6 0 0 1-6.6 5.9"/><path d="M3.5 18.5l2 2"/>'), 'Fixing.', 'Looking is free. A specialist’s callout costs, and one who finds nothing counts against you. Put things back as you found them.')}
+        ${row(svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'), 'Time.', 'Tap your watch to speed up and watch a day go by, or slow down to watch a loop settle.')}
       </div>
       <h3 class="sec">Words you'll meet</h3>
       <dl class="kv"><dt>MS/TP</dt><dd>BACnet over an RS-485 twisted pair</dd><dt>UI / AO / DO</dt><dd>universal input / 0–10 V out / relay</dd><dt>Setback / setup</dt><dd>night heating / cooling limits</dd><dt>DCV</dt><dd>CO₂-controlled fresh air</dd><dt>AI / AO</dt><dd>analogue in / out</dd><dt>DI / DO</dt><dd>digital in / out</dd><dt>AV / BV / MV</dt><dd>software values</dd><dt>LTHW / CHW</dt><dd>heating / chilled water</dd><dt>DPS / DPT</dt><dd>pressure switch / transmitter</dd><dt>HOA</dt><dd>hand-off-auto switch</dd><dt>FCU / AHU</dt><dd>fan coil / air handler</dd><dt>VSD</dt><dd>variable speed drive</dd><dt>G / G0</dt><dd>24 V AC and its 0 V</dd></dl>

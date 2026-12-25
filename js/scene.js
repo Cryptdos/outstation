@@ -514,7 +514,11 @@
     if (!opts.quiet && OS.Site && OS.Site.notes) {
       const cell = OS.LAYOUT.flatMap((r) => r.cells).find((c) => c.id === id);
       const n = cell ? OS.Site.notes(B, cell) : [];
-      say(n.length ? n.slice(0, 2) : [def.enter || 'You look around ' + (def.title || 'the room').toLowerCase() + '.'], { title: def.title });
+      const lines = n.length ? n.slice(0, 2) : [def.enter || 'You look around ' + (def.title || 'the room').toLowerCase() + '.'];
+      // The first time on a phone: the room is wider than the screen.
+      const r = $('#sc-wrap').getBoundingClientRect();
+      if (r.width < r.height && !S.toldLook) { S.toldLook = true; lines.push('Drag to look around the room.'); }
+      say(lines, { title: def.title });
     }
     return true;
   };

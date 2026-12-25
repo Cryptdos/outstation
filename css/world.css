@@ -157,3 +157,12 @@ body.diegetic #room:not(.screen) .room-head { display: none; }
 /* With the laptop out, what you think stays over the room, not over the laptop. */
 @media (min-width: 721px) { body.diegetic.lt-open #say { left: calc((100vw - 494px) / 2); max-width: min(560px, calc(100vw - 520px)); } }
 @media (max-width: 720px) { body.diegetic.lt-open #say { bottom: calc(var(--bagH) + 56dvh + env(safe-area-inset-bottom) + 10px); right: 86px; } }
+
+#phone .ph-scroll p.msg { background: rgba(255, 255, 255, .1); border-radius: 16px 16px 16px 4px; padding: 9px 12px; margin: 6px 0; line-height: 1.4; }
+#phone .gd-bag svg { width: 34px; height: 30px; }
+
+/* An open panel is on a wall: blockwork behind it, not darkness. */
+body.diegetic[data-scene="panel"] #scene .scene-wrap { background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .1) 0 2px, transparent 2px 46px), repeating-linear-gradient(90deg, rgba(0, 0, 0, .08) 0 2px, transparent 2px 92px), linear-gradient(#b9beb4, #9fa59a); }
+body.diegetic[data-scene="kitold"] #scene .scene-wrap { background: linear-gradient(#b9beb4, #8e948a); }
+body.diegetic #weather { right: 100px; }
+@media (max-width: 720px) { body.diegetic #weather { right: 78px; top: 10px; } }
