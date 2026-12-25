@@ -9,6 +9,7 @@
     <linearGradient id="gFlame" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#2b6cff"/><stop offset=".35" stop-color="#ffb02e"/><stop offset="1" stop-color="#ffe9a8" stop-opacity=".2"/></linearGradient>
     <radialGradient id="lamp" cx=".5" cy="0" r="1"><stop offset="0" stop-color="#fff3c4" stop-opacity=".55"/><stop offset="1" stop-color="#fff3c4" stop-opacity="0"/></radialGradient>
     <linearGradient id="gWater" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3aa6c9"/><stop offset="1" stop-color="#145a73"/></linearGradient>
+    <linearGradient id="tband" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff7b3f"/><stop offset=".5" stop-color="#3a4a50"/><stop offset="1" stop-color="#52b6ff"/></linearGradient>
   </defs></svg>`;
 
   const wrap = (inner, cls = '') => `<svg class="art ${cls}" viewBox="0 0 200 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="200" height="90" fill="url(#cellbg)"/>${inner}<rect width="200" height="3" fill="#000" opacity=".35"/></svg>`;

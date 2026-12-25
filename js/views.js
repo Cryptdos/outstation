@@ -319,9 +319,14 @@
       Gt['glow' + k] = () => z.light * 0.16;
       Gt['t' + k] = () => f1(z.Tmeas) + ' °C';
       Gt['m' + k] = () => z.mode;
-      Gt['b' + k] = () => 'heats < ' + f1(z.spH) + ' · cools > ' + f1(z.spC);
-      Gt['v' + k] = () => 'valves: heat ' + f0(z.hv) + ' % · cool ' + f0(z.cv) + ' %';
-      Gt['c' + k] = () => 'CO₂ ' + f0(z.co2) + ' ppm · ' + f0(z.people) + ' people';
+      // A thermostat strip: heats below its band, cools above it; the marker is what the controller reads.
+      const sx = (T) => x + 14 + (OS.clamp(T, 14, 30) - 14) / 16 * 156;
+      Gt['db' + k] = () => `matrix(${Math.max(1, sx(z.spC) - sx(z.spH)).toFixed(1)} 0 0 1 ${sx(z.spH).toFixed(1)} 0)`;
+      Gt['mk' + k] = () => `translate(${sx(z.Tmeas).toFixed(1)} 0)`;
+      Gt['hv' + k] = () => z.hv;
+      Gt['cv' + k] = () => z.cv;
+      Gt['c' + k] = () => f0(z.co2) + ' ppm';
+      Gt['cd' + k] = () => (z.co2 > 1200 ? '#ff5a50' : z.co2 > 900 ? '#f6b73c' : '#5ee38a');
       Gt['fcu' + k] = () => (z.fanAct > 0 ? 'run' : '') + (z.faults.fanFail ? ' fault' : '');
       Gt['coil' + k] = () => (z.Qh > 0.1 ? '#ff7b3f' : z.Qc > 0.1 ? '#52b6ff' : '#3a4a50');
       Gt['win' + k] = () => (z.window ? 'glass open' : 'glass');
@@ -341,7 +346,11 @@
       s += `<path d="M${x + 59} 120V${TY}" stroke="#f6b73c" stroke-width="2"/>`;
       s += `<g data-show="hand${k}"><rect x="${x + 110}" y="98" width="54" height="22" rx="11" fill="#3a2a0a" stroke="#f6b73c"/>${T(x + 137, 113, 'by hand', 'small', 'middle')}</g>`;
       s += T(x + 14, 166, 'FCU ' + n + '-' + k, 'lbl w') + V(x + 14, 194, 't' + k, 'val big');
-      s += V(x + 14, 214, 'm' + k, 'small') + V(x + 14, 232, 'b' + k, 'small') + V(x + 14, 250, 'v' + k, 'small') + V(x + 14, 268, 'c' + k, 'small');
+      s += V(x + 14, 214, 'm' + k, 'small');
+      s += `<rect x="${x + 14}" y="226" width="156" height="8" rx="4" fill="#2a1d1a"/><rect x="${x + 14}" y="226" width="156" height="8" rx="4" fill="url(#tband)" opacity=".75"/><rect x="0" y="226" width="1" height="8" fill="#d9e6e8" opacity=".85" data-tr="db${k}"/><g data-tr="mk${k}"><path d="M0 223l-5 -7h10z" fill="#fff"/><path d="M0 223v12" stroke="#fff" stroke-width="2"/></g>`;
+      s += `${T(x + 14, 252, 'HEAT', 'small')}<rect x="${x + 52}" y="244" width="118" height="8" rx="4" fill="#1d2a2e"/><rect x="${x + 52}" y="244" width="0" height="8" rx="4" fill="#ff7b3f" data-w="hv${k}" data-w0="118"/>`;
+      s += `${T(x + 14, 268, 'COOL', 'small')}<rect x="${x + 52}" y="260" width="118" height="8" rx="4" fill="#1d2a2e"/><rect x="${x + 52}" y="260" width="0" height="8" rx="4" fill="#52b6ff" data-w="cv${k}" data-w0="118"/>`;
+      s += `<circle cx="${x + 19}" cy="281" r="5" data-fill="cd${k}" fill="#5ee38a"/>${T(x + 30, 285, 'CO₂', 'small')}${V(x + 62, 285, 'c' + k, 'small')}`;
       s += '</g>';
       glass += `<line x1="${x + 12}" y1="${top}" x2="${x + 86}" y2="${top}" class="glass" data-c="win${k}"/><line x1="${x + 98}" y1="${top}" x2="${x + 172}" y2="${top}" class="glass" data-c="vent${k}"/>`;
     });
@@ -384,7 +393,7 @@
         ['People', f0(zs.reduce((a, z) => a + z.people, 0))],
         ['FCUs answering', F.trunkUp(w) + ' of 5', F.trunkUp(w) < 5 ? 'bad' : 'good'],
         ['In standby', zs.filter((z) => z.state === 'Standby').length + ' of 5'],
-      ]) + `<p class="note">Tap an FCU to see its points, or to work on it by hand: switch off its isolator, crank a valve, unplug its sensor or its trunk cable. The trunk runs from the floor panel in the core through each controller in turn.</p>`,
+      ]) + `<p class="note">Each FCU card shows its thermostat strip (it heats left of the pale band, cools right of it; the marker is what its sensor reads), its two valves and the CO₂. Tap an FCU to stand under it and work it by hand; its controller box is one more tap. The trunk runs from the floor panel in the core through each controller in turn.</p>`,
     };
   }
 
@@ -1083,7 +1092,7 @@
       if (tab === 'eff') return effHtml();
       if (tab === 'sched') return schedHtml();
       if (tab === 'ovr') return `<div id="he-live">${ovrHtml()}</div>`;
-      if (tab === 'io') return `<p class="note">Every controller in the building, with its terminals and what is on them. Tap one to see its I/O: the signal on each terminal and what the BMS makes of it. From here you can only look. To lift a wire or put a meter on a terminal, go to the controller and plug your laptop in.</p><div id="he-live">${ctlListHtml()}</div>`;
+      if (tab === 'io') return `<p class="note">Every controller in the building, with its terminals and what is on them. Tap one to see its I/O: the signal on each terminal and what the BMS makes of it. From here you can only look. To move a core or put a meter on a terminal, go to the controller and open its panel.</p><div id="he-live">${ctlListHtml()}</div>`;
       return '';
     };
     const banner = () => (B.net.headUp ? '' : `<div class="he-banner"><b>No network connection.</b> This PC cannot reach anything: every device shows offline and no new alarms can arrive. The building is still running on its own controllers. <button data-eq="NET:HEAD">Check the cable</button></div>`);
