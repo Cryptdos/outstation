@@ -32,7 +32,7 @@
     a.addEventListener('click', onClick);
     a.addEventListener('input', onInput);
     a.addEventListener('change', onInput);
-    const dock = $('#dock');
+    const dock = document.body.classList.contains('diegetic') ? null : $('#dock');
     if (dock && !$('#d-laptop')) {
       const b = document.createElement('button');
       b.className = 'dk';
@@ -67,6 +67,7 @@
   // The rooms and the scene re-fit to the space left beside the laptop.
   function relayout() {
     requestAnimationFrame(() => { G.dispatchEvent(new Event('resize')); });
+    if (OS.Hands) OS.Hands.drawBag();
     const tr = $('#sc-tray');
     if (tr) for (const b of tr.children) if (b.dataset.tool === 'laptop') b.classList.toggle('on', LT.isOpen);
   }

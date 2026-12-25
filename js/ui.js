@@ -78,7 +78,8 @@
     $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') UI.closeModal(); });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (!$('#modal').hidden) UI.closeModal();
+        if (OS.Hands && OS.Hands.phoneOpen) OS.Hands.phoneClose();
+        else if (!$('#modal').hidden) UI.closeModal();
         else if (!$('#sheet').hidden) UI.closeSheet();
         else if (OS.Laptop && OS.Laptop.isOpen && G.innerWidth <= 720) OS.Laptop.close();
         else if (OS.Scene && OS.Scene.open) OS.Scene.up();
@@ -102,6 +103,7 @@
     $('#sheet').addEventListener('click', onSheetClick);
     $('#sheet').addEventListener('input', onOvrInput);
     setupPanZoom(wrap);
+    if (OS.Hands) OS.Hands.init();
     if (OS.Scene) OS.Scene.init();
     if (OS.Laptop) OS.Laptop.init();
     G.addEventListener('resize', () => {
@@ -483,6 +485,7 @@
     else if (UI.cell) UI.updateRoom(); else UI.updateOverview();
     if (!$('#sheet').hidden) UI.updateSheet();
     if (OS.Laptop) OS.Laptop.frame(0.1);
+    if (OS.Hands) OS.Hands.frame();
     if (UI.slowAcc > 1) {
       UI.slowAcc = 0;
       if (UI.netOn && !UI.cell) refreshNetNodes();
@@ -507,7 +510,10 @@
     const cell = OS.LAYOUT.flatMap((r) => r.cells.map((c) => ({ ...c, row: r }))).find((c) => c.id === id);
     if (!cell) return;
     if (cell.locked) { UI.lockedModal(cell); return; }
-    const go = () => {
+    const onsite = OS.Rooms && OS.Rooms.has(id) && OS.Scene && !UI.screenNext;
+    UI.screenOf = UI.screenNext ? id : null;
+    UI.screenNext = false;
+    const go = onsite ? () => { UI.cell = null; UI.view = null; OS.Scene.openPlace(id); setHash(id); } : () => {
       UI.cell = cell;
       UI.renderView();
       $('#overview').hidden = true;
@@ -533,9 +539,12 @@
     } else go();
   };
 
+  // The head end's screen or the training bench, in front of you: stand up and you are back in the room.
+  UI.openScreen = (id) => { UI.screenNext = true; UI.openCell(id, false); $('#room').classList.add('screen'); };
   UI.closeRoom = () => {
     if (!UI.cell) return;
     const id = UI.cell.id;
+    if (UI.screenOf && OS.Scene) { const sid = UI.screenOf; UI.screenOf = null; UI.cell = null; UI.view = null; $('#room').hidden = true; $('#room').classList.remove('screen'); OS.Scene.openPlace(sid, { quiet: true }); return; }
     UI.cell = null;
     UI.view = null;
     UI.closeSheet();
@@ -922,7 +931,19 @@
       }
     }
   }
+  // Out of the building's rooms and back to looking at the whole building.
+  UI.toOverview = () => {
+    if (OS.Scene && OS.Scene.open) OS.Scene.close(true);
+    if (UI.cell) return UI.closeRoom();
+    $('#room').hidden = true;
+    $('#overview').hidden = false;
+    UI.updateOverview(true);
+    setHash('overview');
+    UI.layoutOverlay();
+  };
+  UI.doAct = (a, t) => doAct(a, t);
   UI.goLoc = (loc) => {
+    if (OS.Rooms && OS.Rooms.has(loc) && OS.Scene) { if (UI.cell) { UI.cell = null; UI.view = null; $('#room').hidden = true; } return UI.openCell(loc, false); }
     if (OS.Scene && OS.Scene.open) { OS.Scene.close(true); UI.cell = null; $('#room').hidden = true; }
     if (UI.cell && UI.cell.id === loc) return;
     if (UI.cell) { UI.cell = null; $('#room').hidden = true; $('#overview').hidden = false; }
@@ -1152,6 +1173,7 @@
 
   /* ---------- Toasts and modals ---------- */
   UI.toast = (msg, cls = '', onClick) => {
+    if (OS.Hands && document.body.classList.contains('diegetic')) return OS.Hands.notify(msg, cls, onClick);
     const t = document.createElement('div');
     t.className = 'toast ' + cls;
     t.innerHTML = msg;
@@ -1163,6 +1185,11 @@
     setTimeout(() => t.remove(), 4500);
   };
   UI.modal = (html, live) => {
+    if (OS.Hands && document.body.classList.contains('diegetic')) {
+      const body = () => html;
+      OS.Hands.phoneShow(body(), live ? () => { const c = document.querySelector('#phone .ph-scroll'); if (c) { const t = c.scrollTop; live(); c.scrollTop = t; } } : null);
+      return;
+    }
     $('#modal-card').innerHTML = `<button class="btn icon x" data-m="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` + html;
     $('#modal').hidden = false;
     UI.modalLive = live || null;
@@ -1210,6 +1237,7 @@
   UI.ioAct = ioAct;
 
   UI.closeModal = () => {
+    if (OS.Hands && OS.Hands.phoneOpen) return OS.Hands.phoneClose();
     const f = UI.onModalClose;
     UI.onModalClose = null;
     $('#modal').hidden = true; UI.modalLive = null; UI.modalHandler = null;
@@ -1232,6 +1260,7 @@
     const h = location.hash.slice(1);
     if (!h || h === 'overview') { if (UI.cell) UI.closeRoom(); return; }
     if (UI.cell && UI.cell.id === h) return;
+    if (OS.Scene && OS.Scene.open && OS.Scene.place === h) return;
     if (UI.cellEls && UI.cellEls[h]) UI.goLoc(h);
   };
 
@@ -1250,7 +1279,7 @@
         ${B.deadline ? `<p class="note">Deadline: ${OS.hhmm(B.deadline)} · elapsed ${OS.dur(elapsed)}</p>` : `<p class="note">Elapsed ${OS.dur(elapsed)}</p>`}
         ${hints}<div class="acts">${st.hintsShown < sc.hints.length ? '<button class="btn" data-m="hint">Show a hint</button>' : ''}<button class="btn" data-m="restart">Restart</button><button class="btn primary" data-m="pick">All scenarios</button></div>`;
     };
-    UI.modal(render(), () => { const c = $('#modal-card'); const x = c.querySelector('.x').outerHTML; c.innerHTML = x + render(); });
+    UI.modal(render(), () => { const ph = document.querySelector('#phone .ph-scroll'); if (ph && OS.Hands && OS.Hands.phoneOpen) { ph.innerHTML = render(); return; } const c = $('#modal-card'); const x = c.querySelector('.x').outerHTML; c.innerHTML = x + render(); });
     UI.modalHandler = (m) => {
       if (m === 'hint') { st.hintsShown++; UI.goalsModal(); }
       if (m === 'restart') { UI.closeModal(); UI.onStart(sc); }
@@ -1317,7 +1346,7 @@
         ${T.closed.length ? `<h3 class="sec">Recently resolved</h3><ul class="tlist">${T.closed.slice(0, 6).map((t) => li(t, true)).join('')}</ul>` : ''}
         <p class="note">Tickets close by themselves once the problem has been gone for 10 minutes.</p>`;
     };
-    UI.modal(render(), () => { const c = $('#modal-card'); const x = c.querySelector('.x').outerHTML; c.innerHTML = x + render(); });
+    UI.modal(render(), () => { const ph = document.querySelector('#phone .ph-scroll'); if (ph && OS.Hands && OS.Hands.phoneOpen) { ph.innerHTML = render(); return; } const c = $('#modal-card'); const x = c.querySelector('.x').outerHTML; c.innerHTML = x + render(); });
   };
 
   UI.alarmsModal = () => {
@@ -1328,7 +1357,7 @@
         <div class="acts"><button class="btn" data-act="ackall">Acknowledge all</button><button class="btn primary" data-act="go:g-head">Open head end</button></div>
         <p class="legend-note">Red: critical. Amber: urgent. Grey: non-urgent.</p>`;
     };
-    UI.modal(render(), () => { const c = $('#modal-card'); const x = c.querySelector('.x').outerHTML; c.innerHTML = x + render(); });
+    UI.modal(render(), () => { const ph = document.querySelector('#phone .ph-scroll'); if (ph && OS.Hands && OS.Hands.phoneOpen) { ph.innerHTML = render(); return; } const c = $('#modal-card'); const x = c.querySelector('.x').outerHTML; c.innerHTML = x + render(); });
   };
 
   UI.breakModal = () => {

@@ -413,8 +413,10 @@
   /* ---------- The scene controller ---------- */
   const S = (OS.Scene = {
     open: false, kind: null, id: null, L: null, ver: -1, tool: 'hand', sel: null, carry: null, leadA: null, stack: [],
-    Z: { s: 1, x: 0, y: 0 }, opened: new Set(), meter: null, B: null,
+    Z: { s: 1, x: 0, y: 0 }, opened: new Set(), meter: null, B: null, place: null, eqId: null,
   });
+  const H = () => OS.Hands;
+  const say = (t, o) => { if (H()) H().say(t, o); };
 
   function els() {
     if ($('#scene')) return;
@@ -423,30 +425,18 @@
     sec.className = 'view';
     sec.hidden = true;
     sec.setAttribute('aria-label', 'On site');
-    sec.innerHTML = `<div class="room-head scene-head">
-        <button id="sc-back" class="btn back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Back</span></button>
-        <div class="rt"><small id="sc-where"></small><h2 id="sc-title"></h2></div>
-        <div id="sc-head-tools"></div>
-      </div>
-      <div class="scene-wrap" id="sc-wrap">
+    sec.innerHTML = `<div class="scene-wrap" id="sc-wrap">
         <div id="sc-stage"></div>
         <svg id="sc-over" xmlns="http://www.w3.org/2000/svg"></svg>
-        <div id="sc-tip" hidden></div>
         <div id="sc-meter" hidden></div>
-        <div class="zoomers"><button class="btn icon" id="sc-zin" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button><button class="btn icon" id="sc-zout" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button><button class="btn icon" id="sc-zfit" aria-label="Fit to screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
-        <div id="sc-door" hidden><div class="door-face"><div class="door-plate"></div><div class="door-handle"></div><div class="door-warn">⚠ 230 V</div><p>Tap to open the panel</p></div></div>
-      </div>
-      <nav id="sc-tray" aria-label="Tools"></nav>`;
+        <div id="sc-step" aria-hidden="true"><svg viewBox="0 0 60 26"><path d="M8 6l22 13L52 6" stroke="currentColor" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </div>`;
     $('#stage').appendChild(sec);
-    $('#sc-back').onclick = () => S.up();
-    $('#sc-zin').onclick = () => zoomBy(1.3);
-    $('#sc-zout').onclick = () => zoomBy(1 / 1.3);
-    $('#sc-zfit').onclick = () => fit(true);
-    $('#sc-door').onclick = () => openDoor();
     setupPointer($('#sc-wrap'));
     G.addEventListener('resize', () => { if (S.open) { fit(false); drawOver(); } });
+    // The phone's back gesture steps back, as Escape does.
+    G.addEventListener('popstate', () => { clearTimeout(S.backT); if (S.open && S.depth > 0) { S.depth--; S.up(true); } });
   }
-
   const TOOLS = [
     ['hand', 'Hand', '<path d="M8 13V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V5.5a1.5 1.5 0 013 0V13M17 13v-3a1.5 1.5 0 013 0v4c0 4-2.5 7-7 7s-6-2-8-6l-1.5-3a1.5 1.5 0 012.6-1.5L8 13"/>'],
     ['driver', 'Screwdriver', '<path d="M14.5 4.5l5 5M17 7l-7.5 7.5M9.5 14.5l-2 2M6 18l-2 2M7.5 16.5l2 2"/><rect x="12.5" y="2.5" width="4" height="9" rx="1.5" transform="rotate(45 14.5 7)"/>'],
@@ -455,158 +445,171 @@
     ['laptop', 'Laptop', '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>'],
   ];
   S.TOOLS = TOOLS;
-  function drawTray() {
-    $('#sc-tray').innerHTML = TOOLS.filter(([k]) => S.kind !== 'kit' || k === 'hand' || k === 'laptop').map(([k, l, ico]) => `<button class="tool ${k === 'laptop' ? (OS.Laptop && OS.Laptop.isOpen ? 'on' : '') : S.tool === k ? 'on' : ''}" data-tool="${k}" aria-label="${l}"><svg viewBox="0 0 24 24">${ico}</svg><span>${l}</span></button>`).join('');
-    for (const b of $('#sc-tray').children) b.onclick = () => pickTool(b.dataset.tool);
-  }
-  function pickTool(k) {
-    if (k === 'laptop') { OS.Laptop && OS.Laptop.toggle(); drawTray(); return; }
+  function drawTray() { if (H()) H().drawBag(); }
+  // The bag says which tool is in your hand.
+  S.toolChanged = (k) => pickTool(k, true);
+  function pickTool(k, fromBag) {
+    if (k === 'laptop') { if (OS.Laptop) OS.Laptop.toggle(); drawTray(); return; }
     S.tool = k;
+    if (H() && !fromBag && H().tool !== k) { H().tool = k; H().drawBag(); }
     S.carry = null;
     S.leadA = null;
+    if (!S.open) return;
     $('#sc-meter').hidden = k !== 'meter' && !(S.meter && (S.meter.red || S.meter.black));
-    if (k === 'meter') drawMeter();
+    if (k === 'meter' && S.kind === 'panel') drawMeter();
     $('#sc-wrap').dataset.tool = k;
-    drawTray();
     render(true);
-    hint(k === 'driver' ? 'Tap a core to pull it out of its terminal. Tap a loose core, then an empty terminal, to land it.' : k === 'lead' ? 'Tap two terminal screws to clip the jumper lead across them. Tap a clip to take it off.' : k === 'meter' ? 'Turn the dial, then tap two points for the red and black probes. Tap a probe to take it off.' : 'Tap a switch to operate it, or a terminal to find it on the laptop.');
   }
+  S.pickTool = (k) => pickTool(k);
 
   S.init = () => { els(); };
-  // Open a scene: a controller's panel. opts.focus: a terminal key to zoom to and select; opts.tool; opts.probe: [a, b].
+  // Going one step deeper: remember it, so the phone's back gesture comes back out.
+  function deeper() { try { history.pushState({ os: (S.depth || 0) + 1 }, ''); S.depth = (S.depth || 0) + 1; } catch (e) { /* sandboxed: no back gesture */ } }
+  function show(kind) {
+    els();
+    S.open = true;
+    S.kind = kind;
+    $('#overview').hidden = true;
+    $('#room').hidden = true;
+    $('#scene').hidden = false;
+    document.body.classList.add('in-scene');
+    document.body.dataset.scene = kind;
+    if (OS.UI.closeSheet) OS.UI.closeSheet();
+  }
+  // Walk forward into a part of what you see: the view swells towards it, then the new view takes over.
+  function walk(poly, then) {
+    const st = $('#sc-stage'), reduce = G.matchMedia && G.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!poly || reduce || !S.L) return then();
+    const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const r = $('#sc-wrap').getBoundingClientRect(), k = OS.clamp(Math.min(r.width / Math.max(40, (Math.max(...xs) - Math.min(...xs)) * S.Z.s), r.height / Math.max(40, (Math.max(...ys) - Math.min(...ys)) * S.Z.s)) * 0.55, 1.3, 3.2);
+    const ns = S.Z.s * k;
+    st.classList.add('walk');
+    S.Z.x = r.width / 2 - cx * ns; S.Z.y = r.height / 2 - cy * ns; S.Z.s = ns;
+    applyZ();
+    st.style.opacity = '0.25';
+    setTimeout(() => { st.classList.remove('walk'); st.style.opacity = ''; then(); }, 260);
+  }
+
+  // Stand in a room (or a cupboard, a ceiling void, at a desk): what you see from the doorway.
+  S.openPlace = (id, opts = {}) => {
+    const B = OS.UI.B;
+    if (!B || !OS.Rooms || !OS.Rooms.has(id)) return false;
+    if (!opts.keep) { S.stack = []; S.depth = 0; }
+    show('place');
+    S.B = B;
+    if (!S.meter || S.meter.B !== B) S.meter = new OS.Meter(B);
+    S.place = id;
+    S.eqId = null;
+    S.id = null;
+    S.sel = null;
+    S.key = '';
+    if (OS.Laptop) OS.Laptop.connect(null);
+    render(true);
+    fit(false, opts.look);
+    const def = OS.Rooms.places[id];
+    B.visited.add(def.key || id);
+    if (B.st) B.st['place:' + id] = true;
+    if (!opts.quiet && OS.Site && OS.Site.notes) {
+      const cell = OS.LAYOUT.flatMap((r) => r.cells).find((c) => c.id === id);
+      const n = cell ? OS.Site.notes(B, cell) : [];
+      say(n.length ? n.slice(0, 2) : [def.enter || 'You look around ' + (def.title || 'the room').toLowerCase() + '.'], { title: def.title });
+    }
+    return true;
+  };
+  // Stand in front of a piece of kit: in the room it is in, close enough to work its switches.
+  S.openKit = (id, opts = {}) => {
+    const B = OS.UI.B, spot = /^rs:/.test(id), eq = B && (B.eq[id] || (spot ? { id, name: 'The room sensor', type: 'spot', hands: {}, loc: S.place } : null));
+    if (!eq) return;
+    const here = S.place && OS.Rooms && OS.Rooms.has(S.place) ? S.place : eq.loc && OS.Rooms && OS.Rooms.has(eq.loc) ? eq.loc : null;
+    if (!opts.keep) S.stack = [];
+    if (here && here !== S.place) { S.place = here; S.stack = []; }
+    S.B = B;
+    if (!S.meter || S.meter.B !== B) S.meter = new OS.Meter(B);
+    const go = () => {
+      show(here ? 'kit' : 'kitold');
+      S.eqId = id;
+      S.id = eq.node && B.io && B.io.ctl[eq.node] ? eq.node : null;
+      S.sel = null;
+      S.carry = null;
+      S.leadA = null;
+      S.key = '';
+      if (B.st && !spot) { B.st['open:' + eq.type] = true; B.st['kit:' + id] = true; }
+      render(true);
+      fit(false);
+      if (OS.Laptop && !spot) { OS.Laptop.connect(null); if (S.id) OS.Laptop.pick = S.id; OS.Laptop.showEq(id, true); }
+      if (spot) { const z = B.eq[id.slice(3)]; if (!opts.quiet && z) say([`${z.id}'s room sensor. Its knob nudges the setpoint either way.`, `The label on it says ${OS.Kit.sensorLabel ? OS.Kit.sensorLabel(z) : '10k NTC'}.`], { quick: true }); }
+      else if (!opts.quiet) say(/^(netnode|fcp)$/.test(eq.type) ? `${eq.name}. The door handle takes your panel key.` : eq.name + (eq.hoa !== undefined || Object.keys(eq.hands || {}).length ? '. Its switches work by hand.' : '.'), { quick: true });
+    };
+    if (S.open && S.kind === 'place' && opts.from) { deeper(); walk(opts.from, go); } else { if (S.open && !opts.keep) deeper(); go(); }
+  };
+  // Open a controller's panel: the inside of it, door open, with your tools.
   S.openPanel = (id, opts = {}) => {
     const B = OS.UI.B;
     if (!B || !B.io || !B.io.ctl[id]) return;
     if (!opts.keep) S.stack = [];
-    els();
+    if (S.open && S.kind !== 'panel') deeper();
+    show('panel');
     S.B = B;
     if (!S.meter || S.meter.B !== B) S.meter = new OS.Meter(B);
     if (S.id !== id) S.meter.clear();
-    const nd = B.net.node(id);
-    S.open = true;
-    S.kind = 'panel';
     S.id = id;
     S.sel = opts.focus || null;
     S.carry = null;
     S.leadA = null;
-    S.backTo = opts.back !== undefined ? opts.back : OS.UI.cell ? OS.UI.cell.id : S.backTo;
-    S.ver = -1;
-    S.eqId = null;
-    $('#sc-head-tools').innerHTML = '';
-    hideCard();
-    $('#sc-title').textContent = nd.kind === 'fcu' ? `${id} controller box` : nd.kind === 'fc' ? `Floor control panel FCP-${nd.floor}` : nd.name.replace('Outstation ', '');
-    $('#sc-where').textContent = nd.kind === 'fcu' ? `Above the ceiling · Level ${nd.floor} ${nd.trunk.wing === 'N' ? 'north' : 'south'}` : `${id} · control panel`;
-    $('#overview').hidden = true;
-    $('#room').hidden = true;
-    $('#scene').hidden = false;
-    document.body.classList.add('in-scene');
-    if (OS.UI.closeSheet) OS.UI.closeSheet();
-    if (OS.UI.closeModal && !$('#modal').hidden) OS.UI.closeModal();
-    if (B.st) { B.st['panel:' + id] = true; B.st['ctlL:' + id] = true; }
-    render(true);
-    S.tool = opts.tool || (S.tool === 'laptop' ? 'hand' : S.tool);
-    pickTool(S.tool);
-    fit(false);
-    if (opts.focus) setTimeout(() => focusChan(opts.focus), S.opened.has(id) ? 60 : 900);
-    if (opts.probe && S.meter) { S.meter.setMode(opts.mode || 'vdc'); S.meter.place('red', opts.probe[0]); S.meter.place('black', opts.probe[1]); $('#sc-meter').hidden = false; drawMeter(); }
-    // The door: shut the first time, then you have opened it.
-    const door = $('#sc-door');
-    door.hidden = S.opened.has(id);
-    door.classList.remove('open');
-    door.querySelector('.door-plate').innerHTML = `<b>${esc(id)}</b><span>${esc(nd.kind === 'fcu' ? 'FCU CONTROLLER' : nd.kind === 'fc' ? 'FLOOR CONTROL PANEL' : 'BMS OUTSTATION')}</span>`;
-    door.classList.toggle('lid', nd.kind === 'fcu');
-    if (OS.Laptop) OS.Laptop.connect(id, 'service');
-    if (OS.Laptop && opts.laptop) OS.Laptop.open(opts.laptop);
-  };
-  // Stand in front of a piece of kit: its own switches, levers and lamps (js/kit.js).
-  S.openKit = (id, opts = {}) => {
-    const B = OS.UI.B, eq = B && B.eq[id];
-    if (!eq || !OS.Kit) return;
-    if (!opts.keep) S.stack = [];
-    els();
-    S.B = B;
-    if (!S.meter || S.meter.B !== B) S.meter = new OS.Meter(B);
-    S.open = true;
-    S.kind = 'kit';
-    S.eqId = id;
-    S.id = eq.node && B.io && B.io.ctl[eq.node] ? eq.node : null;
-    S.sel = null;
-    S.carry = null;
-    S.leadA = null;
-    if (!$('#scene').hidden && S.backTo) { /* keep where we came from */ } else S.backTo = OS.UI.cell ? OS.UI.cell.id : null;
     S.ver = -1;
     S.key = '';
-    const info = (OS.INFO && OS.INFO[eq.type]) || {};
-    $('#sc-title').textContent = eq.name;
-    $('#sc-where').textContent = (info.title || eq.type) + (eq.node ? ' · wired to ' + eq.node : '');
-    $('#overview').hidden = true;
-    $('#room').hidden = true;
-    $('#scene').hidden = false;
-    $('#sc-door').hidden = true;
-    $('#sc-meter').hidden = true;
-    document.body.classList.add('in-scene');
-    if (OS.UI.closeSheet) OS.UI.closeSheet();
-    if (B.st) { B.st['open:' + eq.type] = true; B.st['kit:' + id] = true; }
-    S.tool = 'hand';
-    $('#sc-wrap').dataset.tool = 'hand';
-    drawKitHead(eq);
-    drawTray();
+    if (B.st) { B.st['panel:' + id] = true; B.st['ctlL:' + id] = true; }
+    S.opened.add(id);
     render(true);
+    pickTool(opts.tool || (H() ? H().tool : S.tool));
     fit(false);
-    hideCard();
-    // The laptop looks at this kit's controller (over the network until you plug in at its panel).
-    if (OS.Laptop) { OS.Laptop.connect(null); if (S.id) OS.Laptop.pick = S.id; OS.Laptop.showEq(id, true); }
-    hint(OS.Kit.drills && OS.Kit.drills(eq) ? 'Tap a section to stand in front of it. Its switches work by hand.' : 'Tap a switch, lever or handwheel to work it by hand. Tap the kit itself to look it over.');
+    if (opts.focus) setTimeout(() => focusChan(opts.focus), 60);
+    if (opts.probe && S.meter) { S.meter.setMode(opts.mode || 'vdc'); S.meter.place('red', opts.probe[0]); S.meter.place('black', opts.probe[1]); $('#sc-meter').hidden = false; drawMeter(); }
+    // Plugged into the service port, the laptop shows this controller's I/O.
+    if (OS.Laptop) { OS.Laptop.app = 'io'; OS.Laptop.connect(id, 'service'); }
+    if (OS.Laptop && opts.laptop) OS.Laptop.open(opts.laptop);
+    const nd = B.net.node(id);
+    if (!opts.quiet) say(nd.kind === 'fcu' ? `${id}'s controller box, cover off.` : `${nd.kind === 'fc' ? 'FCP-' + nd.floor : id}, door open. Your laptop plugs into the service port.`, { quick: true });
   };
-  function drawKitHead(eq) {
-    const B = S.B, hasPanel = !!(B.io && B.io.termsOf(eq.id).length);
-    $('#sc-head-tools').innerHTML = `${hasPanel ? `<button class="btn small" data-kit="panel">${eq.type === 'fcu' ? 'Controller box' : 'Its panel'}</button>` : ''}<button class="btn small" data-kit="inspect">Look it over</button><button class="btn small warn" data-kit="repair">${eq.type === 'filter' ? 'Change the filters' : eq.type === 'lifts' ? 'Call the lift engineer' : 'Call a specialist'}</button><button class="btn small icon" data-kit="info" aria-label="What is this?">?</button>`;
-    for (const b of $('#sc-head-tools').querySelectorAll('[data-kit]')) b.onclick = () => kitAct(b.dataset.kit);
-  }
-  function kitAct(a) {
-    const B = S.B, eq = B.eq[S.eqId];
+  // What a tap on a thing does, when it is not a switch: look at it, read its plate, ring its service number.
+  function kitAct(a, eid) {
+    const B = S.B, eq = B.eq[eid || S.eqId];
     if (!eq) return;
     if (a === 'panel') {
       const ts = B.io.termsOf(eq.id);
-      if (ts.length) { S.stack.push({ kind: 'kit', id: eq.id }); S.openPanel(ts[0].ctl, { focus: ts[0].key, back: S.backTo, keep: true }); }
+      if (ts.length) { S.stack.push({ kind: S.kind, id: eq.id }); S.openPanel(ts[0].ctl, { focus: ts[0].key, keep: true }); }
       return;
     }
     if (a === 'inspect') {
       if (B.st) B.st['insp:' + eq.id] = true;
-      showCard(`<b>You look ${eq.name} over</b><ul>${eq.inspect().map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`);
+      say(eq.inspect(), { title: 'You look ' + eq.id + ' over' });
       return;
     }
     if (a === 'repair') {
       if (B.trail) B.trail.act(`Called a specialist out to ${eq.id}`, { eq: eq.id });
       const r = eq.repair();
-      showCard(`<b>${r.ok ? 'Fixed' : 'No fault found'}</b><p>${esc(r.text)}</p>`, !r.ok);
+      say(r.text, { title: r.ok ? 'The engineer fixes it' : 'No fault found', bad: !r.ok, good: r.ok });
       render(true);
       return;
     }
     if (a === 'info') {
       const info = (OS.INFO && OS.INFO[eq.type]) || {};
-      showCard(info.what ? `<b>${esc(info.title || eq.type)}</b><p>${esc(info.what)}</p><p><b>On the BMS:</b> ${esc(info.bms)}</p><p class="tip">${esc(info.tip)}</p>` : `<b>${esc(eq.name)}</b>`);
+      say(info.what ? [info.what, 'On the BMS: ' + info.bms] : [eq.name], { title: (info.title || eq.type) + ' · ' + eq.id });
     }
   }
-  function showCard(html, bad) {
-    let c = $('#sc-card');
-    if (!c) { c = document.createElement('div'); c.id = 'sc-card'; $('#sc-wrap').appendChild(c); c.addEventListener('click', (e) => { if (e.target.closest('[data-x]')) hideCard(); }); }
-    c.className = bad ? 'bad' : '';
-    c.innerHTML = `<button class="btn icon x" data-x="1" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>${html}`;
-    c.hidden = false;
-  }
-  function hideCard() { const c = $('#sc-card'); if (c) c.hidden = true; }
   S.kitAct = (a) => kitAct(a);
-  function openDoor() {
-    const door = $('#sc-door');
-    door.classList.add('open');
-    S.opened.add(S.id);
-    setTimeout(() => { door.hidden = true; }, 650);
-  }
-  // Back: up one level (a part to its unit, a panel to the kit it was opened from), else out to the room.
-  S.up = () => {
+  // Back: from a panel to what it was opened from, from kit to the room, from the room out to the building.
+  S.up = (fromHistory) => {
+    if (!fromHistory && S.depth > 0) {
+      // Step back through the browser's history so the phone's back gesture agrees; if it never comes back, step anyway.
+      try { history.back(); S.backT = setTimeout(() => { if (S.depth > 0) { S.depth--; S.up(true); } }, 250); return; } catch (e) { S.depth = 0; }
+    }
     const prev = S.stack.pop();
-    if (prev && prev.kind === 'kit' && S.B && S.B.eq[prev.id]) return S.openKit(prev.id, { keep: true });
+    if (prev && (prev.kind === 'kit' || prev.kind === 'kitold') && S.B && (S.B.eq[prev.id] || /^rs:/.test(prev.id))) return S.openKit(prev.id, { keep: true, quiet: true });
+    if (S.kind !== 'place' && S.place && OS.Rooms.has(S.place)) return S.openPlace(S.place, { keep: true, quiet: true });
+    if (prev && prev.kind === 'place' && OS.Rooms.has(prev.id)) return S.openPlace(prev.id, { keep: true, quiet: true });
+    const def = S.place && OS.Rooms.places[S.place];
+    if (def && def.parent && OS.Rooms.has(def.parent)) return S.openPlace(def.parent, { quiet: true });
     S.close();
   };
   S.close = (silent) => {
@@ -616,22 +619,48 @@
     if (S.meter) { S.meter.clear(); }
     $('#scene').hidden = true;
     document.body.classList.remove('in-scene');
+    delete document.body.dataset.scene;
     $('#sc-meter').hidden = true;
     if (OS.Laptop) OS.Laptop.connect(null);
-    hideCard();
     S.kind = null;
+    S.place = null;
     if (silent) return;
-    const back = S.backTo;
-    if (back) { OS.UI.cell = null; OS.UI.openCell(back, false); }
-    else { $('#overview').hidden = false; OS.UI.updateOverview(true); }
+    OS.UI.toOverview();
   };
-  S.reset = () => { if (S.open) S.close(); S.opened = new Set(); S.meter = null; };
+  S.reset = () => { if (S.open) S.close(true); S.opened = new Set(); S.meter = null; };
 
-  // Draw (or redraw after the wiring changed) the panel.
+  // Draw (or redraw after something changed) what you are looking at.
+  function handKey() {
+    const B = S.B;
+    let k = '';
+    for (const id in B.eq) { const e = B.eq[id]; if ((S.place && e.loc !== S.place) || (!e.hand || !Object.keys(e.hand).length) && e.hoa === undefined && !e.faults) continue; k += id + JSON.stringify(e.hand || 0) + (e.hoa || '') + (e.manualClosed ? 1 : 0) + (e.faults && (e.faults.polarity || e.faults.noTerm) ? 1 : 0) + ';'; }
+    return k;
+  }
   function render(force) {
     if (!S.open) return;
     const B = S.B, io = B.io;
-    if (S.kind === 'kit') {
+    if (S.kind === 'place' || S.kind === 'kit') {
+      const r = $('#sc-wrap').getBoundingClientRect(), portrait = r.width < r.height;
+      const k2 = [S.kind, S.place, S.eqId, handKey(), portrait, io ? io.ver : 0, B.fire.active, S.tool].join('|');
+      if (!force && k2 === S.key) return;
+      S.key = k2;
+      // A room is wider than a phone: you look around it. Close up, the view is the shape of the screen.
+      const asp = r.width && r.height ? r.width / r.height : 1.6, kitView = S.kind === 'kit';
+      const W = kitView ? (asp >= 1 ? 1600 : Math.round(1600 * asp)) : 1600, Hh = kitView ? (asp >= 1 ? Math.round(1600 / asp) : 1600) : 1000;
+      const D = OS.Rooms.render(B, S.place, { W, H: Hh, focus: kitView ? S.eqId : null });
+      if (!D) return;
+      S.L = { w: D.W, h: D.H, pins: {}, chan: {}, hits: D.hits, parts: {}, poly: true, boxes: D.boxes };
+      const st = $('#sc-stage');
+      st.innerHTML = D.svg;
+      st.style.width = D.W + 'px';
+      st.style.height = D.H + 'px';
+      S.binder = OS.UI.makeBinder(st, B, D.G);
+      S.binder();
+      applyZ();
+      drawOver();
+      return;
+    }
+    if (S.kind === 'kitold') {
       const eq = B.eq[S.eqId], portrait = $('#sc-wrap').getBoundingClientRect().width < 620;
       const k2 = [JSON.stringify(eq.hand), eq.hoa, portrait, (eq.actions ? eq.actions() : []).filter((a) => a.show !== false).map((a) => a.label).join(), S.sel].join('|');
       if (!force && k2 === S.key) return;
@@ -663,11 +692,26 @@
   }
 
   /* ---------- Pan and zoom ---------- */
-  function applyZ() { const Z = S.Z; $('#sc-stage').style.transform = `translate(${Z.x}px,${Z.y}px) scale(${Z.s})`; }
-  function fit(anim) {
+  // In a room you look around it: the view always fills the screen. A panel or a sheet of kit fits inside it.
+  const coverS = () => { const r = $('#sc-wrap').getBoundingClientRect(), L = S.L; return r.width && L ? Math.max(r.width / L.w, r.height / L.h) : 1; };
+  function clampZ() {
+    const L = S.L, Z = S.Z;
+    if (!L || !L.poly) return;
+    const r = $('#sc-wrap').getBoundingClientRect(), c = coverS();
+    if (Z.s < c) Z.s = c;
+    Z.x = OS.clamp(Z.x, r.width - L.w * Z.s, 0);
+    Z.y = OS.clamp(Z.y, r.height - L.h * Z.s, 0);
+  }
+  function applyZ() { clampZ(); const Z = S.Z; $('#sc-stage').style.transform = `translate(${Z.x}px,${Z.y}px) scale(${Z.s})`; }
+  function fit(anim, look) {
     const r = $('#sc-wrap').getBoundingClientRect(), L = S.L;
     if (!r.width || !L) return;
-    const pad = 10, bottom = 74;
+    if (L.poly) {
+      const s = coverS(), lx = look == null ? 0.5 : look;
+      zoomTo({ s, x: r.width / 2 - L.w * s * lx, y: (r.height - L.h * s) / 2 }, anim);
+      return;
+    }
+    const pad = 10, bottom = 10;
     const s = Math.min((r.width - 2 * pad) / L.w, (r.height - bottom - pad) / L.h);
     zoomTo({ s, x: (r.width - L.w * s) / 2, y: pad + Math.max(0, (r.height - bottom - pad - L.h * s) / 2) }, anim);
   }
@@ -702,11 +746,26 @@
   S.focus = (key) => { if (S.open) focusChan(key); };
   // Where a pin is on the screen (for tests and hints): client coordinates.
   S.screenOf = (pin) => { const P = S.L && S.L.pins[pin]; if (!P) return null; const r = $('#sc-wrap').getBoundingClientRect(), q = toScreen(P.x, P.y); return { x: r.left + q.x, y: r.top + q.y }; };
+  // What a tap at a screen point would land on (for tests).
+  S.applyZ = () => applyZ();
+  S.refit = () => fit(true);
+  S.hitAtScreen = (x, y) => { const h = hitAt(x, y); return h ? { act: h.act, eq: h.eq, terms: h.terms, kind: h.kind, low: !!h.low } : null; };
   S.screenOfHit = (kind) => { const h = S.L && S.L.hits.find((x) => x.kind === kind); if (!h) return null; const r = $('#sc-wrap').getBoundingClientRect(), q = toScreen(h.x + h.w / 2, h.y + h.h / 2); return { x: r.left + q.x, y: r.top + q.y }; };
   S.pickTool = (k) => pickTool(k);
   // A kit control on the screen, and the kit's own buttons (for tests).
-  S.screenOfAct = (act) => { const h = S.L && S.L.hits.find((x) => x.act === act); if (!h) return null; const r = $('#sc-wrap').getBoundingClientRect(), q = toScreen(h.x + h.w / 2, h.y + h.h / 2); return { x: r.left + q.x, y: r.top + q.y }; };
-  S.kitActs = () => { const eq = S.B && S.B.eq[S.eqId]; if (!eq || !S.L) return []; const acts = eq.actions(); return S.L.hits.filter((h) => /^act:/.test(h.act || '')).map((h) => ({ act: h.act, label: (acts[+h.act.slice(4)] || {}).label })); };
+  // Where a tap target is on screen; in a room, look round until it is in view (for tests and hints).
+  const centreOf = (h) => { if (!h.poly) return { x: h.x + h.w / 2, y: h.y + h.h / 2 }; const xs = h.poly.map((q) => q[0]), ys = h.poly.map((q) => q[1]); return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 }; };
+  S.screenOfAct = (act, eqId) => {
+    const hs = S.L ? S.L.hits.filter((x) => x.act === act && (!eqId || x.eq === eqId)) : [];
+    if (!hs.length) return null;
+    const area = (h) => { if (!h.poly) return h.w * h.h; const xs = h.poly.map((q) => q[0]), ys = h.poly.map((q) => q[1]); return (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)); };
+    const h = hs.sort((a, b) => area(a) - area(b))[0], c = centreOf(h), r = $('#sc-wrap').getBoundingClientRect();
+    let q = toScreen(c.x, c.y);
+    if (S.L.poly && (q.x < 30 || q.x > r.width - 30 || q.y < 30 || q.y > r.height - 30)) { S.Z.x += r.width / 2 - q.x; S.Z.y += r.height / 2 - q.y; applyZ(); q = toScreen(c.x, c.y); }
+    const hit = hitAt(r.left + q.x, r.top + q.y);
+    return { x: r.left + q.x, y: r.top + q.y, ok: !!hit && hit.act === act };
+  };
+  S.kitActs = () => { if (!S.L) return []; return S.L.hits.filter((h) => /^act:/.test(h.act || '')).map((h) => { const eq = S.B.eq[h.eq || S.eqId]; return { act: h.act, eq: eq && eq.id, label: eq ? ((eq.actions() || [])[+h.act.slice(4)] || {}).label : '' }; }); };
   const toScene = (cx, cy) => { const r = $('#sc-wrap').getBoundingClientRect(); return { x: (cx - r.left - S.Z.x) / S.Z.s, y: (cy - r.top - S.Z.y) / S.Z.s }; };
   const toScreen = (x, y) => ({ x: S.Z.x + x * S.Z.s, y: S.Z.y + y * S.Z.s });
 
@@ -714,6 +773,17 @@
   function hitAt(cx, cy) {
     const L = S.L;
     if (!L) return null;
+    if (L.poly) {
+      const p = toScene(cx, cy), pad = Math.max(4, 12 / S.Z.s);
+      let best = null;
+      for (const h of L.hits) {
+        const xs = h.poly.map((q) => q[0]), ys = h.poly.map((q) => q[1]);
+        const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
+        if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
+        if (!best || (h.low ? 1 : 0) < (best.low ? 1 : 0) || ((h.low ? 1 : 0) === (best.low ? 1 : 0) && h.d < best.d)) best = h;
+      }
+      return best;
+    }
     const p = toScene(cx, cy), rad = Math.max(7, 20 / S.Z.s);
     // Probes first (they sit on top, in screen space) — but only when you are holding the meter.
     const r = $('#sc-wrap').getBoundingClientRect();
@@ -741,7 +811,8 @@
     const pts = new Map();
     let g = null; // the gesture in progress
     wrap.addEventListener('pointerdown', (e) => {
-      if (!S.open || e.target.closest('.zoomers,#sc-meter,#sc-door')) return;
+      if (!S.open || e.target.closest('#sc-meter')) return;
+      if (e.target.closest('#sc-step')) { S.stepTap = true; return; }
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 1) g = { x0: e.clientX, y0: e.clientY, Z: { ...S.Z }, moved: false, hit: hitAt(e.clientX, e.clientY), id: e.pointerId };
       else if (g) { g.pinch = { d: dist(), Z: { ...S.Z }, c: mid() }; g.moved = true; g.hit = null; }
@@ -775,6 +846,7 @@
       drawOver();
     });
     const end = (e) => {
+      if (S.stepTap) { S.stepTap = false; if (e.target.closest && e.target.closest('#sc-step')) S.up(); return; }
       if (!pts.has(e.pointerId)) return;
       pts.delete(e.pointerId);
       if (!g) return;
@@ -860,7 +932,8 @@
 
   function tap(h, cx, cy) {
     const B = S.B, io = B.io, tool = S.tool;
-    if (S.kind === 'kit') {
+    if (S.kind === 'place' || S.kind === 'kit') return tapWorld(h, cx, cy);
+    if (S.kind === 'kitold') {
       if (!h || h.kind !== 'kit') return;
       const eq = B.eq[S.eqId];
       if (h.act === 'body') return kitAct('inspect');
@@ -929,6 +1002,97 @@
       else if (key) { const t = io.byKey[key]; hint(t.spare ? `${t.name}: spare.` : `${t.name}: ${t.dev} — ${t.desc}.`); }
     }
   }
+
+  /* ---------- In a room, or close up to kit ---------- */
+  const TOOLACT = { water: { leak: /pour water/i }, spray: { froststat: /freeze/i } };
+  function tapWorld(h, cx, cy) {
+    const B = S.B, tool = S.tool;
+    if (!h) {
+      if (tool === 'thermo') return thermo(null);
+      if (S.kind === 'kit') { const r = $('#sc-wrap').getBoundingClientRect(); if (cy - r.top > r.height * 0.82) return S.up(); }
+      return;
+    }
+    const a = h.act || '';
+    if (h.terms) return termTap(h);
+    const eid = h.eq || (/^(kit|look|plate|sticker):/.test(a) ? a.split(':').slice(1).join(':') : null);
+    if (tool === 'thermo') return thermo(eid && B.eq[eid]);
+    if ((tool === 'water' || tool === 'spray') && eid && B.eq[eid]) {
+      const eq = B.eq[eid], re = (TOOLACT[tool] || {})[eq.type];
+      if (S.kind === 'place') return S.openKit(eid, { from: h.poly });
+      const i = re ? (eq.actions ? eq.actions() : []).findIndex((x) => re.test(x.label)) : -1;
+      if (i < 0) return say(tool === 'water' ? 'Best not pour water on that.' : 'Freeze spray is for frost thermostats.', { quick: true });
+      return handAct({ act: 'act:' + i, eq: eid, say: tool === 'water' ? 'You pour some water onto it.' : 'You give the capillary a long blast of freeze spray.' });
+    }
+    // From one piece of kit to a part of it (a section of the AHU): Back comes up a level at a time.
+    if (a.startsWith('kit:') && S.kind === 'kit' && S.eqId) { S.stack.push({ kind: 'kit', id: S.eqId }); return S.openKit(a.slice(4), { keep: true }); }
+    if (a.startsWith('kit:')) return S.openKit(a.slice(4), { from: h.poly });
+    if (a.startsWith('spot:')) { if (h.say) say(h.say, { quick: true }); return S.openKit(a.slice(5), { from: h.poly, quiet: false }); }
+    if (a.startsWith('screen:')) { if (h.say) say(h.say, { quick: true }); return OS.UI.openScreen(S.place); }
+    if (a.startsWith('look:')) return kitAct('inspect', a.slice(5));
+    if (a.startsWith('plate:')) return kitAct('info', a.slice(6));
+    if (a.startsWith('sticker:')) return callOut(a.slice(8));
+    if (a.startsWith('panel:')) { if (h.say) say(h.say, { quick: true }); S.stack.push({ kind: S.kind, id: S.eqId }); return S.openPanel(a.slice(6), { keep: true, quiet: !!h.say }); }
+    if (a === 'exit') return S.close();
+    if (a.startsWith('go:')) { const to = a.slice(3); if (OS.Rooms.has(to)) return S.openPlace(to); S.close(true); return OS.UI.goLoc(to); }
+    if (a.startsWith('place:')) { if (h.say) say(h.say, { quick: true }); S.stack.push({ kind: 'place', id: S.place }); deeper(); return S.openPlace(a.slice(6), { keep: true, quiet: !!h.say }); }
+    if (a.startsWith('callpoint:')) return OS.UI.doAct(a);
+    if (a === 'about') { const def = OS.Rooms.places[S.place] || {}; return say(def.about || aboutOf(S.place), { title: (def.title || '') + ' · schematic' }); }
+    if (/^(hoa|iso|shut|pos|opt|act):/.test(a) && h.eq) return handAct(h);
+    if (a.startsWith('do:') && OS.UI.doAct) return OS.UI.doAct(a.slice(3));
+  }
+  // The room's note, from its BMS view, for the framed schematic on the wall.
+  function aboutOf(id) {
+    try {
+      const cell = OS.LAYOUT.flatMap((r) => r.cells).find((c) => c.id === id), v = OS.VIEWS[cell.view](S.B, OS.UI, cell);
+      const m = /<p class="note">([\s\S]*?)<\/p>/.exec(v.side ? v.side() : '');
+      return m ? m[1].replace(/<[^>]+>/g, '') : v.title;
+    } catch (e) { return 'A schematic of the plant in this room.'; }
+  }
+  // Working something by hand: the switch, lever or button does what it would, and its knock-on effects follow.
+  function handAct(h) {
+    const B = S.B, eq = B.eq[h.eq];
+    if (!eq) return;
+    if (h.needMan && (eq.hand[h.needMan] == null)) return say('The knob will not turn: press the declutch button first.', { quick: true });
+    const before = JSON.stringify([eq.hand, eq.hoa]);
+    let text = '';
+    if (B.trail) B.trail.act('…', { eq: eq.id, loc: eq.loc });
+    try { text = OS.Kit.act(B, eq, h.act); } catch (e) { text = ''; }
+    if (B.trail && B.trail.cur) B.trail.cur.text = text || 'Worked ' + eq.id + ' by hand';
+    if (B.st && JSON.stringify([eq.hand, eq.hoa]) !== before) B.st['hand:' + eq.id] = true;
+    const res = text && /— /.test(text) ? text.split('— ').pop() : '';
+    say(h.say ? (res && /^act:/.test(h.act) ? [h.say, res] : h.say) : res || text, { quick: true });
+    render(true);
+  }
+  // A sensor's terminals: the screwdriver lifts a core or lands it again, the jumper lead bridges the two.
+  function termTap(h) {
+    const B = S.B, eq = B.eq[h.eq], k = h.terms, d = (eq.hands || {})[k] || {}, cur = eq.hand[k];
+    const canShort = d.kind === 'sens' && (d.opts || ['open', 'short']).includes('short');
+    if (S.tool === 'driver') return handAct({ act: `opt:${k}:${cur === 'open' ? '' : 'open'}`, eq: eq.id, say: cur === 'open' ? 'You land the core back in terminal 1 and tighten the screw.' : 'You undo terminal 1 and lift the core out.' });
+    if (S.tool === 'lead') {
+      if (!canShort) return say('No point bridging that one.', { quick: true });
+      return handAct({ act: `opt:${k}:${cur === 'short' ? '' : 'short'}`, eq: eq.id, say: cur === 'short' ? 'You unclip the jumper lead.' : 'You clip the jumper lead across terminals 1 and 2.' });
+    }
+    say(cur === 'open' ? 'One core is out of its terminal. Your screwdriver will land it again.' : cur === 'short' ? 'Someone has clipped a lead across the terminals.' : 'Two cores in terminals 1 and 2. Your screwdriver lifts one; a jumper lead bridges them.', { quick: true });
+  }
+  // Your thermometer, pointed at something (or at the room).
+  function thermo(eq) {
+    const B = S.B, K = OS.Kit;
+    if (eq && K.trueOf) { const v = K.trueOf(eq); if (v != null) return say(`Your thermometer at ${eq.id}: ${OS.f1(v)} ${/DSP|DPT/.test(eq.id) ? 'Pa' : /LS-/.test(eq.id) ? '%' : '°C'}.`, { quick: true }); }
+    if (eq && eq.type === 'boiler') return say(`The flow off ${eq.id} is ${OS.f1(eq.Tf != null ? eq.Tf : B.lthw.T)} °C.`, { quick: true });
+    if (eq && eq.type === 'fcu') return say(`It is ${OS.f1(eq.T)} °C under ${eq.id}.`, { quick: true });
+    const def = OS.Rooms.places[S.place] || {};
+    const t = def.temp ? def.temp(B) : null;
+    say(t != null ? `Your thermometer: ${OS.f1(t)} °C in here.` : 'Nothing much to measure there.', { quick: true });
+  }
+  // Ring the number on the service sticker: an engineer comes and has a look.
+  function callOut(id) {
+    const B = S.B, eq = B.eq[id], UI = OS.UI;
+    if (!eq || !H()) return;
+    const who = eq.type === 'boiler' ? 'the boiler engineer' : eq.type === 'filter' ? 'the filter contractor' : eq.type === 'lifts' ? 'the lift engineer' : 'a specialist';
+    H().app = 'call';
+    H().phoneShow(`<div class="ph-call"><div class="ph-av">☎</div><b>Service line</b><p>Number from the sticker on ${OS.Props ? id : id}</p><p class="note">Ask ${who} to come and look at ${id}? A callout that finds nothing counts against you.</p><div class="acts"><button class="btn" data-m="close">Not yet</button><button class="btn primary" data-m="call">Call them</button></div></div>`, null, 'Phone');
+    UI.modalHandler = (m) => { if (m === 'call') { H().phoneClose(); kitAct('repair', id); } };
+  }
   function screwTurn(pin) {
     const P = S.L.pins[pin];
     if (!P) return;
@@ -966,14 +1130,7 @@
     render(true);
   }
 
-  function hint(text) {
-    const tip = $('#sc-tip');
-    if (!tip) return;
-    tip.textContent = text;
-    tip.hidden = !text;
-    clearTimeout(S.tipT);
-    S.tipT = setTimeout(() => { tip.hidden = true; }, 5200);
-  }
+  function hint(text) { if (text) say(text, { quick: true }); }
   S.hint = hint;
 
   /* ---------- The overlay: probes and their leads, a core in your hand, a jumper half-clipped ---------- */

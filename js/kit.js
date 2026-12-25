@@ -29,6 +29,10 @@
     return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(w / 560).toFixed(4)})">${body}</g>`;
   };
   K.defs = () => defs();
+  K.defsInner = () => defs().replace(/^\s*<defs>|<\/defs>\s*$/g, '');
+  // A kind's drawing on its own, for the face of a box in a room (js/props.js): c = { g, raw, hit }.
+  K.art = (eq, c) => { const kind = ART[eq.type] || 'cabinet'; try { return (KINDS[kind] || KINDS.cabinet)(eq, c); } catch (e) { return ''; } };
+  K.sensorLabel = (eq) => sensorType(eq) || '10k NTC';
   K.running = (eq) => running(eq);
   K.tripped = (eq) => tripped(eq);
   // Kit drawn with parts you can step into (the AHU's sections, the sump's pumps).

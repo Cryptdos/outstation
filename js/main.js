@@ -22,6 +22,7 @@
 
   function setPaused(p) {
     paused = p;
+    document.body.classList.toggle('paused', p);
     $('#pause-ico').setAttribute('d', p ? 'M8 5l11 7-11 7z' : 'M7 5h3v14H7zM14 5h3v14h-3z');
     $('#b-pause').setAttribute('aria-label', p ? 'Play' : 'Pause');
   }
@@ -47,6 +48,7 @@
     requestAnimationFrame(loop);
   }
 
+  OS.Main = { setPaused: (p) => setPaused(p), get paused() { return paused; } };
   function boot(data) {
     UI.init();
     UI.onStart = (sc) => start(sc);
