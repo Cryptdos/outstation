@@ -26,7 +26,8 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     page.on('console', (m) => { if (m.type() === 'error') errs.push(`[${name}] console: ${m.text()}`); });
     const tap = async (x, y) => { if (mob) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y); await page.waitForTimeout(260); };
     const tapPin = async (pin) => { const p = await page.evaluate((pn) => OS.Scene.screenOf(pn), pin); if (!p) return check('on screen: ' + pin, false); await tap(p.x, p.y); };
-    const tapSel = async (sel) => { const el = await page.$(sel); if (!el) return check('found ' + sel, false); await el.scrollIntoViewIfNeeded(); const b = await el.boundingBox(); await tap(b.x + b.width / 2, b.y + b.height / 2); };
+    // A phone notification banner can sit over the laptop's top rows for a few seconds: swipe it away first, as you would.
+    const tapSel = async (sel) => { if (/lt-|#laptop/.test(sel)) await page.evaluate(() => document.querySelectorAll('#notes .note').forEach((n) => n.remove())); const el = await page.$(sel); if (!el) return check('found ' + sel, false); await el.scrollIntoViewIfNeeded(); const b = await el.boundingBox(); await tap(b.x + b.width / 2, b.y + b.height / 2); };
     const scenario = async (id) => { await page.evaluate((i) => { OS.UI.closeModal(); OS.UI.onStart(OS.SCENARIOS.find((s) => s.id === i)); OS.UI.closeModal(); }, id); await page.waitForTimeout(400); };
     const speed = (v) => page.evaluate((x) => { const s = document.getElementById('speed'); s.value = String(x); s.dispatchEvent(new Event('change')); }, v);
     const door = async () => { await page.waitForTimeout(200); };

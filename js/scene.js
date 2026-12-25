@@ -1100,6 +1100,14 @@
       return handAct({ act: 'act:' + i, eq: eid, say: tool === 'water' ? 'You pour some water onto it.' : 'You give the capillary a long blast of freeze spray.' });
     }
     // From one piece of kit to a part of it (a section of the AHU): Back comes up a level at a time.
+    if (a.startsWith('page:')) {
+      const m = B.eq[a.slice(5)], pages = m && OS.Props.pagesOf && OS.Props.pagesOf(m);
+      if (!pages) return;
+      m.page = ((m.page || 0) + 1) % pages.length;
+      const [lab, fn] = pages[m.page];
+      if (S.binder) S.binder();
+      return say(`You press the button on ${m.id}. ${lab[0] + lab.slice(1).toLowerCase()}: ${fn()}.`, { quick: true, more: OS.Explain ? () => OS.Explain.kit(m) : null });
+    }
     if (a.startsWith('gauge:')) {
       const g = B.eq[a.slice(6)];
       if (!g || !OS.Props.gaugeBar) return;

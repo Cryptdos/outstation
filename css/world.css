@@ -125,23 +125,29 @@ body.diegetic #sc-meter { left: 10px; bottom: 44px; }
 @keyframes notein { from { transform: translateY(-24px); opacity: 0; } }
 @media (max-width: 720px) { #notes { width: calc(100vw - 80px); left: 8px; transform: none; } }
 
-/* The laptop, put down beside you with its lead plugged in. */
-body.diegetic .laptop { top: auto; right: 14px; bottom: calc(var(--bagH) + 6px); width: 470px; height: min(600px, calc(100dvh - var(--bagH) - 20px)); }
-body.diegetic .lt-screen { border: 12px solid #1f2427; border-bottom-width: 14px; border-radius: 16px 16px 4px 4px; }
-body.diegetic .lt-base { height: 22px; margin: 0 -22px; background: linear-gradient(#41494e, #262c30 55%, #15191b); border-radius: 0 0 20px 20px; clip-path: polygon(3% 0, 97% 0, 100% 100%, 0 100%); }
-body.diegetic .lt-base i { width: 110px; height: 6px; }
+/* The laptop: raised in front of you like a tablet, the scene dimmed behind it. Flip it down to get back to work:
+   tap the laptop in the bag, the dimmed edge, or press Escape. */
+#lt-back { position: fixed; left: 0; right: 0; top: 0; bottom: calc(var(--bagH) + env(safe-area-inset-bottom)); z-index: 35; background: rgba(3, 6, 8, .62); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); border: 0; padding: 0; cursor: pointer; animation: ltback .2s ease-out; }
+#lt-back[hidden] { display: none; }
+@keyframes ltback { from { opacity: 0; } }
+body.diegetic .laptop { z-index: 36; left: 50%; right: auto; top: calc((100dvh - var(--bagH) - env(safe-area-inset-bottom)) / 2); bottom: auto; width: min(1160px, calc(100vw - 40px)); height: min(820px, calc(100dvh - var(--bagH) - env(safe-area-inset-bottom) - 28px)); transform: translate(-50%, -50%); transform-origin: 50% 100%; animation: tabup .26s cubic-bezier(.2, .9, .3, 1.15); }
+body.diegetic .laptop.down { animation: tabdown .18s ease-in forwards; }
+@keyframes tabup { from { transform: translate(-50%, 0%) perspective(1400px) rotateX(38deg) scale(.86); opacity: 0; } }
+@keyframes tabdown { to { transform: translate(-50%, 10%) perspective(1400px) rotateX(38deg) scale(.86); opacity: 0; } }
+body.diegetic .lt-screen { border: 16px solid #171b1d; border-radius: 22px; box-shadow: 0 40px 120px rgba(0, 0, 0, .8), 0 0 0 2px #2c3236, inset 0 0 0 1px #000; position: relative; }
+body.diegetic .lt-screen::before { content: ''; position: absolute; top: -10px; left: 50%; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: #0c0f10; box-shadow: inset 0 0 0 1px #2f363a; }
+body.diegetic .lt-base { display: none; }
 body.diegetic #lt-wide { display: none; }
-@media (min-width: 721px) { body.diegetic.lt-open #stage { right: 494px; margin-right: 0; } body.diegetic.lt-open #watch { right: 500px; } }
-/* What happens next shows on the laptop's screen, when it is out. */
-body.diegetic #ripple { display: none !important; }
-body.diegetic.lt-open #ripple { display: flex !important; position: fixed; left: auto; right: 40px; top: auto; bottom: calc(var(--bagH) + 44px); max-width: 420px; z-index: 16; }
-@media (max-width: 720px) { body.diegetic.lt-open #ripple { left: 12px; right: 12px; bottom: calc(var(--bagH) + 12px); max-width: none; } }
+body.diegetic .lt-body { font-size: 15px; }
 @media (max-width: 720px) {
-  body.diegetic .laptop { left: 0; right: 0; bottom: calc(var(--bagH) + env(safe-area-inset-bottom)); width: auto; height: 56dvh; }
-  body.diegetic.lt-open #stage { bottom: calc(var(--bagH) + 56dvh + env(safe-area-inset-bottom)); }
-  body.diegetic .lt-screen { border-width: 8px; border-radius: 14px 14px 0 0; }
-  body.diegetic .lt-base { display: none; }
+  body.diegetic .laptop { width: calc(100vw - 12px); height: calc(100dvh - var(--bagH) - env(safe-area-inset-bottom) - 12px); }
+  body.diegetic .lt-screen { border-width: 9px; border-radius: 16px; }
+  body.diegetic .lt-body { font-size: 14px; }
 }
+/* What the building does about what you did: a line over the room while the laptop is down. Tap it to raise the laptop on Events. */
+body.diegetic #ripple { position: fixed; left: auto; right: 14px; top: auto; bottom: calc(var(--bagH) + env(safe-area-inset-bottom) + 64px); max-width: min(460px, calc(100vw - 28px)); z-index: 33; }
+body.diegetic #ripple[hidden], body.diegetic.lt-open #ripple { display: none !important; }
+@media (max-width: 720px) { body.diegetic #ripple { left: 8px; right: 8px; bottom: calc(var(--bagH) + env(safe-area-inset-bottom) + 70px); max-width: none; } }
 
 /* Sitting at the head end, standing at the bench: its screen or board fills your view, framed. */
 body.diegetic #room.screen { padding: 14px 14px 0; background: radial-gradient(ellipse at 50% 30%, #2a2f33, #0b0e10 80%); }
@@ -155,9 +161,6 @@ body.diegetic #room.screen .room-body { grid-template-columns: minmax(0, 1fr) !i
 body.diegetic #room:not(.screen) .room-head { display: none; }
 
 @media (max-width: 720px) { #say { left: 10px; right: 86px; transform: none; width: auto; max-width: none; font-size: 14px; } @keyframes sayin { from { opacity: 0; transform: translateY(6px); } } }
-/* With the laptop out, what you think stays over the room, not over the laptop. */
-@media (min-width: 721px) { body.diegetic.lt-open #say { left: calc((100vw - 494px) / 2); max-width: min(560px, calc(100vw - 520px)); } }
-@media (max-width: 720px) { body.diegetic.lt-open #say { bottom: calc(var(--bagH) + 56dvh + env(safe-area-inset-bottom) + 10px); right: 86px; } }
 
 #phone .ph-scroll p.msg { background: rgba(255, 255, 255, .1); border-radius: 16px 16px 16px 4px; padding: 9px 12px; margin: 6px 0; line-height: 1.4; }
 #phone .gd-bag svg { width: 34px; height: 30px; }
@@ -189,3 +192,16 @@ svg.world .dead .wflame, svg.world .dead .kflame { display: none; }
 /* The laptop's Points tab: which of the controller's equipment, in a row you can scroll. */
 .lt-sub.eqpick { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; padding-bottom: 2px; }
 .lt-sub.eqpick button { flex: 0 0 auto; white-space: nowrap; padding: 6px 10px; }
+
+/* The Calcs app: worked sums, the working under each line. */
+#phone .calc h2 { font: 700 19px var(--cond); margin: 2px 0 2px; letter-spacing: .02em; }
+#phone .calc h3 { font: 700 12px var(--cond); letter-spacing: .09em; text-transform: uppercase; color: #8fd3c7; margin: 16px 0 4px; }
+#phone .calc .cr { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(255, 255, 255, .07); }
+#phone .calc .cr .cr-k { display: flex; flex-direction: column; gap: 1px; font-size: 13.5px; line-height: 1.3; min-width: 0; text-align: left; }
+#phone .calc .cr small { color: #9fb3b0; font: 500 12px var(--cond); letter-spacing: .02em; }
+#phone .calc .cr b { flex: none; white-space: nowrap; font: 700 15px var(--cond); font-variant-numeric: tabular-nums; }
+#phone .calc .cr.tot { border-top: 1px solid rgba(255, 255, 255, .4); border-bottom: 0; margin-top: 2px; }
+#phone .calc .cr.tot b { color: #ffd479; }
+#phone .calc p.note { font-size: 12.5px; color: #a9bcb8; margin: 6px 0 0; line-height: 1.4; }
+/* On a phone, with the laptop up, your phone's banners come up from the bottom instead of over the laptop's tabs. */
+@media (max-width: 720px) { body.lt-open #notes { top: auto; bottom: calc(var(--bagH) + env(safe-area-inset-bottom) + 10px); } }

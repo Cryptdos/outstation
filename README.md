@@ -27,6 +27,10 @@ In the security office, sit down at the head end. In the training room, stand at
 
 Walk up to any plant wired to the BMS (a boiler, a pump, the pressurisation unit, a CRAC unit) and there is a "BMS terminals" box on it: open it to meter each core at the field end, labelled with where its other end lands. Little ? buttons explain what is going on for anyone still learning: beside the meter (what this reading means where the probes are), beside a terminal (how that kind of circuit works: wetting voltage, pull-up, 250 Ω, 0–10 V), and on kit (what its pressure, flow and temperature readings mean). They stay shut until you tap them, so they never give the answer away. Isolate a piece of kit and it goes dead: its display blanks and its lamps go out.
 
+Your phone's Calcs app does the sums for wherever you are standing, with the live numbers written in: in an office wing, the heat from people, lights, computers and sun, what the fresh air and the walls take away, how much cooling that adds up to (and per square metre), what the fan coils are giving and could give flat out, and the chilled water and fresh air it all takes; in the plant rooms, flow × 4.19 × ΔT for the heating and chilled water, boiler efficiency, chiller COP, and the air through each stage of the AHU. Heat meters and floor electricity meters have a button that steps their display, so you can read the same numbers on site and check the sums yourself.
+
+The laptop comes up in front of you like a tablet, over a dimmed view of where you are; put it down to get back to the kit. What the building does next pops up over the room.
+
 ## Hands-on: cause and effect
 
 Do something to the kit itself and watch what happens:
@@ -129,6 +133,7 @@ Plain HTML, CSS and JavaScript in classic scripts, so it also runs straight from
 | `js/trail.js` | The event log that follows the knock-on effects of anything done by hand |
 | `js/checks.js` | Point-to-point checks: the commissioning sheet for an FCU controller |
 | `js/explain.js` | The ? helpers: how a terminal's circuit works, what a meter reading means, what a kit's gauges and displays tell you |
+| `js/calcs.js` | The phone's Calcs app: heat and cooling loads, what the plant gives, water and air flows, worked out live for where you stand |
 | `js/building.js` | The building layout, step order, schedules, metering, ticket rules and trends |
 | `js/faults.js` | Fault catalogue, inspection findings, and the "What is this?" text for each kind of kit |
 | `js/scenarios.js` | Scenarios, goals and hints |

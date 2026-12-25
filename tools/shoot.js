@@ -52,7 +52,7 @@ const srv = http.createServer((req, res) => {
     await page.evaluate(() => OS.UI.ioAct('ctlL:FC-4'));
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${out}/${name}-ctl-FC-4.png` });
-    await page.evaluate(() => { OS.UI.closeModal(); OS.UI.headTab = 'alarms'; OS.UI.closeRoom(); });
+    await page.evaluate(() => { OS.UI.closeModal(); OS.UI.headTab = 'alarms'; if (OS.Laptop) OS.Laptop.close(); OS.UI.closeRoom(); });
     // Stand at the training room's wiring bench.
     await page.evaluate(() => { OS.UI.goLoc('g-train'); OS.UI.openScreen('g-train'); });
     await page.waitForTimeout(500);

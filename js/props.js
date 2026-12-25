@@ -33,6 +33,7 @@
   // The local starter box: Hand/Off/Auto, run and trip lamps, and a reset button when it can trip.
   const powered = (eq) => { const B = eq.B; try { return !B.lv || !eq.lvKey || B.lv.ok(eq.lvKey); } catch (e) { return true; } };
   const isClose = (R, id) => R.lod === 'close' && R.focus === id;
+  const f2 = (v) => (v == null || !isFinite(v) ? '--' : v.toFixed(2));
   function starter(R, eq, x, y, z, o = {}) {
     const close = R.lod === 'close' && R.focus === eq.id;
     P.box(R, { x0: x, x1: x + 0.24, y0: y, y1: y + 0.32, z0: z, z1: z + 0.14 }, { col: '#c9ccc6', shadow: false, eq, lod: close ? 'close' : 'room', depth: R.dist(z + 0.14), hit: close ? null : { act: 'kit:' + eq.id },
@@ -208,18 +209,38 @@
     return b;
   };
   // Meters: a display with its value, a pulse lamp, and the bus cable on its plug.
+  // What a meter's display steps through when you press its button: a heat meter shows power, flow, both
+  // temperatures and energy; an electricity meter power, current and energy.
+  PR.pagesOf = (eq) => {
+    const B = eq.B, fl = B.floors && B.floors.find((f) => f.hmf === eq || f.em === eq);
+    if (eq.type === 'heatmeter' && eq.tf !== undefined) return [['POWER', () => f1(eq.kw) + ' kW'], ['FLOW', () => f1(eq.flow) + ' m³/h'], ['FLOW T', () => f1(eq.tf) + ' °C'], ['RETURN T', () => f1(eq.tr) + ' °C'], ['ENERGY', () => f0(eq.kwh) + ' kWh']];
+    if (eq.type === 'heatmeter' && fl) {
+      const zs = fl.north.concat(fl.south), s = (k) => zs.reduce((a, z) => a + (z.bal ? z.bal[k] : 0), 0);
+      return [['HEAT NOW', () => f1(s('heat')) + ' kW'], ['COOL NOW', () => f1(s('cool')) + ' kW'], ['HEAT', () => f0(fl.heatKwh) + ' kWh'], ['COOL', () => f0(fl.coolKwh) + ' kWh']];
+    }
+    if (eq.type === 'elecmeter' && fl) return [['POWER', () => f1(fl.kw) + ' kW'], ['CURRENT', () => f1((fl.kw * 1000) / (Math.sqrt(3) * 400 * 0.95)) + ' A'], ['VOLTS', () => (B.lv.ok('floors') ? '400 V' : '0 V')], ['ENERGY', () => f0(fl.kwh || 0) + ' kWh']];
+    return null;
+  };
   PR.meter = (R, eq, it) => {
     const net = Object.keys(eq.hands || {}).find((k) => eq.hands[k].kind === 'opt' || eq.hands[k].kind === 'sens');
     const name = eq.type === 'elecmeter' ? 'ELECTRICITY' : eq.type === 'heatmeter' ? 'HEAT METER' : 'WATER METER';
-    return PR.wallbox(R, eq, Object.assign({ w: 0.22, h: 0.3 }, it), (A, W, H) => {
+    const pages = PR.pagesOf(eq);
+    // A meter with pages is a little wider, for its longer readings.
+    const box = Object.assign({ w: 0.22, h: 0.3 }, it);
+    if (pages) box.w = Math.max(box.w, 0.3);
+    return PR.wallbox(R, eq, box, (A, W, H) => {
       let s = rect(0, 0, W, H, '#eceee9', 'rx="2" stroke="#7d827c" stroke-width=".7"') + T(W / 2, 6, name, 2.8, 'w-pl');
-      s += lcd(A, 3, 9, W - 6, 9, () => { const p = (eq.points ? eq.points() : []).find((x) => x.io === 'AI' || typeof x.get() === 'number'); try { const v = p ? p.get() : null; return v == null ? '—' : (Math.abs(v) >= 100 ? f0(v) : f1(v)) + (p.u ? ' ' + p.u : ''); } catch (e) { return '—'; } }, 5.6);
-      s += lamp(A, 7, 24, 1.6, 'r', () => (Math.floor(Date.now() / 600) % 2 ? 'on' : '')) + T(W - 4, 25, eq.id, 3.2, 'w-pl', 'end');
+      const pg = () => pages[(eq.page || 0) % pages.length];
+      s += lcd(A, 3, 9, W - 6, 9, pages ? () => pg()[1]() : () => { const p = (eq.points ? eq.points() : []).find((x) => x.io === 'AI' || typeof x.get() === 'number'); try { const v = p ? p.get() : null; return v == null ? '—' : (Math.abs(v) >= 100 ? f0(v) : f1(v)) + (p.u ? ' ' + p.u : ''); } catch (e) { return '—'; } }, pages ? 4.1 : undefined);
+      if (pages) s += `<text x="4.6" y="11.9" font-size="2" class="w-lcd" data-t="${A.g('pg', () => pg()[0])}">--</text>`;
+      s += lamp(A, 6, 23.5, 1.6, 'r', () => (Math.floor(Date.now() / 600) % 2 ? 'on' : '')) + T(W - 3, pages ? 28.4 : 25, eq.id, pages ? 2.6 : 3.2, 'w-pl', 'end');
+      if (pages) s += `<circle cx="${W / 2 + 1}" cy="23.5" r="2.3" fill="#3b4246" stroke="#111" stroke-width=".4"/><path d="M${W / 2 + 0.2} 22.3l1.8 1.2 -1.8 1.2z" fill="#d9dedb"/>`;
       const out = net && eq.hand[net] && eq.hand[net] !== '';
       s += rect(W / 2 - 4, H - 3, 8, 3, '#3a3f42');
       s += out ? `<path d="M${W / 2} ${H}c0 6 -8 10 -12 14" stroke="#2b2b2b" stroke-width="1.6" fill="none"/><rect x="${W / 2 - 17}" y="${H + 10}" width="7" height="5" rx="1" fill="#1d6b3a"/>` : `<rect x="${W / 2 - 3.5}" y="${H}" width="7" height="5" rx="1" fill="#1d6b3a"/><path d="M${W / 2} ${H + 5}v30" stroke="#2b2b2b" stroke-width="1.6"/>`;
       if (A.lod === 'close') {
         A.hit({ x: 0, y: 0, w: W, h: H }, { act: 'look:' + eq.id, eq: eq.id, low: true });
+        if (pages) A.hit({ x: W / 2 - 4, y: 19.5, w: 10, h: 8 }, { act: 'page:' + eq.id, eq: eq.id });
         if (net) A.hit({ x: W / 2 - 18, y: H - 4, w: 36, h: 20 }, { act: 'opt:' + net + ':' + (out ? '' : eq.hands[net].kind === 'sens' ? 'open' : (eq.hands[net].opts || [])[1] ? eq.hands[net].opts[1][0] : 'unplug'), eq: eq.id, say: out ? 'You push the plug back in.' : 'You pull the bus plug out of the meter.' });
       }
       return s;

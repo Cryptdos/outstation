@@ -81,7 +81,7 @@
         if (OS.Hands && OS.Hands.phoneOpen) OS.Hands.phoneClose();
         else if (!$('#modal').hidden) UI.closeModal();
         else if (!$('#sheet').hidden) UI.closeSheet();
-        else if (OS.Laptop && OS.Laptop.isOpen && G.innerWidth <= 720) OS.Laptop.close();
+        else if (OS.Laptop && OS.Laptop.isOpen) OS.Laptop.close();
         else if (OS.Scene && OS.Scene.open) OS.Scene.up();
         else if (UI.cell) UI.closeRoom();
       }
@@ -1435,8 +1435,8 @@
           <div>${bag('thermo')}<b>Thermometer</b><span>what it really is</span></div>
           <div>${bag('water')}<b>Water</b><span>test leak detection</span></div>
         </div>
-        ${row(ico('laptop'), 'The laptop.', 'In your bag. Plugged in at a panel: live I/O, overrides, the FCU program and its checks. Anywhere else: the head end’s alarms, graphics, points and trends. <i>Events</i> follows what happens after anything you do by hand.')}
-        ${row(svg('<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M10 18h4"/>'), 'Your phone.', 'Jobs and hints, helpdesk messages, BMS alert texts, this guide, and the trainer’s app for breaking things.')}
+        ${row(ico('laptop'), 'The laptop.', 'In your bag: tap it to hold it up in front of you, tap it again (or the dimmed room) to put it down. Plugged in at a panel: live I/O, points and overrides, the FCU program and its checks. Anywhere else: the head end’s alarms, graphics, points and trends. <i>Events</i> follows what happens after anything you do by hand; with the laptop down, the latest pops up over the room.')}
+        ${row(svg('<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M10 18h4"/>'), 'Your phone.', 'Jobs and hints, helpdesk messages, BMS alert texts, <i>Calcs</i> (the sums for where you are standing: how much cooling the room needs, what the fan coils give, the water and air it takes), this guide, and the trainer’s app for breaking things. Little ? buttons explain readings and terminals when you want them.')}
         ${row(svg('<path d="M4.5 19.5l8.2-8.2"/><path d="M12.7 11.3a4.6 4.6 0 0 1 5.9-6.6l-2.9 2.9.4 2.3 2.3.4 2.9-2.9a4.6 4.6 0 0 1-6.6 5.9"/><path d="M3.5 18.5l2 2"/>'), 'Fixing.', 'Looking is free. A specialist’s callout costs, and one who finds nothing counts against you. Put things back as you found them.')}
         ${row(svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'), 'Time.', 'Tap your watch to speed up and watch a day go by, or slow down to watch a loop settle.')}
       </div>

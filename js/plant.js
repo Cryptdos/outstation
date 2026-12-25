@@ -1279,6 +1279,15 @@
       // Open plan: the air mixes with the zones either side.
       let mix = 0;
       for (const o of this.nb) mix += 0.25 * (o.T - this.T);
+      // The room's heat balance, kept for the sums an engineer would do (kW, + is heat into the room).
+      const bal = this.bal || (this.bal = {});
+      bal.people = this.people * 0.09; bal.lights = lightKw; bal.equip = equip; bal.sun = solar * 0.7;
+      bal.fresh = Hv * (B.ahu.Tsa - this.T); bal.vent = Hvent * (oat - this.T); bal.fabric = Hao * (oat - this.T);
+      bal.slab = 0.8 * SZ * (this.Ts - this.T); bal.mix = mix; bal.heat = this.Qh; bal.cool = this.Qc;
+      bal.capC = 0.7 * SZ * Math.max(0, this.T - ch.T) * ff * Math.min(1, ch.alpha); // full cooling valve, at this fan speed
+      bal.capH = 0.28 * SZ * Math.max(0, lt.T - this.T) * ff * Math.min(1, lt.alpha);
+      bal.capC3 = 0.7 * SZ * Math.max(0, this.T - ch.T) * Math.min(1, ch.alpha); // and on top speed
+      bal.cap = 1500 * SZ; // kJ per K: how much heat it takes to warm the room's air and furniture 1 K
       this.T += (dt * (this.Qh - this.Qc + Hv * (B.ahu.Tsa - this.T) + Hvent * (oat - this.T) + gains + 0.8 * SZ * (this.Ts - this.T) + Hao * (oat - this.T) + mix)) / (1500 * SZ);
       this.Ts += (dt * (0.8 * SZ * (this.T - this.Ts) + 0.12 * SZ * (oat - this.Ts) + solar * 0.3)) / (40000 * SZ);
       const qv = q + 0.02 * SZ + (this.window ? 0.12 * SZ : 0) + 0.25 * this.vent;

@@ -27,6 +27,13 @@
         <div class="lt-body" id="lt-body"></div>
       </div><div class="lt-base"><i></i></div>`;
     $('#app').appendChild(a);
+    // Behind it, the scene dimmed: tap there to flip the laptop down again.
+    const bk = document.createElement('button');
+    bk.id = 'lt-back';
+    bk.hidden = true;
+    bk.setAttribute('aria-label', 'Put the laptop down');
+    bk.onclick = () => LT.close();
+    $('#app').insertBefore(bk, a);
     $('#lt-close').onclick = () => LT.close();
     $('#lt-wide').onclick = () => { document.body.classList.toggle('lt-wide'); relayout(); if (LT.app === 'prog') { LT.key = ''; render(); } };
     a.addEventListener('click', onClick);
@@ -48,7 +55,10 @@
     els();
     if (app) LT.app = app;
     LT.isOpen = true;
+    clearTimeout(LT.downT);
+    $('#laptop').classList.remove('down');
     $('#laptop').hidden = false;
+    if (document.body.classList.contains('diegetic')) $('#lt-back').hidden = false;
     document.body.classList.add('lt-open');
     const d = $('#d-laptop');
     if (d) d.classList.add('on');
@@ -58,7 +68,13 @@
   };
   LT.close = () => {
     LT.isOpen = false;
-    if ($('#laptop')) $('#laptop').hidden = true;
+    const el = $('#laptop');
+    if (el && !el.hidden) {
+      // Flip it down, then put it away.
+      if (document.body.classList.contains('diegetic')) { el.classList.add('down'); clearTimeout(LT.downT); LT.downT = setTimeout(() => { if (!LT.isOpen) { el.hidden = true; el.classList.remove('down'); } }, 170); }
+      else el.hidden = true;
+    }
+    if ($('#lt-back')) $('#lt-back').hidden = true;
     document.body.classList.remove('lt-open');
     const d = $('#d-laptop');
     if (d) d.classList.remove('on');
@@ -621,12 +637,14 @@
     if (d.heq) { LT.showEq(d.heq); return; }
     if (d.go) {
       const [loc, eq] = d.go.split('|');
+      // Going there: put the laptop down so you can see where you are.
+      LT.close();
       if (OS.Scene && OS.Scene.open) OS.Scene.close();
       OS.UI.goLoc(loc);
       if (eq && B.eq[eq]) setTimeout(() => OS.UI.openEq(eq), 120);
       return;
     }
-    if (d.goroom) { if (OS.Scene && OS.Scene.open) OS.Scene.close(); OS.UI.goLoc(d.goroom); return; }
+    if (d.goroom) { LT.close(); if (OS.Scene && OS.Scene.open) OS.Scene.close(); OS.UI.goLoc(d.goroom); return; }
     if (d.sub !== undefined) { LT.sub = d.sub || null; LT.app = d.sub ? 'io' : LT.app; LT.key = ''; render(); return; }
     if (d.netpick) { LT.pick = d.netpick; LT.app = 'io'; LT.key = ''; render(); return; }
     if (d.fix) { fixSetting(B, d.fix); LT.key = ''; render(); return; }

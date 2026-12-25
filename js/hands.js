@@ -96,6 +96,7 @@
     ['msgs', 'Helpdesk', '#2a74c9', '<path d="M4 6h16v10H9l-5 4z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>'],
     ['alarms', 'BMS alerts', '#c9372d', '<path d="M7 16V11a5 5 0 0110 0v5l2 2H5zM10 20h4" fill="none" stroke="#fff" stroke-width="2"/>'],
     ['site', 'Site plan', '#6b5fb5', '<path d="M5 20V8l7-4 7 4v12M9 20v-5h6v5" fill="none" stroke="#fff" stroke-width="2"/>'],
+    ['calcs', 'Calcs', '#2f8f86', '<rect x="6" y="3.5" width="12" height="17" rx="2" fill="none" stroke="#fff" stroke-width="2"/><path d="M9 7.5h6" stroke="#fff" stroke-width="2"/><path d="M9 12h1.5M13.5 12H15M9 15.5h1.5M13.5 15.5H15" stroke="#fff" stroke-width="2" stroke-linecap="round"/>'],
     ['guide', 'Field guide', '#c58a1d', '<path d="M6 5h9a3 3 0 013 3v11H9a3 3 0 01-3-3z" fill="none" stroke="#fff" stroke-width="2"/><path d="M9 9h6M9 12h6" stroke="#fff" stroke-width="1.6"/>'],
     ['trainer', 'Trainer', '#4b5560', '<path d="M14 4l6 6-9 9-6 1 1-6zM12 6l6 6" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>'],
   ];
@@ -159,8 +160,23 @@
     if (k === 'msgs') return UI.ticketsModal();
     if (k === 'alarms') return UI.alarmsModal();
     if (k === 'guide') return UI.guideModal();
+    if (k === 'calcs') return H.calcs();
     if (k === 'trainer') return UI.breakModal();
     if (k === 'site') { H.phoneClose(); if (OS.Scene && OS.Scene.open) OS.Scene.close(true); UI.toOverview(); }
+  };
+  // Calcs: the sums for where you are standing (how much cooling the room needs, what the fan coils give, the water and
+  // air it takes), worked out from what is happening now and kept up to date while it is open.
+  H.calcs = () => {
+    const B = OS.UI.B, S = OS.Scene;
+    const place = S && S.open ? (S.kind === 'panel' || S.kind === 'field' ? (B.eq[S.eqId] || {}).loc || (B.net.node(S.id) || {}).loc : S.place) : null;
+    const render = () => {
+      const c = OS.Calcs && OS.Calcs.forPlace(B, place || 'all');
+      if (!c) return '<p class="note">Nothing to work out here.</p>';
+      return `<div class="calc"><h2>${esc(c.title)}</h2><p class="note">Worked out from what is happening now. Meters you can read on site: step through their displays and check the sums yourself.</p>${c.sections.map((sc) => `<section><h3>${esc(sc.h)}</h3>${sc.rows.map((r) => `<div class="cr ${r.cls}"><span class="cr-k">${esc(r.k)}${r.w ? `<small>${esc(r.w)}</small>` : ''}</span><b>${esc(r.v)}</b></div>`).join('')}${sc.note ? `<p class="note">${esc(sc.note)}</p>` : ''}</section>`).join('')}</div>`;
+    };
+    H.app = 'calcs';
+    H.phoneShow(render(), null, 'Calcs');
+    H.calcLive = () => { const c = document.querySelector('#phone .ph-scroll'); if (c && H.phoneOpen && H.app === 'calcs') { const t = c.scrollTop; c.innerHTML = render(); c.scrollTop = t; } };
   };
   function counts() {
     const B = OS.UI.B;
@@ -201,6 +217,8 @@
     const bd = $('#bag [data-tool="phone"] .badge');
     if (bd) { bd.hidden = !tot; bd.textContent = tot; bd.classList.toggle('red', !!n.alarms); }
     if (H.phoneOpen && H.app === 'home' && $('#phw-oat')) { $('#phw-oat').textContent = OS.f1(B.oat) + '°C'; $('#phw-kw').textContent = OS.f0(B.lv.mains ? B.lv.kw : B.lv.genKw) + ' kW'; $('#phw-cf').textContent = B.comfort == null ? '--' : OS.f0(B.comfort) + '%'; }
+    // The Calcs app follows the building while it is open.
+    if (H.phoneOpen && H.app === 'calcs' && H.calcLive) { const now = Date.now(); if (now - (H.calcT || 0) > 1000) { H.calcT = now; H.calcLive(); } }
     void force;
   };
 

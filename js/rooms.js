@@ -476,7 +476,7 @@
         kit(R, id('LEAK'), PR.leak, { x: 2.3, z: 0.02, rope: [[2.35, 0.01, 0.1], [2.35, 0.01, 0.75], [1.2, 0.01, 0.75], [1.2, 0.01, 0.15]] });
         // The electrical side: lighting control, the floor's electricity meter, the floor controller's panel.
         kit(R, id('LTG'), PR.lighting, { x: 2.95, z: 0.02 });
-        kit(R, id('EM'), PR.meter, { x: 3.55, y: 1.35, z: 0.02, w: 0.2, h: 0.26 });
+        kit(R, id('EM'), PR.meter, { x: 3.47, y: 1.35, z: 0.02, w: 0.2, h: 0.26 });
         kit(R, id('FCP'), PR.panel, { x: 2.7, y: 0.25, z: 0.0, w: 0.75, h: 0.85, d: 0.2 });
         P.tray(R, 2.6, 3.8, 2.5, 0.12, { w: 0.2 });
       },
