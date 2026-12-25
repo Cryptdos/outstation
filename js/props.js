@@ -31,6 +31,8 @@
 
   /* ---------- Things fixed beside kit ---------- */
   // The local starter box: Hand/Off/Auto, run and trip lamps, and a reset button when it can trip.
+  const powered = (eq) => { const B = eq.B; try { return !B.lv || !eq.lvKey || B.lv.ok(eq.lvKey); } catch (e) { return true; } };
+  const isClose = (R, id) => R.lod === 'close' && R.focus === id;
   function starter(R, eq, x, y, z, o = {}) {
     const close = R.lod === 'close' && R.focus === eq.id;
     P.box(R, { x0: x, x1: x + 0.24, y0: y, y1: y + 0.32, z0: z, z1: z + 0.14 }, { col: '#c9ccc6', shadow: false, eq, lod: close ? 'close' : 'room', depth: R.dist(z + 0.14), hit: close ? null : { act: 'kit:' + eq.id },
@@ -39,7 +41,8 @@
         const a = eq.hoa === 'HAND' ? -50 : eq.hoa === 'OFF' ? 0 : 50;
         s += `<circle cx="${W / 2}" cy="15" r="5.6" fill="#1f2426" stroke="#555" stroke-width=".6"/><g transform="rotate(${a} ${W / 2} 15)"><rect x="${W / 2 - 1.3}" y="9.2" width="2.6" height="11.6" rx="1.2" fill="#3b4246"/><path d="M${W / 2} 9.6v2.8" stroke="#f0b323" stroke-width="1"/></g>`;
         [['H', -50], ['O', 0], ['A', 50]].forEach(([l, ang]) => { const rr = ((ang - 90) * Math.PI) / 180; s += T(W / 2 + Math.cos(rr) * 8.6, 15.9 + Math.sin(rr) * 8.6, l, 2.6, 'w-pl'); });
-        s += lamp(A, 6, 26, 1.8, 'g', () => (running(eq) ? 'on' : '')) + lamp(A, W - 6, 26, 1.8, 'r', () => (tripped(eq) ? 'on' : ''));
+        // Supply on (white), run (green), trip (red). The isolator on the starter kills all three.
+        s += lamp(A, 4.2, 27, 1.6, 'w', () => (!eq.iso && powered(eq) ? 'on' : '')) + lamp(A, W - 8, 27, 1.6, 'g', () => (running(eq) ? 'on' : '')) + lamp(A, W - 3.8, 27, 1.6, 'r', () => (tripped(eq) ? 'on' : ''));
         const ri = actIdx(eq, /^Reset/);
         s += `<circle cx="${W / 2}" cy="27" r="2.2" fill="${ri >= 0 ? '#1f6fd1' : '#2f4f78'}" stroke="#111" stroke-width=".5"/>`;
         if (close) {
@@ -150,10 +153,16 @@
     PR.controls(R, eq, b.x0 - (eq.hoa !== undefined ? 0.5 : 0.22), 0.36, (b.z0 + b.z1) / 2, { post: true });
     // A dial gauge on the delivery, reading higher when the pump runs.
     const gq = R.p(b.x0 + L * 0.27 + 0.08, b.y1 + 0.32, (b.z0 + b.z1) / 2 + 0.06), gr = Math.max(3, 0.045 * gq.s);
-    R.add(R.dist((b.z0 + b.z1) / 2 + 0.07), `<path d="M${r1(gq.x - 0.08 * gq.s)} ${r1(gq.y)}h${r1(0.06 * gq.s)}" stroke="#9aa0a3" stroke-width="${r1(Math.max(1, 0.012 * gq.s))}"/><circle cx="${r1(gq.x)}" cy="${r1(gq.y)}" r="${r1(gr)}" fill="#f6f6f2" stroke="#555" stroke-width="${r1(Math.max(0.8, gr * 0.12))}"/><path d="M${r1(gq.x)} ${r1(gq.y)}l0 ${r1(-gr * 0.78)}" stroke="#c62828" stroke-width="${r1(Math.max(0.8, gr * 0.12))}" data-tr="${R.g('gg', () => `rotate(${running(eq) ? 40 : -60} ${r1(gq.x)} ${r1(gq.y)})`)}"/>`);
+    R.add(R.dist((b.z0 + b.z1) / 2 + 0.07), `<path d="M${r1(gq.x - 0.08 * gq.s)} ${r1(gq.y)}h${r1(0.06 * gq.s)}" stroke="#9aa0a3" stroke-width="${r1(Math.max(1, 0.012 * gq.s))}"/><circle cx="${r1(gq.x)}" cy="${r1(gq.y)}" r="${r1(gr)}" fill="#f6f6f2" stroke="#555" stroke-width="${r1(Math.max(0.8, gr * 0.12))}"/><path d="M${r1(gq.x)} ${r1(gq.y)}l0 ${r1(-gr * 0.78)}" stroke="#c62828" stroke-width="${r1(Math.max(0.8, gr * 0.12))}" data-tr="${R.g('gg', () => `rotate(${-120 + (PR.gaugeBar(eq) / 4) * 240} ${r1(gq.x)} ${r1(gq.y)})`)}"/>`);
+    if (isClose(R, eq.id)) R.hit([[gq.x - gr * 1.4, gq.y - gr * 1.4], [gq.x + gr * 1.4, gq.y - gr * 1.4], [gq.x + gr * 1.4, gq.y + gr * 1.4], [gq.x - gr * 1.4, gq.y + gr * 1.4]], R.dist((b.z0 + b.z1) / 2 + 0.07) - 0.02, { act: 'gauge:' + eq.id, eq: eq.id });
     return Object.assign(b, { suc: [b.x0, 0.14 + 0.26, (b.z0 + b.z1) / 2], dis: [b.x0 + L * 0.27, b.y1, (b.z0 + b.z1) / 2] });
   };
 
+  PR.gaugeBar = (eq) => {
+    const B = eq.B, sys = eq.service === 'LTHW' && B.pu ? B.pu.P : eq.service === 'CWS' ? 0.3 : 1.6;
+    const spd = eq.run ? (eq.vsd ? Math.max(20, eq.spd || 0) : 100) / 100 : 0;
+    return Math.max(0, sys + (eq.service === 'CWS' ? 3.2 : 1.1) * spd * spd);
+  };
   // A vessel standing on the floor or on legs: the low loss header, the expansion vessel, the calorifier.
   PR.vessel = (R, it) => {
     const eq = it.id && R.B.eq[it.id];
@@ -308,7 +317,7 @@
     P.box(R, b, { col: '#c9cdd0', eq, depth: R.dist(b.z1), hit: close ? null : { act: 'kit:' + eq.id }, art: (A, W, H) => {
       let s = rect(0, 0, W, H, '#cfd3d6', 'rx="1.5" stroke="#7d8286" stroke-width=".7"') + rect(0, 0, W, H, 'url(#pFace)');
       s += rect(5, 6, W - 10, 22, '#2a3134', 'rx="1.5"') + lcd(A, 9, 10, 30, 10, () => f1(eq.B.pu ? eq.B.pu.P : 1.5) + ' bar', 6.6);
-      s += lamp(A, W - 22, 15, 2.2, 'g', () => (eq.B.pu && eq.B.pu.pumping ? 'on' : '')) + lamp(A, W - 12, 15, 2.2, 'r', () => (eq.B.pu && eq.B.pu.alarm ? 'on blink' : ''));
+      s += lamp(A, W - 22, 15, 2.2, 'g', () => (eq.pump ? 'on' : '')) + lamp(A, W - 12, 15, 2.2, 'r', () => (eq.common ? 'on blink' : ''));
       s += T(W / 2, 37, 'PRESSURISATION UNIT', 3, 'w-pl') + plate(W / 2 - 12, 40, 24, 6, eq.id, 4);
       s += rect(6, 52, W - 12, H - 58, '#3a4044', 'rx="1"');
       for (const px of [W * 0.3, W * 0.66]) s += `<circle cx="${px}" cy="${H - 22}" r="9" fill="#2f5f9e" stroke="#123a66"/><rect x="${px - 3}" y="${H - 42}" width="6" height="12" fill="#b53a2b"/>`;

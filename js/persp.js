@@ -162,7 +162,8 @@
     const fw = F[1].x - F[0].x, fh = F[3].y - F[0].y;
     if (o.art) {
       const k = F[0].s / 100, A = P.artCtx(R, F[0].x, F[0].y, k, o.depth == null ? Object.assign({}, o, { depth: R.dist(b.z1) + (o.dz || 0) }) : o);
-      s += `<g transform="translate(${r1(F[0].x)} ${r1(F[0].y)}) scale(${k.toFixed(4)})">${o.art(A, (b.x1 - b.x0) * 100, (b.y1 - b.y0) * 100)}</g>`;
+      const dk = o.eq && !/^(lv|generator|netnode|fcp|fcu)$/.test(o.eq.type) && Object.keys(o.eq.hands || {}).some((x) => o.eq.hands[x].kind === 'iso') ? R.g('dead', () => (Object.keys(o.eq.hands).some((x) => o.eq.hands[x].kind === 'iso' && o.eq.hand[x]) ? 'dead' : '')) : '';
+      s += `<g transform="translate(${r1(F[0].x)} ${r1(F[0].y)}) scale(${k.toFixed(4)})"${dk ? ` data-c="${dk}"` : ''}>${o.art(A, (b.x1 - b.x0) * 100, (b.y1 - b.y0) * 100)}</g>`;
     } else s += `<rect x="${r1(F[0].x)}" y="${r1(F[0].y)}" width="${r1(fw)}" height="${r1(fh)}" fill="${col}" ${edge}/><rect x="${r1(F[0].x)}" y="${r1(F[0].y)}" width="${r1(fw)}" height="${r1(fh)}" fill="url(#pFace)"/>`;
     const d = R.dist(b.z1) + (o.dz || 0);
     R.add(d, s);

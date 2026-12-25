@@ -36,6 +36,8 @@
   H.take = (k) => {
     if (k === 'phone') return H.phoneOpen ? H.phoneClose() : H.phoneOpen0();
     if (k === 'laptop') { if (OS.Laptop) OS.Laptop.toggle(); drawBag(); return; }
+    // The meter back in the bag: probes off it.
+    if (k === 'meter' && H.tool === 'meter' && OS.Scene && OS.Scene.meterAway) { OS.Scene.meterAway(); H.tool = 'hand'; drawBag(); if (OS.Scene.toolChanged) OS.Scene.toolChanged('hand'); return H.say('You put the meter back in the bag.', { quick: true }); }
     H.tool = H.tool === k && k !== 'hand' ? 'hand' : k;
     drawBag();
     if (OS.Scene && OS.Scene.toolChanged) OS.Scene.toolChanged(H.tool);
@@ -56,12 +58,14 @@
     if (!el) return;
     const lines = Array.isArray(text) ? text : [text];
     if (!lines.length || !lines[0]) { el.hidden = true; return; }
-    el.innerHTML = (o.title ? `<b>${esc(o.title)}</b>` : '') + lines.map((l) => `<p>${esc(l)}</p>`).join('');
+    el.innerHTML = (o.title ? `<b>${esc(o.title)}</b>` : '') + lines.map((l) => `<p>${esc(l)}</p>`).join('') + (o.more ? '<button class="say-more" aria-label="Tell me more">?</button>' : '');
+    // A ? for the technical detail: shut until you ask, so it never gives the game away unasked.
+    if (o.more) el.querySelector('.say-more').onclick = (e) => { e.stopPropagation(); const m = typeof o.more === 'function' ? o.more() : o.more; if (m) H.say(m.lines || m, { title: m.title, stay: true }); else H.say('Nothing more to say about that.', { quick: true }); };
     el.className = o.bad ? 'bad' : o.good ? 'good' : '';
     el.hidden = false;
     clearTimeout(H.sayT);
     const n = lines.join(' ').length + (o.title || '').length;
-    H.sayT = setTimeout(() => { el.hidden = true; }, o.stay ? 60000 : Math.max(o.quick ? 2600 : 3600, n * 55));
+    H.sayT = setTimeout(() => { el.hidden = true; }, o.stay ? 30000 : Math.max(o.more ? 6500 : o.quick ? 2600 : 3600, n * 55));
   };
   H.hush = () => { const el = $('#say'); if (el) el.hidden = true; };
 

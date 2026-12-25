@@ -362,7 +362,8 @@
     get cycling() { return this.startsLog.length > 5; }
     get Pm() { return this.io('PRESS', this.P); }
     get almSeen() { return this.io('ALM', this.common); }
-    get common() { return this.faults.puPump || this.tank < 5 || this.P < 1.0 || this.P > 2.9; }
+    // Its volt-free fault contact: open on any fault, and when the unit has no power (isolated).
+    get common() { return this.faults.puPump || this.tank < 5 || this.P < 1.0 || this.P > 2.9 || !!this.iso; }
     points() {
       return [
         P('PRESS', 'System pressure', 'AI', () => this.Pm, 'bar', () => OS.wire.ma(this.Pm, 0, 6)),
@@ -764,7 +765,7 @@
       const pt = (id, name, type, def) => new Part(B, id, name, type, L, N, def);
       this.pDmp = pt('AHU-01.DMP', 'Fresh air & exhaust dampers', 'damper', {
         points: () => [
-          P('DMP', 'Damper open command', 'DO', () => a.cmd.dmp, '', () => OS.wire.relay(a.cmd.dmp)),
+          P('DMP', 'Damper open command', 'DO', () => a.cmd.dmp, '', () => OS.wire.relay(a.cmd.dmp), { ovr: 'bool', owner: a, otag: 'DMP' }),
           P('DMP-ES', 'Damper open end switch', 'DI', () => a.dmpES, '', () => OS.wire.contact(a.dmpES)),
         ],
         status: () => [['Position', OS.f0(a.dmp * 100) + ' % open'], ['Stroke time', '30 s, spring return closed']],
@@ -822,7 +823,7 @@
       });
       this.pSF = pt('AHU-01.SF', 'Supply fan & VSD', 'fan', {
         points: () => [
-          P('SF-EN', 'Supply fan enable', 'DO', () => a.cmd.sf, '', () => OS.wire.relay(a.cmd.sf)),
+          P('SF-EN', 'Supply fan enable (run)', 'DO', () => a.cmd.sf, '', () => OS.wire.relay(a.cmd.sf), { ovr: 'bool', owner: a, otag: 'SFEN' }),
           P('SF-SPD', 'Supply fan speed', 'AO', () => a.cmd.sfSpd, '%', () => OS.wire.v010(a.cmd.sfSpd), { ovr: 'pct', owner: a, otag: 'SFSPD' }),
           P('SF-DPS', 'Supply fan air flow (DPS)', 'DI', () => a.sfSeen, '', () => OS.wire.contact(a.sfSeen)),
         ],
@@ -830,8 +831,8 @@
       });
       this.pEF = pt('AHU-01.EF', 'Extract fan & VSD', 'fan', {
         points: () => [
-          P('EF-EN', 'Extract fan enable', 'DO', () => a.cmd.ef, '', () => OS.wire.relay(a.cmd.ef)),
-          P('EF-SPD', 'Extract fan speed', 'AO', () => a.cmd.efSpd, '%', () => OS.wire.v010(a.cmd.efSpd)),
+          P('EF-EN', 'Extract fan enable (run)', 'DO', () => a.cmd.ef, '', () => OS.wire.relay(a.cmd.ef), { ovr: 'bool', owner: a, otag: 'EFEN' }),
+          P('EF-SPD', 'Extract fan speed', 'AO', () => a.cmd.efSpd, '%', () => OS.wire.v010(a.cmd.efSpd), { ovr: 'pct', owner: a, otag: 'EFSPD' }),
           P('EF-DPS', 'Extract fan air flow (DPS)', 'DI', () => a.efSeen, '', () => OS.wire.contact(a.efSeen)),
         ],
         status: () => [['Motor speed', OS.f0(a.ef) + ' %'], ['Air flow proved', a.efProven ? 'Yes' : 'No']],
@@ -980,8 +981,14 @@
       if (this.mode === 'RUN') sfSpd = this.purge ? 80 : this.dsp.update(this.dspSpNow, this.dspMeas, dt, true);
       else if (this.mode === 'START_SF') sfSpd = 40;
       if (hand) sfSpd = 80;
+      // An output in hand at the controller wins over the sequence (but not the frost stat, the fire alarm or no power).
+      this.cmd.dmp = !!this.o('DMP', this.cmd.dmp);
+      this.cmd.ef = !!this.o('EFEN', this.cmd.ef);
+      this.cmd.sf = !!this.o('SFEN', this.cmd.sf);
+      // A fan enabled in hand with the sequence off: its drive runs at its minimum speed.
+      if (this.cmd.sf && !sfSpd) sfSpd = 30;
       this.cmd.sfSpd = this.o('SFSPD', sfSpd);
-      this.cmd.efSpd = this.cmd.sfSpd * 0.9;
+      this.cmd.efSpd = this.o('EFSPD', this.cmd.ef && !this.cmd.sfSpd ? 30 : this.cmd.sfSpd * 0.9);
       let hv = 0, cv = 0, hr = 0;
       if (this.mode === 'RUN' && this.purge) {
         // Night cooling: fans at a fixed speed, coils and wheel off, cool outside air straight in.
@@ -1106,7 +1113,7 @@
     }
     points() {
       return [
-        P('EN', 'AHU time schedule / enable', 'BV', () => !!this.o('EN', this.B.inSched('ahu')), '', OS.wire.soft, { ovr: 'bool' }),
+        P('EN', 'Run enable (time schedule)', 'BV', () => !!this.o('EN', this.B.inSched('ahu')), '', OS.wire.soft, { ovr: 'bool' }),
         P('MODE', 'Start sequence step', 'MV', () => this.modeText, '', OS.wire.soft),
         P('SAT', 'Supply air temperature', 'AI', () => this.satMeas, '°C', () => OS.wire.ntc(this.satMeas), { alias: 'AHU-01.SAT|SAT' }),
         P('SATSP', 'Supply air setpoint', 'AV', () => this.satSpNow, '°C', OS.wire.soft, { ovr: 'num', min: 12, max: 28 }),

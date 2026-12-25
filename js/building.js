@@ -175,6 +175,12 @@
       for (const f of this.floors) for (const [a, b] of f.fights) add(`${a.id} is heating while ${b.id} next to it is cooling. They are fighting each other.`, a.loc, 1);
       if (A.running && A.cmd.hr > 50 && A.Teat - oat > 6 && A.Thr - oat < 0.15 * (A.Teat - oat)) add(`AHU-01 heat recovery wheel is asked for ${OS.f0(A.cmd.hr)} %, but the air off the wheel is barely warmer than outside. It is not recovering heat.`, 'rf-ahu', 1);
       if (A.running && !this.eff.heatRecovery && A.cmd.hv > 10) add('Heat recovery is switched off while the AHU heating coil is working.', 'g-head');
+      // The AHU heating fresh air above room temperature while the fan coils cool it back down.
+      if (A.running && !A.purge) {
+        const room = this.avgOfficeT(), cooling = this.zones.filter((z) => z.cvCmd > 10).length;
+        if (A.Tsa > room + 2 && cooling >= 5) add(`AHU-01 is supplying air at ${OS.f1(A.Tsa)} °C, warmer than the offices (${OS.f1(room)} °C), while ${cooling} fan coils cool. The AHU heats the air and the fan coils pay to cool it again.`, 'rf-ahu', 1);
+        else if (A.Tsa < room - 8 && this.zones.filter((z) => z.hvCmd > 10).length >= 5) add(`AHU-01 is supplying air at ${OS.f1(A.Tsa)} °C while fan coils heat. Cold fresh air is costing heat at every fan coil.`, 'rf-ahu', 2);
+      }
       if (A.running && !A.purge && (!this.workday || h >= 20 || h < 6)) add('AHU-01 is running outside office hours.', 'rf-ahu');
       const late = this.floors.filter((f) => f.occupiedNow() && !f.optStart && (!this.workday || h >= 20 || h < 6));
       if (late.length) add(`FCUs on ${late.map((f) => 'L' + f.n).join(', ')} are in occupied mode at ${s.clock} with nobody in.`, 'g-head');

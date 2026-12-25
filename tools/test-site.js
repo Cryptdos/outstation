@@ -460,6 +460,59 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     await tapSel('#phone [data-app="msgs"]');
     check('the helpdesk on your phone', await page.evaluate(() => OS.Hands.phoneOpen && !!document.querySelector('#phone .ph-scroll')));
     await page.evaluate(() => { OS.Hands.phoneClose(); OS.Scene.close(true); });
+
+    // 13. The boiler's own terminal box: meter the field end, ask the meter what it means, put the meter away.
+    await page.evaluate(() => OS.UI.goLoc('b3-energy'));
+    await page.waitForTimeout(700);
+    await page.evaluate(() => OS.Scene.openKit('B-01'));
+    await page.waitForTimeout(800);
+    q = await page.evaluate(() => OS.Scene.screenOfAct('field:B-01'));
+    check('a BMS terminal box on the boiler', !!q);
+    if (q) await tap(q.x, q.y);
+    await page.waitForTimeout(700);
+    check('open it: the field end of the boiler’s cores', await page.evaluate(() => OS.Scene.kind === 'field' && OS.Scene.eqId === 'B-01'));
+    await page.evaluate(() => { if (OS.Hands.tool !== 'meter') OS.Hands.take('meter'); });
+    await page.waitForTimeout(300);
+    // A volt-free contact row: its two terminals.
+    const row = await page.evaluate(() => { const L = OS.Scene.L, io = OS.B.io; for (const k in L.pins) { const m = /^f(\d+)_0$/.exec(k); if (!m) continue; const pn = io.pin(L.pins[k].io); if (pn && pn.t && pn.t.sig === 'contact') return m[1]; } return null; });
+    check('the box has a contact input', row != null, row);
+    if (row != null) {
+      await tapPin('f' + row + '_0');
+      await tapPin('f' + row + '_1');
+      await page.waitForTimeout(400);
+      const rd = await page.evaluate(() => ({ red: OS.Scene.meter && OS.Scene.meter.red, black: OS.Scene.meter && OS.Scene.meter.black, txt: (document.getElementById('mtr-val') || {}).textContent }));
+      check('both probes land on the contact’s circuit', !!rd.red && !!rd.black, JSON.stringify(rd));
+      await tapSel('#sc-meter [data-mhelp]');
+      await page.waitForTimeout(300);
+      const help = await page.evaluate(() => { const c = document.getElementById('sc-mhelp'); return c && !c.hidden ? c.textContent : ''; });
+      check('the meter’s ? explains the reading', /Red on|meter/i.test(help) && help.length > 60, help.slice(0, 90));
+      await page.screenshot({ path: `${out}/${name}-13-field.png` });
+    }
+    await page.evaluate(() => OS.Hands.take('meter'));
+    await page.waitForTimeout(300);
+    check('tap the meter in the bag again: put away, probes off', await page.evaluate(() => document.getElementById('sc-meter').hidden && !OS.Scene.meter.red && !OS.Scene.meter.black && OS.Hands.tool === 'hand'));
+    // A terminal's ? in your thoughts: shut until asked.
+    if (row != null) {
+      await tapPin('f' + row + '_0');
+      await page.waitForTimeout(300);
+      const chip = await page.$('#say .say-more');
+      check('a ? beside what you think about the terminal', !!chip);
+      if (chip) { await tapSel('#say .say-more'); await page.waitForTimeout(300); }
+      check('the ? gives the circuit’s details', await page.evaluate(() => /wetting|24 V|contact/i.test(document.getElementById('say').textContent)));
+    }
+    await stepBack();
+    check('back from the box to the boiler', await page.evaluate(() => OS.Scene.kind === 'kit' && OS.Scene.eqId === 'B-01'));
+    // 14. Isolate the pressurisation unit: it goes dead, and the BMS gets a fault.
+    await page.evaluate(() => OS.Scene.openKit('PU-01'));
+    await page.waitForTimeout(800);
+    const isoAct = await page.evaluate(() => (OS.Scene.kitActs ? (OS.Scene.kitActs().find((a) => /^iso:/.test(a.act)) || {}).act : null) || 'iso:iso');
+    q = await page.evaluate((a) => OS.Scene.screenOfAct(a, 'PU-01'), isoAct);
+    if (q) await tap(q.x, q.y);
+    await page.waitForTimeout(600);
+    check('PU-01 isolated by hand', await page.evaluate(() => !!OS.B.eq['PU-01'].hand.iso));
+    check('its display goes dead', await page.evaluate(() => !!document.querySelector('#sc-stage .dead .w-lcd')));
+    check('its fault contact opens', await page.evaluate(() => OS.B.eq['PU-01'].common === true));
+    await page.evaluate(() => { delete OS.B.eq['PU-01'].hand.iso; OS.Scene.close(true); });
     await ctx.close();
   }
   console.log(errs.length ? errs.join('\n') : 'No page errors');

@@ -12,6 +12,7 @@ svg.world text { font-family: var(--cond, 'Barlow Condensed', sans-serif); point
 .wl.r.on { fill: #ff4a3d; filter: drop-shadow(0 0 2px #ff4a3d); }
 .wl.a.on { fill: #ffbd2e; filter: drop-shadow(0 0 2px #ffbd2e); }
 .wl.b.on { fill: #4aa3ff; filter: drop-shadow(0 0 2px #4aa3ff); }
+.wl.w.on { fill: #fbf7ea; filter: drop-shadow(0 0 2px #fff6d8); }
 .wl.on.blink { animation: kblink .5s steps(2, jump-none) infinite; }
 .wspin.on { animation: kspin .9s linear infinite; }
 .wspin.on.fast { animation-duration: .45s; }
@@ -168,3 +169,23 @@ body.diegetic #weather { right: 100px; }
 @media (max-width: 720px) { body.diegetic #weather { right: 78px; top: 10px; } }
 
 .w-stencil { fill: #1e2326; font-weight: 700; letter-spacing: .06em; opacity: .75; }
+
+/* No power: the display goes blank, lamps go out, nothing turns. */
+svg.world .dead .w-lcd, svg.world .dead .k-lcd { fill: transparent; }
+svg.world .dead .wl.on, svg.world .dead .klamp.on { fill: #2b332e; filter: none; animation: none; }
+svg.world .dead .wspin.on, svg.world .dead .kspin.on, svg.world .dead .wflame, svg.world .dead .kflame { animation: none; }
+svg.world .dead .wflame, svg.world .dead .kflame { display: none; }
+/* The ? helpers: shut until asked. */
+#say .say-more { pointer-events: auto; margin-left: 8px; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid #48e3c9; background: transparent; color: #48e3c9; font: 700 14px var(--cond); cursor: pointer; vertical-align: middle; }
+#say .say-more:hover { background: #48e3c9; color: #0b1418; }
+#sc-meter .mhelp { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #1b1f21; background: #fff3c4; color: #1b1f21; font: 700 15px var(--cond); cursor: pointer; }
+#sc-mhelp { position: absolute; left: 172px; bottom: 44px; z-index: 6; max-width: min(420px, calc(100% - 190px)); background: rgba(9, 13, 15, .94); border: 1px solid rgba(255, 255, 255, .14); border-left: 3px solid #f0b323; border-radius: 10px; padding: 10px 14px; color: #e6efec; font: 500 14px/1.4 var(--body); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); cursor: pointer; }
+#sc-mhelp[hidden] { display: none; }
+#sc-mhelp b { display: block; font: 700 12px var(--cond); letter-spacing: .08em; text-transform: uppercase; color: #f0b323; margin-bottom: 4px; }
+#sc-mhelp p { margin: 4px 0; }
+@media (max-width: 720px) { #sc-mhelp { left: 8px; right: 92px; bottom: auto; top: 8px; max-width: none; font-size: 13px; } }
+/* The Events trail: building-wide summaries stand out from single points. */
+.ev-r.k-agg .ev-x { color: #ffd479; font-weight: 600; }
+/* The laptop's Points tab: which of the controller's equipment, in a row you can scroll. */
+.lt-sub.eqpick { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; padding-bottom: 2px; }
+.lt-sub.eqpick button { flex: 0 0 auto; white-space: nowrap; padding: 6px 10px; }

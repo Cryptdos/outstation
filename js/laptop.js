@@ -126,7 +126,10 @@
     const tg = target();
     const prog = tg && B.net.node(tg.id).kind === 'fcu' && OS.Program;
     let apps = prog ? [APPS[0], ['prog', 'Program'], ['checks', 'Checks'], ...APPS.slice(1)] : APPS;
-    if (LT.eqId && B.eq[LT.eqId]) apps = [['eq', 'Points'], ...apps];
+    const local = tg ? eqOn(B, tg.id) : [];
+    if (LT.app === 'eq' && local.length && !(LT.eqId && B.eq[LT.eqId] && (local.includes(B.eq[LT.eqId]) || !LT.eqLocal))) { LT.eqId = local[0].id; LT.eqLocal = true; }
+    if ((LT.eqId && B.eq[LT.eqId]) || local.length) apps = [['eq', 'Points'], ...apps];
+    if (LT.app === 'eq' && !(LT.eqId && B.eq[LT.eqId]) && local.length) { LT.eqId = local[0].id; LT.eqLocal = true; }
     if ((LT.app === 'prog' || LT.app === 'checks') && !prog) LT.app = 'io';
     if (LT.app === 'eq' && !(LT.eqId && B.eq[LT.eqId])) LT.app = 'io';
     $('#lt-tabs').innerHTML = apps.map(([k, l]) => `<button role="tab" data-app="${k}" class="${LT.app === k ? 'on' : ''}">${l}</button>`).join('');
@@ -139,7 +142,7 @@
     else if (LT.app === 'events') body.innerHTML = eventsHtml(B);
     else if (LT.app === 'checks') body.innerHTML = checksHtml(B, tg);
     else if (LT.app === 'net') body.innerHTML = netHtml(B, tg);
-    else if (LT.app === 'eq') body.innerHTML = eqHtml(B, B.eq[LT.eqId]);
+    else if (LT.app === 'eq') body.innerHTML = (local.length > 1 ? `<div class="lt-sub eqpick">${local.map((e) => `<button data-eqpick="${esc(e.id)}" class="${e.id === LT.eqId ? 'on' : ''}">${esc(e.id)}</button>`).join('')}</div>` : '') + eqHtml(B, B.eq[LT.eqId]);
     else body.innerHTML = headHtml(B);
     LT.key = keyOf(B, tg);
     body.scrollTop = top;
@@ -392,6 +395,12 @@
     else LT.app = 'eq';
   };
   const ptOvr = (eq, p) => { const o = p.owner || eq, x = o.ovr[p.otag || p.tag]; return x === undefined || x === null ? undefined : x; };
+  // The equipment a controller runs (not the parts of a bigger unit, not network kit), for its Points tab.
+  function eqOn(B, ctl) {
+    const n = B.net.node(ctl);
+    if (!n || n.kind === 'fcu') return [];
+    return Object.values(B.eq).filter((e) => e.node === ctl && !e.id.includes('.') && e.type !== 'netnode' && e.points && e.points().length).sort((a, b) => b.points().length - a.points().length);
+  }
   function eqHtml(B, eq) {
     if (!eq) return '';
     const stale = eq.node && !B.net.commsOK(eq.node);
@@ -603,7 +612,7 @@
   /* ---------- Clicks ---------- */
   function onClick(e) {
     const B = Bd();
-    const t = e.target.closest('[data-app],[data-ov],[data-row],[data-remap],[data-utype],[data-rset],[data-go],[data-htab],[data-hspan],[data-heq],[data-goroom],[data-sub],[data-fix],[data-netpick],[data-pov],[data-cmd]');
+    const t = e.target.closest('[data-app],[data-ov],[data-row],[data-remap],[data-utype],[data-rset],[data-go],[data-htab],[data-hspan],[data-heq],[data-goroom],[data-sub],[data-fix],[data-netpick],[data-pov],[data-cmd],[data-eqpick]');
     if (!t || !B) return;
     const d = t.dataset;
     if (d.app) { LT.app = d.app; LT.key = ''; render(); return; }
@@ -622,6 +631,7 @@
     if (d.netpick) { LT.pick = d.netpick; LT.app = 'io'; LT.key = ''; render(); return; }
     if (d.fix) { fixSetting(B, d.fix); LT.key = ''; render(); return; }
     if (d.pov) { eqOverride(B, d.pov); updEq(B); return; }
+    if (d.eqpick) { LT.eqId = d.eqpick; LT.eqLocal = true; LT.key = ''; render(); return; }
     if (d.cmd !== undefined) { const eq = B.eq[LT.eqId], a = eq && eq.actions()[+d.cmd]; if (a) { if (B.trail) B.trail.act(`${eq.id}: ${a.label} from the BMS`, { eq: eq.id }); const r = a.fn(); if (typeof r === 'string' && r) OS.UI.toast(esc(r)); LT.key = ''; render(); } return; }
     const tg = target();
     if (d.row) {

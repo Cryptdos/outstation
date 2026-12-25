@@ -448,6 +448,7 @@
   function drawTray() { if (H()) H().drawBag(); }
   // The bag says which tool is in your hand.
   S.toolChanged = (k) => pickTool(k, true);
+  S.meterAway = () => { if (S.meter) S.meter.clear(); S.probeAt = {}; S.helpOn = false; if ($('#sc-meter')) $('#sc-meter').hidden = true; hideHelp(); drawOver(); };
   function pickTool(k, fromBag) {
     if (k === 'laptop') { if (OS.Laptop) OS.Laptop.toggle(); drawTray(); return; }
     S.tool = k;
@@ -580,6 +581,47 @@
     const nd = B.net.node(id);
     if (!opts.quiet) say(nd.kind === 'fcu' ? `${id}'s controller box, cover off.` : `${nd.kind === 'fc' ? 'FCP-' + nd.floor : id}, door open. Your laptop plugs into the service port.`, { quick: true });
   };
+  // The kit's own terminal box: the field end of every BMS core that comes to it, for checking terminations.
+  S.openField = (id) => {
+    const B = OS.UI.B, eq = B && B.eq[id];
+    if (!eq || !B.io || !B.io.termsOf(id).length) return;
+    if (S.open && S.kind !== 'field') deeper();
+    show('field');
+    S.B = B;
+    if (!S.meter || S.meter.B !== B) S.meter = new OS.Meter(B);
+    S.meter.clear();
+    S.eqId = id; S.id = eq.node || null; S.sel = null; S.carry = null; S.leadA = null; S.key = ''; S.probeAt = {};
+    if (B.st) B.st['field:' + id] = true;
+    render(true);
+    pickTool(H() ? H().tool : S.tool);
+    fit(false);
+    say(`${id}'s BMS terminals, cover off. Each core’s ferrule says where its other end lands.`, { quick: true });
+  };
+  // Which controller pin each field terminal is on the same circuit as.
+  function fieldRows(B, id) {
+    const io = B.io;
+    return io.termsOf(id).filter((t) => !t.spare).map((t) => {
+      const cid = io.cidOf(t), at = io.where(cid), sig = t.sig, ctl = t.ctl, sKey = at ? at + '.s' : 'core:' + cid;
+      const T = sig === 'ao' ? [['1 ⊥', ctl + ':G0'], ['2 ~', ctl + ':G'], ['3 Y', sKey]] : sig === 'relay' || sig === 'mv' ? [['A1', (at || t.key) + '.no'], ['A2', ctl + ':G0']] : sig === 'ma' ? [['+', ctl + ':DC'], ['−', sKey]] : [['1', sKey], ['2', t.key + '.m']];
+      return { t, cid, T, lifted: !at, open: t.eq && B.eq[t.eq] && B.eq[t.eq].hand && B.eq[t.eq].hand.sens === 'open' };
+    });
+  }
+  function drawField(B, id) {
+    const rows = fieldRows(B, id), W = 560, rh = 78, H = 110 + rows.length * rh, pins = {};
+    let s = `<svg class="kit" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg"><rect x="10" y="10" width="${W - 20}" height="${H - 20}" rx="10" fill="#c9cdc6" stroke="#6f756f" stroke-width="4"/><rect x="26" y="24" width="${W - 52}" height="34" rx="3" fill="#f4f4ef" stroke="#999"/>${T(W / 2, 47, id + ' · BMS TERMINALS', 'k-plate c dark')}`;
+    rows.forEach((r, i) => {
+      const y = 74 + i * rh, col = SIGCOL[r.t.io] || '#c8372d';
+      s += `<rect x="30" y="${y}" width="${W - 60}" height="${rh - 8}" rx="4" fill="#dfe2dc" stroke="#9aa09a"/>${T(44, y + 22, r.t.desc || r.t.tag, 'k-s dark')}${T(44, y + 40, r.t.sig === 'ao' ? '0–10 V signal, 24 V AC supply' : r.t.sig === 'relay' || r.t.sig === 'mv' ? 'coil, switched 24 V AC' : r.t.sig === 'ma' ? '4–20 mA, loop powered' : r.t.sig === 'contact' || r.t.sig === 'pulse' ? 'volt-free contact' : 'sensor', 'k-s dim')}${T(44, y + 58, 'other end: ' + r.t.ctl + ' ' + r.t.name + (r.lifted ? ' (lifted there)' : ''), 'k-s ' + (r.lifted ? 'warn' : 'dark'))}`;
+      r.T.forEach(([lab, io], j) => {
+        const x = 330 + j * 70, pid = 'f' + i + '_' + j;
+        s += `<rect x="${x - 26}" y="${y + 6}" width="52" height="48" rx="3" fill="#3a6fb7" stroke="#1d3d6a"/>${T(x, y + 21, lab, 'k-s c lt')}<g class="scr"><circle cx="${x}" cy="${y + 36}" r="7"/><path class="slot" d="M${x - 4.6} ${y + 37.8}l9.2 -3.6"/></g>`;
+        s += j === 0 && r.open ? `<path d="M${x} ${y + 62}c-6 8 -18 10 -26 6" stroke="${col}" stroke-width="5" fill="none"/>` : `<path d="M${x} ${y + 42}V${y + rh - 8}" stroke="${j === 0 ? col : '#1b1b1b'}" stroke-width="5"/>`;
+        pins[pid] = { x, y: y + 36, io };
+      });
+    });
+    return { w: W, h: H, svg: s + '</svg>', pins, hits: [], chan: {}, parts: {}, field: true };
+  }
+
   // What a tap on a thing does, when it is not a switch: look at it, read its plate, ring its service number.
   function kitAct(a, eid) {
     const B = S.B, eq = B.eq[eid || S.eqId];
@@ -591,7 +633,7 @@
     }
     if (a === 'inspect') {
       if (B.st) B.st['insp:' + eq.id] = true;
-      say(eq.inspect(), { title: 'You look ' + eq.id + ' over' });
+      say(eq.inspect(), { title: 'You look ' + eq.id + ' over', more: OS.Explain ? () => OS.Explain.kit(eq) : null });
       return;
     }
     if (a === 'repair') {
@@ -603,7 +645,7 @@
     }
     if (a === 'info') {
       const info = (OS.INFO && OS.INFO[eq.type]) || {};
-      say(info.what ? [info.what, 'On the BMS: ' + info.bms] : [eq.name], { title: (info.title || eq.type) + ' · ' + eq.id });
+      say(info.what ? [info.what, 'On the BMS: ' + info.bms] : [eq.name], { title: (info.title || eq.type) + ' · ' + eq.id, more: OS.Explain ? () => OS.Explain.kit(eq) : null });
     }
   }
   S.kitAct = (a) => kitAct(a);
@@ -615,6 +657,7 @@
     }
     const prev = S.stack.pop();
     if (prev && (prev.kind === 'kit' || prev.kind === 'kitold') && S.B && (S.B.eq[prev.id] || /^rs:/.test(prev.id))) return S.openKit(prev.id, { keep: true, quiet: true });
+    if (S.kind === 'field' && S.eqId) { S.stack = S.stack.filter((x) => x.id !== S.eqId); return S.openKit(S.eqId, { keep: true, quiet: true }); }
     if (S.kind !== 'place' && S.place && OS.Rooms.has(S.place)) return S.openPlace(S.place, { keep: true, quiet: true });
     if (prev && prev.kind === 'place' && OS.Rooms.has(prev.id)) return S.openPlace(prev.id, { keep: true, quiet: true });
     const def = S.place && OS.Rooms.places[S.place];
@@ -667,6 +710,17 @@
       S.binder();
       applyZ();
       drawOver();
+      return;
+    }
+    if (S.kind === 'field') {
+      const k2 = ['field', S.eqId, io.ver, S.tool, JSON.stringify(S.probeAt || {}), JSON.stringify((B.eq[S.eqId] || {}).hand || {})].join('|');
+      if (!force && k2 === S.key) return;
+      S.key = k2;
+      S.L = drawField(B, S.eqId);
+      const st = $('#sc-stage');
+      st.innerHTML = S.L.svg; st.style.width = S.L.w + 'px'; st.style.height = S.L.h + 'px';
+      S.binder = () => {};
+      applyZ(); drawOver();
       return;
     }
     if (S.kind === 'kitold') {
@@ -800,7 +854,7 @@
     // Probes first (they sit on top, in screen space) — but only when you are holding the meter.
     const r = $('#sc-wrap').getBoundingClientRect();
     for (const k of S.tool === 'meter' ? ['red', 'black'] : []) {
-      const pin = S.meter && S.meter[k], P = pin && L.pins[pin];
+      const pin = S.meter && S.meter[k], P = L.field ? S.probeAt && L.pins[S.probeAt[k]] : pin && L.pins[pin];
       if (!P) continue;
       const q = toScreen(P.x, P.y);
       if (Math.hypot(cx - r.left - (q.x + 16), cy - r.top - (q.y + 30)) < 24) return { kind: 'probe', probe: k };
@@ -899,7 +953,7 @@
     S.drag = null;
     if (g.drag.probe) {
       if (h && (h.kind === 'pin' || h.kind === 'core')) placeProbe(g.drag.probe, h.pin);
-      else { S.meter.place(g.drag.probe, null); }
+      else { S.meter.place(g.drag.probe, null); if (S.probeAt) delete S.probeAt[g.drag.probe]; }
       drawMeter();
       drawOver();
       return;
@@ -932,6 +986,8 @@
   }
   function placeProbe(which, pin) {
     const m = S.meter;
+    // In a kit's terminal box, a probe on a field terminal is on that circuit's controller pin.
+    if (S.L && S.L.field) { const P = pin && S.L.pins[pin]; m.place(which, P ? P.io : null); if (P) S.probeAt[which] = pin; else delete S.probeAt[which]; drawMeter(); drawOver(); return; }
     m.place(which, pin);
     drawMeter();
   }
@@ -945,6 +1001,14 @@
   function tap(h, cx, cy) {
     const B = S.B, io = B.io, tool = S.tool;
     if (S.kind === 'place' || S.kind === 'kit') return tapWorld(h, cx, cy);
+    if (S.kind === 'field') {
+      if (h && h.kind === 'probe') { S.meter.place(h.probe, null); delete S.probeAt[h.probe]; drawMeter(); drawOver(); return; }
+      const P = h && h.pin && S.L.pins[h.pin];
+      if (!P) return;
+      if (tool === 'meter') { const m = S.meter, which = !m.red ? 'red' : !m.black ? 'black' : S.nextProbe || 'red'; m.place(which, P.io); S.probeAt[which] = h.pin; S.nextProbe = which === 'red' ? 'black' : 'red'; drawMeter(); drawOver(); return; }
+      if (tool === 'driver' || tool === 'lead') return say('Lift and link cores at the panel end: this box is for checking.', { quick: true });
+      return say(`The other end of this core is ${io.pinName(P.io)} at ${S.B.eq[S.eqId].node || 'the panel'}.`, { quick: true, more: OS.Explain ? () => OS.Explain.terminal(B, P.io) : null });
+    }
     if (S.kind === 'kitold') {
       if (!h || h.kind !== 'kit') return;
       const eq = B.eq[S.eqId];
@@ -1010,8 +1074,8 @@
       S.sel = key;
       render(true);
       if (key && OS.Laptop) OS.Laptop.focus(key);
-      if (P.sup) hint(P.sup === 'G' ? 'G: the 24 V AC from the transformer.' : P.sup === 'G0' ? 'G0: 0 V. Every input’s ⊥ is joined to it inside.' : 'DC: +24 V DC that powers the 4–20 mA loops.');
-      else if (key) { const t = io.byKey[key]; hint(t.spare ? `${t.name}: spare.` : `${t.name}: ${t.dev} — ${t.desc}.`); }
+      if (P.sup) say(P.sup === 'G' ? 'G: the 24 V AC from the transformer.' : P.sup === 'G0' ? 'G0: 0 V. Every input’s ⊥ is joined to it inside.' : 'DC: +24 V DC that powers the 4–20 mA loops.', { quick: true, more: OS.Explain ? () => OS.Explain.terminal(B, h.pin) : null });
+      else if (key) { const t = io.byKey[key]; say(t.spare ? `${t.name}: spare.` : `${t.name}: ${t.dev} — ${t.desc}.`, { quick: true, more: OS.Explain ? () => OS.Explain.terminal(B, key) : null }); }
     }
   }
 
@@ -1036,6 +1100,13 @@
       return handAct({ act: 'act:' + i, eq: eid, say: tool === 'water' ? 'You pour some water onto it.' : 'You give the capillary a long blast of freeze spray.' });
     }
     // From one piece of kit to a part of it (a section of the AHU): Back comes up a level at a time.
+    if (a.startsWith('gauge:')) {
+      const g = B.eq[a.slice(6)];
+      if (!g || !OS.Props.gaugeBar) return;
+      const bar = OS.Props.gaugeBar(g), sys = g.service === 'LTHW' && B.pu ? B.pu.P : 1.6;
+      return say(`The gauge on ${g.id}'s delivery reads ${OS.f1(bar)} bar.`, { quick: true, more: OS.Explain ? () => OS.Explain.gauge(g, bar, sys) : null });
+    }
+    if (a.startsWith('field:')) { if (h.say) say(h.say, { quick: true }); S.stack.push({ kind: 'kit', id: S.eqId }); return S.openField(a.slice(6)); }
     if (a.startsWith('kit:') && S.kind === 'kit' && S.eqId) { S.stack.push({ kind: 'kit', id: S.eqId }); return S.openKit(a.slice(4), { keep: true }); }
     if (a.startsWith('kit:')) return S.openKit(a.slice(4), { from: h.poly });
     if (a.startsWith('spot:')) { if (h.say) say(h.say, { quick: true }); return S.openKit(a.slice(5), { from: h.poly, quiet: false }); }
@@ -1086,12 +1157,13 @@
       if (!canShort) return say('No point bridging that one.', { quick: true });
       return handAct({ act: `opt:${k}:${cur === 'short' ? '' : 'short'}`, eq: eq.id, say: cur === 'short' ? 'You unclip the jumper lead.' : 'You clip the jumper lead across terminals 1 and 2.' });
     }
-    say(cur === 'open' ? 'One core is out of its terminal. Your screwdriver will land it again.' : cur === 'short' ? 'Someone has clipped a lead across the terminals.' : 'Two cores in terminals 1 and 2. Your screwdriver lifts one; a jumper lead bridges them.', { quick: true });
+    const tk = B.io && B.io.termsOf(eq.id).find((x) => !x.spare);
+    say(cur === 'open' ? 'One core is out of its terminal. Your screwdriver will land it again.' : cur === 'short' ? 'Someone has clipped a lead across the terminals.' : 'Two cores in terminals 1 and 2. Your screwdriver lifts one; a jumper lead bridges them.', { quick: true, more: tk && OS.Explain ? () => OS.Explain.terminal(B, tk.key) : null });
   }
   // Your thermometer, pointed at something (or at the room).
   function thermo(eq) {
     const B = S.B, K = OS.Kit;
-    if (eq && K.trueOf) { const v = K.trueOf(eq); if (v != null) return say(`Your thermometer at ${eq.id}: ${OS.f1(v)} ${/DSP|DPT/.test(eq.id) ? 'Pa' : /LS-/.test(eq.id) ? '%' : '°C'}.`, { quick: true }); }
+    if (eq && K.trueOf) { const v = K.trueOf(eq); if (v != null) return say(`Your thermometer at ${eq.id}: ${OS.f1(v)} ${/DSP|DPT/.test(eq.id) ? 'Pa' : /LS-/.test(eq.id) ? '%' : '°C'}.`, { quick: true, more: OS.Explain ? () => OS.Explain.thermo(eq) : null }); }
     if (eq && eq.type === 'boiler') return say(`The flow off ${eq.id} is ${OS.f1(eq.Tf != null ? eq.Tf : B.lthw.T)} °C.`, { quick: true });
     if (eq && eq.type === 'fcu') return say(`It is ${OS.f1(eq.T)} °C under ${eq.id}.`, { quick: true });
     const def = OS.Rooms.places[S.place] || {};
@@ -1164,7 +1236,7 @@
     if (S.meter && J) {
       for (const k of ['black', 'red']) {
         const pin = S.meter[k], col = k === 'red' ? '#e0301e' : '#161616';
-        const P = S.drag && S.drag.probe === k && S.ptr ? (() => { const q = toScene(S.ptr.x, S.ptr.y); return { x: q.x, y: q.y }; })() : pin && S.L.pins[pin];
+        const P = S.drag && S.drag.probe === k && S.ptr ? (() => { const q = toScene(S.ptr.x, S.ptr.y); return { x: q.x, y: q.y }; })() : S.L.field ? S.probeAt && S.L.pins[S.probeAt[k]] : pin && S.L.pins[pin];
         const j = J[k];
         if (P) {
           const q = toScreen(P.x, P.y);
@@ -1208,17 +1280,30 @@
       </g>
       <circle cx="48" cy="207" r="9" fill="#111" stroke="#666" stroke-width="2"/><circle cx="102" cy="207" r="9" fill="#111" stroke="#b33" stroke-width="2"/>
       <text x="48" y="192" class="mjack" text-anchor="middle">COM</text><text x="102" y="192" class="mjack" text-anchor="middle">VΩ mA</text>
-    </svg>${m.fuseOK ? '' : '<button class="btn small mfuse" data-mfuse="1">Change the fuse</button>'}`;
+    </svg><button class="mhelp" data-mhelp="1" aria-label="What does this reading mean?">?</button>${m.fuseOK ? '' : '<button class="btn small mfuse" data-mfuse="1">Change the fuse</button>'}`;
     for (const d of el.querySelectorAll('.dpos')) d.onclick = (e) => { e.stopPropagation(); m.setMode(d.dataset.mode); drawMeter(); };
+    el.querySelector('[data-mhelp]').onclick = (e) => { e.stopPropagation(); S.helpOn = !S.helpOn; if (S.helpOn) showHelp(); else hideHelp(); };
     const fb = el.querySelector('[data-mfuse]');
     if (fb) fb.onclick = () => { m.replaceFuse(); drawMeter(); };
     el.hidden = false;
     updMeter();
     drawOver();
   }
+  // The card beside the meter: what its reading means, kept up to date while it is open.
+  function showHelp() {
+    let c = $('#sc-mhelp');
+    if (!c) { c = document.createElement('div'); c.id = 'sc-mhelp'; $('#sc-wrap').appendChild(c); c.onclick = () => { S.helpOn = false; hideHelp(); }; }
+    const ex = OS.Explain && OS.Explain.reading(S.B, S.meter);
+    if (!ex) return;
+    const h = `<b>${esc(ex.title)}</b>${ex.lines.map((l) => `<p>${esc(l)}</p>`).join('')}`;
+    if (c.dataset.h !== h) { c.innerHTML = h; c.dataset.h = h; }
+    c.hidden = false;
+  }
+  function hideHelp() { const c = $('#sc-mhelp'); if (c) c.hidden = true; }
   function updMeter() {
     const m = S.meter, el = $('#mtr-val');
-    if (!m || !el || $('#sc-meter').hidden) return;
+    if (!m || !el || $('#sc-meter').hidden) { hideHelp(); return; }
+    if (S.helpOn) showHelp();
     const r = m.read();
     el.textContent = m.mode === 'off' ? '' : r.text;
     $('#mtr-unit').textContent = m.mode === 'off' ? '' : r.unit || '';

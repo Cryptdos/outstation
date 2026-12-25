@@ -10,7 +10,7 @@
   const pipe = (R, svc, pts, r, o) => P.pipe(R, pts, Object.assign({ svc, r: r || 0.05 }, o));
   const r1 = (v) => Math.round(v * 10) / 10;
   const { T, rect, lamp, louvres, plate } = PR.h;
-  const kit = (R, id, fn, it) => { const eq = R.B.eq[id]; if (!eq) return null; const b = fn(R, eq, it); if (b) R.reg(id, b); return b; };
+  const kit = (R, id, fn, it) => { const eq = R.B.eq[id]; if (!eq) return null; const b = fn(R, eq, it); if (b) { R.reg(id, b); (R.body || (R.body = {}))[id] = b; } return b; };
 
   /* ---------- B3: the energy centre ---------- */
   place('b3-energy', {
@@ -225,7 +225,7 @@
       const B = R.B, dry = B.eq.DRY;
       kit(R, 'DRY', PR.dryroom, { x: 1.0, z: 0.02 });
       // Panel heaters along the wall, warm when the drying room is on.
-      for (let i = 0; i < 3; i++) P.box(R, { x0: 2.0 + i * 1.3, x1: 3.0 + i * 1.3, y0: 0.25, y1: 0.85, z0: 0, z1: 0.1 }, { col: '#d8d4cc', shadow: false, art: (A, W, H) => rect(0, 0, W, H, '#e6e2da', 'rx="1"') + Array.from({ length: 9 }, (_, j) => rect(6 + j * 10, 6, 5, H - 12, '#cfc9be')).join('') + `<rect width="${W}" height="${H}" fill="#ff7a2e" opacity="0" data-op="${A.g('ht', () => (dry && dry.heat ? '0.35' : '0'))}"/>` });
+      for (let i = 0; i < 3; i++) P.box(R, { x0: 2.0 + i * 1.3, x1: 3.0 + i * 1.3, y0: 0.25, y1: 0.85, z0: 0, z1: 0.1 }, { col: '#d8d4cc', shadow: false, art: (A, W, H) => rect(0, 0, W, H, '#e6e2da', 'rx="1"') + Array.from({ length: 9 }, (_, j) => rect(6 + j * 10, 6, 5, H - 12, '#cfc9be')).join('') + `<rect width="${W}" height="${H}" fill="#ff7a2e" opacity="0" data-op="${A.g('ht', () => (dry && dry.on ? '0.35' : '0'))}"/>` });
       // Bikes on the floor stands and lockers at the side.
       for (let i = 0; i < 5; i++) { const x = 1.6 + i * 0.95, z = 1.3, { p } = R; const a = p(x, 0.35, z), b2 = p(x + 0.9, 0.35, z); R.add(R.dist(z), `<g stroke="#2b2f33" stroke-width="${r1(Math.max(2, 0.03 * a.s))}" fill="none"><circle cx="${r1(a.x)}" cy="${r1(a.y)}" r="${r1(0.33 * a.s)}"/><circle cx="${r1(b2.x)}" cy="${r1(b2.y)}" r="${r1(0.33 * a.s)}"/><path d="M${r1(a.x)} ${r1(a.y)}L${r1((a.x + b2.x) / 2)} ${r1(a.y - 0.35 * a.s)}L${r1(b2.x)} ${r1(b2.y)}M${r1((a.x + b2.x) / 2)} ${r1(a.y - 0.35 * a.s)}l${r1(-0.1 * a.s)} ${r1(-0.15 * a.s)}" stroke="${['#c62828', '#2a74c9', '#2f9e6b', '#e0b11f', '#6b5fb5'][i]}"/></g>`); }
       for (let i = 0; i < 4; i++) P.box(R, { x0: 6.6, x1: 7.9, y0: 0, y1: 1.9, z0: 0.1 + i * 0.45, z1: 0.5 + i * 0.45 }, { col: '#8f9aa3' });
@@ -254,7 +254,7 @@
       // The hob: its gas taps, and a flame if the gas is on and a tap is open.
       P.box(R, { x0: 8.4, x1: 9.6, y0: 0.9, y1: 0.95, z0: 0.1, z1: 0.7 }, { col: '#2b2f33', shadow: false });
       const hq = R.p(9.0, 0.96, 0.4);
-      R.add(R.dist(0.7) - 0.01, `<g data-show="${R.g('hob', () => (kitc && B.fire.gasOK !== false && kitc.hand && kitc.hand.tap && B.kit && B.kit.gas ? '1' : ''))}" class="wflame"><ellipse cx="${r1(hq.x)}" cy="${r1(hq.y)}" rx="${r1(0.12 * hq.s)}" ry="${r1(0.03 * hq.s)}" fill="#4aa3ff" opacity=".85"/></g>`);
+      R.add(R.dist(0.7) - 0.01, `<g data-show="${R.g('hob', () => (kitc && B.fire.gasOK !== false && kitc.hand && kitc.hand.tap && B.kit && B.kit.proved ? '1' : ''))}" class="wflame"><ellipse cx="${r1(hq.x)}" cy="${r1(hq.y)}" rx="${r1(0.12 * hq.s)}" ry="${r1(0.03 * hq.s)}" fill="#4aa3ff" opacity=".85"/></g>`);
       if (kitc) {
         const tapOn = !!kitc.hand.tap, close = R.lod === 'close' && R.focus === 'KIT';
         const kq = R.p(8.6, 0.6, 0.76);
@@ -302,6 +302,29 @@
     temp: (B) => (B.zones[0] ? B.zones[0].T : 20),
   });
 
+  // A duct with its name stencilled on and arrows for the way the air goes, shown while its fan runs. a and b are the
+  // ends' centres; w × h is its section (w across and deep for a vertical duct).
+  function airDuct(R, a, b, w, h, o = {}) {
+    const col = o.col || '#b3bbbf', vert = a[1] !== b[1];
+    return P.duct(R, a, b, w, vert ? w : h, { col, art: (A, W, H) => {
+      let s = `<rect width="${W}" height="${H}" fill="${col}"/><rect width="${W}" height="${H}" fill="url(#pFace)"/>`;
+      if (vert) for (let y = 120; y < H; y += 120) s += `<path d="M0 ${y}H${W}" stroke="#000" stroke-opacity=".22" stroke-width="2.5"/>`;
+      else if (a[0] !== b[0]) for (let x = 120; x < W; x += 120) s += `<path d="M${x} 0V${H}" stroke="#000" stroke-opacity=".22" stroke-width="2.5"/>`;
+      s += `<rect width="${W}" height="${H}" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="1.6"/>`;
+      if (o.label && W > 12 && H > 10) {
+        const sz = Math.min(W / 7.5, 6.5), cy = vert ? H * 0.5 : H / 2 - ((o.label.length - 1) * sz) / 2 + sz * 0.35;
+        o.label.forEach((l, i) => { s += T(W / 2, cy + i * sz * 1.15, l, sz, 'w-stencil'); });
+        // Arrows the way the air goes, while it is moving.
+        const tri = (x, y, d) => `<path d="${d === 'down' ? `M${x - 3} ${y - 2}h6l-3 4z` : d === 'up' ? `M${x - 3} ${y + 2}h6l-3 -4z` : d === 'left' ? `M${x + 2} ${y - 3}v6l-4 -3z` : `M${x - 2} ${y - 3}v6l4 -3z`}" fill="#2b2f31"/>`;
+        let ar = '';
+        if (vert) for (const f of [0.18, 0.62, 0.84]) ar += tri(W / 2, H * f, o.dir);
+        else for (const f of [0.12, 0.88]) ar += tri(W * f, H / 2, o.dir);
+        s += o.run ? `<g data-show="${A.g('air', o.run)}" class="wair">${ar}</g>` : ar;
+      }
+      return s;
+    } });
+  }
+
   /* ---------- The roof ---------- */
   const ROOF = { sky: ['#6fa6d6', '#bcd9ee'], wall: '#9aa1a5', floor: '#6b7073', noSides: false, block: false, lights: [] };
   place('rf-ahu', {
@@ -309,7 +332,9 @@
     build(R) {
       kit(R, 'AHU-01', PR.ahu, { x: 1.3, z: 0.4 });
       // Its ducts down through the roof, the outside air sensor in its screen, the outstation in its weatherproof box.
-      for (const [z, y] of [[0.75, 2.45], [1.65, 1.1]]) P.duct(R, [7.0, -0.4, z], [7.0, y, z], 0.6, 0.6, { col: '#b3bbbf' });
+      const B = R.B;
+      airDuct(R, [7.0, -0.4, 0.75], [7.0, 2.45, 0.75], 0.6, 0, { label: ['SUPPLY', 'AIR', 'TO L1–8'], dir: 'down', run: () => (B.ahu.sf > 0.08 ? '1' : ''), col: '#b7bfc3' });
+      airDuct(R, [7.0, -0.4, 1.65], [7.0, 1.1, 1.65], 0.6, 0, { label: ['EXTRACT', 'AIR'], dir: 'up', run: () => (B.ahu.ef > 0.08 ? '1' : ''), col: '#a9b0b3' });
       kit(R, 'OAT-01', PR.sensor, { x: 10.6, y: 1.5, z: 1.0, stem: 0.6 });
       P.box(R, { x0: 10.45, x1: 10.75, y0: 0, y1: 0.9, z0: 0.95, z1: 1.05 }, { col: '#9aa1a5', shadow: false });
       kit(R, 'NET:OS-03', PR.panel, { x: 9.6, y: 0.9, z: 2.6, w: 0.6, h: 0.8, sub: 'ROOF OUTSTATION' });
@@ -421,30 +446,39 @@
     });
     // The riser cupboard: pipes up through the slab, the floor's branch with its meter and valve, the panels.
     place(`riser:${n}`, {
-      room: { w: 3.0, d: 1.1, h: 2.8 }, cam: { back: 0.92, eye: 1.5 }, key: 'riser', title: `Level ${n} riser`, parent: `L${n}-c`,
-      style: { wall: '#b8bcb3', floor: '#5f6560', ceil: '#3a3f3b', lights: [[1.5, 0.6, 0.8]], lightY: 2.75 },
+      room: { w: 3.8, d: 1.2, h: 2.8 }, cam: { back: 0.8, eye: 1.5 }, key: 'riser', title: `Level ${n} riser`, parent: `L${n}-c`,
+      style: { wall: '#b8bcb3', floor: '#5f6560', ceil: '#3a3f3b', lights: [[1.9, 0.6, 0.8]], lightY: 2.75 },
       build(R) {
-        const id = (s) => s + '-' + n;
-        // Risers: LTHW flow and return, CHW flow and return, cold water.
-        [['lthwF', 0.25], ['lthwR', 0.42], ['chwF', 0.62], ['chwR', 0.8], ['cws', 1.0]].forEach(([svc, x]) => pipe(R, svc, [[x, -0.2, 0.18], [x, 3.0, 0.18]], svc === 'cws' ? 0.03 : 0.045));
+        const id = (s) => s + '-' + n, B = R.B, run = () => (B.ahu.sf > 0.08 ? '1' : ''), xrun = () => (B.ahu.ef > 0.08 ? '1' : '');
+        // The air risers from the roof AHU: supply down, extract up, through the slab at every floor.
+        airDuct(R, [0.3, -0.3, 0.27], [0.3, 3.1, 0.27], 0.46, 0, { label: ['SUPPLY', 'AIR'], dir: 'down', run, col: '#b7bfc3' });
+        airDuct(R, [0.86, -0.3, 0.25], [0.86, 3.1, 0.25], 0.42, 0, { label: ['EXTRACT', 'AIR'], dir: 'up', run: xrun, col: '#a9b0b3' });
+        // The floor's supply branch: forward off the riser, through the fire damper, out through the wall into the ceiling void.
+        airDuct(R, [0.3, 2.3, 0.5], [0.3, 2.3, 0.64], 0.3, 0.26, { col: '#b7bfc3' });
+        const fd = B.eq[id('FD')];
+        if (fd) PR.firedamper(R, fd, { x: 0.4, y: 2.3, z: 0.82 });
+        // The extract branch back from the floor, with its own fire damper.
+        airDuct(R, [0, 1.92, 0.62], [0.86, 1.92, 0.62], 0.24, 0.22, { label: ['EA'], dir: 'right', run: xrun, col: '#a9b0b3' });
+        airDuct(R, [0.86, 1.92, 0.46], [0.86, 1.92, 0.62], 0.24, 0.22, { col: '#a9b0b3' });
+        P.box(R, { x0: 0.1, x1: 0.2, y0: 1.8, y1: 2.04, z0: 0.49, z1: 0.75 }, { col: '#7d858a', shadow: false, art: (A, W, H) => rect(0, 0, W, H, '#7d858a', 'stroke="#333" stroke-width=".6"') + T(W / 2, H / 2 + 1, 'FD', 4, 'w-pl lt') });
+        // Water risers: LTHW flow and return, CHW flow and return, cold water.
+        [['lthwF', 1.35], ['lthwR', 1.52], ['chwF', 1.72], ['chwR', 1.9], ['cws', 2.1]].forEach(([svc, x]) => pipe(R, svc, [[x, -0.2, 0.18], [x, 3.0, 0.18]], svc === 'cws' ? 0.03 : 0.045));
         // The floor's LTHW branch out through the left wall, its heat meter.
-        pipe(R, 'lthwF', [[0.25, 1.9, 0.18], [0.25, 1.9, 0.5], [0, 1.9, 0.5]], 0.035);
-        kit(R, id('HMF'), PR.meter, { x: 0.32, y: 1.25, z: 0.02, w: 0.2, h: 0.26 });
+        pipe(R, 'lthwF', [[1.35, 1.6, 0.18], [1.35, 1.6, 0.57], [0, 1.6, 0.57]], 0.035);
+        kit(R, id('HMF'), PR.meter, { x: 2.32, y: 1.88, z: 0.02, w: 0.2, h: 0.26 });
+        P.cable(R, [[2.42, 1.88, 0.03], [2.42, 1.6, 0.03], [1.4, 1.6, 0.2]], { col: '#5a5f62', w: 0.01 });
         // Cold water to the floor through the motorised valve that shuts on a leak.
-        pipe(R, 'cws', [[1.0, 0.9, 0.18], [1.0, 0.9, 0.45], [0, 0.9, 0.45]], 0.025);
-        kit(R, id('WV'), PR.lever, { x: 0.55, y: 0.9, z: 0.45 });
-        const wv = R.B.eq[id('WV')];
-        if (wv) PR.station(R, wv, 0.6, 0.35, 0.02);
-        // The fire damper in the supply duct across the top.
-        const fd = R.B.eq[id('FD')];
-        if (fd) PR.firedamper(R, fd, { x: 0.9, y: 2.45, z: 0.6 });
+        pipe(R, 'cws', [[2.1, 0.9, 0.18], [2.1, 0.9, 0.55], [0, 0.9, 0.55]], 0.025);
+        kit(R, id('WV'), PR.lever, { x: 1.62, y: 0.9, z: 0.55 });
+        const wv = B.eq[id('WV')];
+        if (wv) PR.station(R, wv, 1.7, 0.3, 0.02);
         // Leak detection along the floor, its panel on the wall.
-        kit(R, id('LEAK'), PR.leak, { x: 1.2, z: 0.02, rope: [[1.25, 0.01, 0.1], [1.25, 0.01, 0.7], [0.15, 0.01, 0.7], [0.15, 0.01, 0.15]] });
+        kit(R, id('LEAK'), PR.leak, { x: 2.3, z: 0.02, rope: [[2.35, 0.01, 0.1], [2.35, 0.01, 0.75], [1.2, 0.01, 0.75], [1.2, 0.01, 0.15]] });
         // The electrical side: lighting control, the floor's electricity meter, the floor controller's panel.
-        kit(R, id('LTG'), PR.lighting, { x: 1.85, z: 0.02 });
-        kit(R, id('EM'), PR.meter, { x: 2.5, y: 1.35, z: 0.02, w: 0.2, h: 0.26 });
-        kit(R, id('FCP'), PR.panel, { x: 1.7, y: 0.25, z: 0.0, w: 0.75, h: 0.85, d: 0.2 });
-        P.tray(R, 1.6, 3.0, 2.5, 0.12, { w: 0.2 });
+        kit(R, id('LTG'), PR.lighting, { x: 2.95, z: 0.02 });
+        kit(R, id('EM'), PR.meter, { x: 3.55, y: 1.35, z: 0.02, w: 0.2, h: 0.26 });
+        kit(R, id('FCP'), PR.panel, { x: 2.7, y: 0.25, z: 0.0, w: 0.75, h: 0.85, d: 0.2 });
+        P.tray(R, 2.6, 3.8, 2.5, 0.12, { w: 0.2 });
       },
       temp: () => 21,
     });
@@ -499,8 +533,15 @@
         P.cable(R, [[2.9, 0.32, 1.05], [3.2, 0.02, 1.5]], { col: '#f2f2f2', w: 0.01 });
         // The fused spur on a drop rod: the unit's isolator.
         PR.controls(R, z, 3.05, 0.4, 1.3, { isoLabel: 'FUSED SPUR' });
-        // The flexible duct down to the grille.
-        P.cable(R, [[1.7, 0.27, 1.22], [1.7, 0.05, 1.28], [1.7, 0.0, 1.3]], { col: '#c9ced1', w: 0.12 });
+        // The floor's fresh air main along the back, from the riser: a spigot with its balancing damper, and a flexible
+        // duct into the back of the unit.
+        airDuct(R, [0, 0.72, 0.22], [3.6, 0.72, 0.22], 0.3, 0.22, { label: ['FRESH AIR FROM AHU-01'], dir: 'right', run: () => (B2.ahu.sf > 0.08 ? '1' : ''), col: '#b7bfc3' });
+        airDuct(R, [1.25, 0.72, 0.37], [1.25, 0.72, 0.45], 0.16, 0.14, { col: '#b7bfc3' });
+        P.box(R, { x0: 1.17, x1: 1.33, y0: 0.65, y1: 0.79, z0: 0.43, z1: 0.47 }, { col: '#8a9296', shadow: false, art: (A, W, H) => rect(0, 0, W, H, '#8a9296', 'stroke="#333" stroke-width=".5"') + `<path d="M${W / 2} ${H / 2}l${W * 0.35} ${-H * 0.25}" stroke="#d13a2b" stroke-width="1.6"/>` + T(W / 2, H - 1.5, 'VCD', 2.4, 'w-pl lt') });
+        P.cable(R, [[1.25, 0.72, 0.47], [1.25, 0.62, 0.52], [1.25, 0.5, 0.56]], { col: '#c9ced1', w: 0.13 });
+        // Underneath: a flexible duct from the unit's outlet down to the diffuser in the ceiling.
+        P.box(R, { x0: 1.6, x1: 2.0, y0: 0, y1: 0.05, z0: 0.95, z1: 1.22 }, { col: '#aeb5b8', shadow: false });
+        P.cable(R, [[1.8, 0.25, 1.02], [1.8, 0.12, 1.06], [1.8, 0.04, 1.08]], { col: '#c9ced1', w: 0.12 });
         const lit = R.p(1.8, 0.6, 1.0);
         R.add(1e8, `<ellipse cx="${r1(lit.x)}" cy="${r1(lit.y)}" rx="${r1(2.6 * lit.s)}" ry="${r1(1.2 * lit.s)}" fill="url(#pPool)" opacity=".9"/>`);
       },
@@ -538,6 +579,16 @@
         const cam = P.nearCam(room, W, H, focusBox, { fill: 0.62 });
         R = make(cam, 'close', opts.focus, cam.z - focusBox.z1 - 0.12);
       }
+    }
+    // Close up to kit wired to the BMS: its terminal box, where the field cores land. On the kit's own body, low on
+    // the right; beside it on the wall when the kit is too small to carry one.
+    const feq = opts.focus && B.eq[opts.focus];
+    if (focusBox && feq && B.io && B.io.termsOf(feq.id).some((x) => !x.spare) && !/^(netnode|fcp|fcu)$/.test(feq.type) && !(feq.hands && feq.hands.sens)) {
+      const bb = (R.body && R.body[feq.id]) || focusBox, small = bb.x1 - bb.x0 < 0.45 || bb.y1 - bb.y0 < 0.4;
+      const tb = small ? { x0: bb.x1 + 0.05, x1: bb.x1 + 0.23, y0: Math.max(0.3, (bb.y0 + bb.y1) / 2 - 0.08), z0: bb.z0, z1: bb.z0 + 0.05 } : { x0: bb.x1 - 0.27, x1: bb.x1 - 0.07, y0: Math.max(0.18, bb.y0 + 0.12), z0: bb.z1, z1: bb.z1 + 0.05 };
+      tb.y1 = tb.y0 + (small ? 0.14 : 0.16);
+      P.box(R, tb, { col: '#c9cdc6', shadow: false, depth: R.dist(tb.z1) - 0.05, art: (A, Wc, Hc) => PR.h.rect(0, 0, Wc, Hc, '#cfd3cc', 'rx="1.2" stroke="#6f756f" stroke-width=".6"') + PR.h.T(Wc / 2, Hc * 0.42, 'BMS', 3.6, 'w-pl') + PR.h.T(Wc / 2, Hc * 0.42 + 4, 'TERMINALS', 2.4, 'w-pl') + PR.h.screw(2.5, 2.5, 1) + PR.h.screw(Wc - 2.5, 2.5, 1) + PR.h.screw(2.5, Hc - 2.5, 1) + PR.h.screw(Wc - 2.5, Hc - 2.5, 1), hit: { act: 'field:' + feq.id, say: 'You undo the four screws on its terminal box.' } });
+      if (small) P.cable(R, [[(bb.x0 + bb.x1) / 2, bb.y0, bb.z0 + 0.03], [(bb.x0 + bb.x1) / 2, tb.y0 - 0.05, bb.z0 + 0.03], [tb.x0 + 0.04, tb.y0 - 0.05, bb.z0 + 0.03], [tb.x0 + 0.04, tb.y0, bb.z0 + 0.03]], { col: '#5a5f62', w: 0.012 });
     }
     return { svg: R.svg(P.vignette(R)), G: R.G, hits: R.hits, W, H, cam: R.cam, focusBox, boxes: R.boxes, def };
   };

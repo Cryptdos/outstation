@@ -25,6 +25,8 @@ Doors take you next door or out to the stairs. In each core: the lifts (their bu
 
 In the security office, sit down at the head end. In the training room, stand at the bench. Panels open to their insides, where the screwdriver, jumper lead and meter work on the terminals, and the laptop plugs into the service port.
 
+Walk up to any plant wired to the BMS (a boiler, a pump, the pressurisation unit, a CRAC unit) and there is a "BMS terminals" box on it: open it to meter each core at the field end, labelled with where its other end lands. Little ? buttons explain what is going on for anyone still learning: beside the meter (what this reading means where the probes are), beside a terminal (how that kind of circuit works: wetting voltage, pull-up, 250 Ω, 0–10 V), and on kit (what its pressure, flow and temperature readings mean). They stay shut until you tap them, so they never give the answer away. Isolate a piece of kit and it goes dead: its display blanks and its lamps go out.
+
 ## Hands-on: cause and effect
 
 Do something to the kit itself and watch what happens:
@@ -126,6 +128,7 @@ Plain HTML, CSS and JavaScript in classic scripts, so it also runs straight from
 | `js/logic.js` | The function-block engine that runs each FCU's strategy |
 | `js/trail.js` | The event log that follows the knock-on effects of anything done by hand |
 | `js/checks.js` | Point-to-point checks: the commissioning sheet for an FCU controller |
+| `js/explain.js` | The ? helpers: how a terminal's circuit works, what a meter reading means, what a kit's gauges and displays tell you |
 | `js/building.js` | The building layout, step order, schedules, metering, ticket rules and trends |
 | `js/faults.js` | Fault catalogue, inspection findings, and the "What is this?" text for each kind of kit |
 | `js/scenarios.js` | Scenarios, goals and hints |
@@ -153,6 +156,7 @@ node tools/test-wiring.js               # the wiring bench: right wiring passes 
 node tools/test-io.js                   # controller terminals: every input lifted and shorted, and wiring cause and effect
 node tools/test-meter.js                # the multimeter: readings, cores, jumpers, damage, fuses and re-mapping
 node tools/test-program.js              # FCU program faults and their fixes
+node tools/sweep-hands.js               # works every hand on every kind of kit and lists any that change nothing
 node tools/shoot.js /tmp/shots          # browser screenshots (needs Playwright and Chrome)
 node tools/play.js /tmp/play            # clicks through a scenario in a real browser
 node tools/test-site.js /tmp/site       # on site by real clicks and taps: tools, laptop and wiring scenarios, desktop and phone
