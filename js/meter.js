@@ -44,11 +44,49 @@
     clear() { this.red = this.black = null; this.apply(); }
     replaceFuse() { this.fuseOK = true; this.apply(); }
 
+    /* ---------- MS/TP ---------- */
+    // The stretch of a floor's MS/TP trunk a pin is on, as a meter finds it: an FCU's plug (MS+, MS−) or a floor
+    // controller's trunk port (N±, S±). The trunk is a daisy chain: an FCU unplugged, or with its cable cut, splits
+    // it, and the plug in your hand is the end of the cable from upstream. The floor controller's end has its own
+    // terminator and the bias resistors; the last FCU carries the end-of-line terminator.
+    busOf(p) {
+      if (!p || !p.sup || !/^(MS|N|S)[+-]$/.test(p.sup)) return null;
+      const net = this.B.net, io = this.io;
+      let tr, at, swap = false;
+      if (p.sup.startsWith('MS')) {
+        const nd = net.node(p.ctl);
+        if (!nd || nd.kind !== 'fcu') return null;
+        tr = nd.trunk; at = nd.idx;
+        swap = nd.eq.hand.net === 'swap' || !!nd.eq.faults.polarity;
+      } else {
+        tr = net.trunks.find((t) => t.fc === p.ctl && t.wing === p.sup[0]);
+        at = -1;
+      }
+      if (!tr) return null;
+      const zs = tr.ids.map((id) => net.node(id).eq), last = zs.length - 1;
+      const brk = zs.findIndex((z) => z.hand.net === 'unplug' || z.faults.cableCut);
+      let lo = 0, hi = last, fc = true;
+      if (brk >= 0) { if (at <= brk) hi = brk - 1; else { lo = brk + 1; fc = false; } }
+      const eol = hi === last && !(zs[last].faults.noTerm || zs[last].hand.net === 'noterm');
+      const loads = Math.max(0, hi - lo + 1) + (fc ? 1 : 0);
+      const sign = (p.sup.endsWith('+') ? 1 : -1) * (swap ? -1 : 1);
+      return { trunk: tr.id, key: tr.id + (fc ? ':fc' : ':far'), terms: (fc ? 1 : 0) + (eol ? 1 : 0), loads, biased: fc && io.powered(tr.fc), sign };
+    }
+    // Across the two wires of a stretch: its terminators (120 Ω each), each transceiver (12 kΩ) and, from the floor
+    // controller, the bias resistors (680 Ω to 5 V and to 0 V). About 60 Ω with both terminators, 120 Ω with one.
+    busOhms(a, b) {
+      if (!a || !b || a.key !== b.key) return Infinity;
+      if (a.sign === b.sign) return 0.3;
+      return 1 / (a.terms / 120 + a.loads / 12000 + (a.biased ? 1 / 1360 : 0) + 1e-12);
+    }
+
     /* ---------- What is at a pin ---------- */
     // The voltage at a pin against 0 V: { dc, ac } in volts, or { float: true } when nothing sets it.
     volts(name) {
       const io = this.io, p = io.pin(name);
       if (!p) return { float: true };
+      const bus = this.busOf(p);
+      if (bus) return bus.biased ? { dc: 2.5 + 0.15 * bus.sign, ac: 0 } : { float: true };
       const on = io.powered(p.ctl);
       if (p.sup) return p.sup === 'G0' ? { dc: 0, ac: 0 } : p.sup === 'G' ? { dc: 0, ac: on ? 24.3 : 0 } : { dc: on ? 24.1 : 0, ac: 0 };
       if (p.cid) return this.coreVolts(p.cid);
@@ -138,7 +176,7 @@
     // Resistance from a pin to 0 V, everything dead; 'live' when something drives it.
     rz(name) {
       const io = this.io, p = io.pin(name);
-      if (!p) return Infinity;
+      if (!p || this.busOf(p)) return Infinity;
       const on = io.powered(p.ctl);
       if (p.sup) return p.sup === 'G0' ? 0 : on ? 'live' : p.sup === 'G' ? WIND : Infinity;
       if (p.cid) {
@@ -164,6 +202,7 @@
     rs(name) {
       const io = this.io, p = io.pin(name);
       if (!p) return Infinity;
+      if (this.busOf(p)) return 680;
       const on = io.powered(p.ctl);
       if (p.sup) return p.sup === 'G0' ? 0 : p.sup === 'G' ? WIND : 0.5;
       if (p.cid) {
@@ -226,6 +265,8 @@
         return this.fmt(m, m === 'vdc' ? va.dc - vb.dc : Math.abs(va.ac - vb.ac), unit);
       }
       if (m === 'ohm') {
+        const ba = this.busOf(io.pin(a)), bb = this.busOf(io.pin(b));
+        if (ba || bb) { const R = this.busOhms(ba, bb); return Object.assign(this.fmt(m, R, unit), { beep: R < 30 }); }
         if (this.joined(a, b)) return Object.assign(this.fmt(m, 0.2, unit), { beep: true });
         const ra = this.rz(a), rb = this.rz(b);
         if (ra === 'live' || rb === 'live') {
@@ -304,6 +345,8 @@
         else if (p.t && !p.cid && (zero(q) || (q.t === p.t && p.part !== q.part)) && p.part !== 'm') { cid = io.coreOn(p.t.key) || io.cidOf(p.t); lift = !!io.cidOf(p.t) && io.pos[io.cidOf(p.t)] === null; }
       }
       if (cid) st[`meter:${cid}:${this.mode}${lift ? ':lift' : ''}`] = true;
+      const ba = this.busOf(a), bb = this.busOf(b);
+      if (ba && bb && ba.trunk === bb.trunk) st[`meter:bus:${ba.trunk}:${this.mode}`] = true;
       if ((a.sup === 'G' && b.sup === 'G0') || (a.sup === 'G0' && b.sup === 'G')) st[`meter:${a.ctl}:supply:${this.mode}`] = true;
     }
   }

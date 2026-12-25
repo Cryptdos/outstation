@@ -26,7 +26,7 @@ const fixes = {
   overflow: (B) => { B.st['insp:CWST'] = true; B.eq.CWST.repair(); },
   belt: (B) => { B.st['insp:AHU-01.SF'] = true; B.eq['AHU-01.SF'].repair(); B.ahu.resetFault(); },
   slowleak: (B) => { B.st['insp:PU-01'] = true; B.eq['PU-01'].repair(); },
-  mstp: (B) => { B.zone('FCU-5-S2').repair(); B.zone('FCU-5-S5').repair(); },
+  mstp: (B) => { B.zone('FCU-5-S2').repair(); B.zone('FCU-5-S5').faults.noTerm = false; B.st['meter:bus:L5S:ohm'] = true; },
   wheel: (B) => { B.st['insp:AHU-01.HR'] = true; B.eq['AHU-01.HR'].repair(); },
   heatwave: (B) => { B.eff.purge = true; },
   condense: (B) => { B.visited.add('energy'); B.putBack('LTHW', 'byp'); B.eff.wcomp = true; },

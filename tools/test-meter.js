@@ -152,5 +152,38 @@ const sp3 = Z.fan;
 r = read('vac', fan.key + '.c', fan.key + '.h');
 check(`fan on ${['off', 'low', 'medium', 'high'][sp3 | 0]}: the high-speed contact ${sp3 === 3 ? 'made' : 'open'}`, near(num(r), sp3 === 3 ? 0 : 24.3, 0.3), r.text);
 
+/* ---------- The MS/TP trunk ---------- */
+{
+  const B = new OS.Building({ season: 'spring', day: 1, hour: 10, seed: 3 });
+  B.prewarm(600);
+  B.st = {};
+  const M = new OS.Meter(B);
+  const rd = (mode, a, b) => { M.setMode(mode); M.place('red', a); M.place('black', b); return M.read(); };
+  const ohm = (a, b) => { const r = rd('ohm', a, b); return r.ol ? Infinity : parseFloat(r.text) * (r.unit === 'kΩ' ? 1000 : 1); };
+  const dc = (a, b) => parseFloat(rd('vdc', a, b).text);
+  let r = ohm('FC-5:S+', 'FC-5:S-');
+  check('a healthy trunk reads about 60 Ω across it at the floor controller', r > 50 && r < 62, r);
+  check('…and the same at any FCU on it', Math.abs(ohm('FCU-5-S3:MS+', 'FCU-5-S3:MS-') - r) < 1);
+  check('the same wire end to end is a short', ohm('FC-5:S+', 'FCU-5-S4:MS+') < 1);
+  check('the bias puts about +0.3 V across it', Math.abs(dc('FC-5:S+', 'FC-5:S-') - 0.3) < 0.02);
+  check('the two trunks are not joined', ohm('FC-5:S+', 'FC-5:N-') === Infinity);
+  B.zone('FCU-5-S5').faults.noTerm = true;
+  r = ohm('FC-5:S+', 'FC-5:S-');
+  check('with the far terminator off it reads about 120 Ω', r > 95 && r < 121, r);
+  B.zone('FCU-5-S5').faults.noTerm = false;
+  B.zone('FCU-5-S3').faults.polarity = true;
+  check('A and B swapped at one FCU: −0.3 V on its plug', Math.abs(dc('FCU-5-S3:MS+', 'FCU-5-S3:MS-') + 0.3) < 0.02);
+  check('…but still +0.3 V at the next one', Math.abs(dc('FCU-5-S2:MS+', 'FCU-5-S2:MS-') - 0.3) < 0.02);
+  B.zone('FCU-5-S3').faults.polarity = false;
+  B.zone('FCU-5-S3').hand.net = 'unplug';
+  r = ohm('FCU-5-S4:MS+', 'FCU-5-S4:MS-');
+  check('beyond an unplugged FCU the trunk has only the far terminator', r > 110 && r < 121, r);
+  check('…and no bias: about 0 V', Math.abs(dc('FCU-5-S4:MS+', 'FCU-5-S4:MS-')) < 0.1);
+  delete B.zone('FCU-5-S3').hand.net;
+  rd('ma', 'FC-5:S+', 'FC-5:S-');
+  check('mA across the trunk does not blow the meter fuse', M.fuseOK);
+  check('metering the trunk is recorded for scenarios', !!B.st['meter:bus:L5S:ohm'] && !!B.st['meter:bus:L5S:vdc']);
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL OK');
 process.exit(fails ? 1 : 0);

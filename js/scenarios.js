@@ -281,11 +281,12 @@
         { text: 'Find why FCU-5-S2 will not talk', check: (B) => !B.zone('FCU-5-S2').faults.baud },
         { text: 'Fit the missing terminator', check: (B) => !B.zone('FCU-5-S5').faults.noTerm },
         { text: 'Every FCU on Level 5 south healthy', check: (B) => B.floor(5).south.every((z) => B.net.node(z.id).status === 'ok') },
+        { text: 'Prove the trunk with your meter: about 60 Ω across it', final: true, check: (B, st) => st.done && !!st['meter:bus:L5S:ohm'] && !B.zone('FCU-5-S5').faults.noTerm },
       ],
       hints: [
         'Open the Level 5 south wing and watch the polls run along the trunk from the floor panel.',
-        'A new controller arrives with factory settings. What has to match the rest of the trunk?',
-        'An RS-485 trunk needs a 120 Ω terminator at the far end — after the last FCU.',
+        'A new controller arrives with factory settings. On the laptop, look at FCU-5-S2 through FC-5: what has to match the rest of the trunk?',
+        'Put your meter on Ω across the TRUNK S + and − screws in FC-5\u2019s panel. Two 120 Ω terminators in parallel read about 60 Ω; one reads about 120 Ω. The far one belongs in FCU-5-S5\u2019s controller box: fit a new one there.',
       ],
     },
     {

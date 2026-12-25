@@ -356,6 +356,35 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     check('scale the input 0 to 1000 Pa on the laptop', await page.evaluate(() => OS.B.io.mismatches('AHU-01.DSP').length === 0));
     await page.screenshot({ path: `${out}/${name}-10-scaling.png` });
     await page.evaluate(() => { OS.Laptop.close(); OS.Scene.close(); });
+
+    // 11. "New controller": meter the trunk at the floor controller, fit the missing terminator, meter it again.
+    await scenario('mstp');
+    await speed(10);
+    await page.evaluate(() => { OS.UI.goLoc('L5-c'); OS.Scene.openPanel('FC-5'); });
+    await page.waitForTimeout(500);
+    await door();
+    await page.evaluate(() => OS.Scene.focus('FC-5:S+'));
+    await page.waitForTimeout(500);
+    await tapSel('[data-tool="meter"]');
+    await tapSel('#sc-meter .dpos[data-mode="ohm"]');
+    await tapPin('FC-5:S+');
+    await tapPin('FC-5:S-');
+    await page.waitForTimeout(400);
+    let om = parseFloat(await page.evaluate(() => document.getElementById('mtr-val').textContent));
+    check('across the trunk with a terminator missing: about 120 Ω', om > 95 && om < 121, om);
+    await page.screenshot({ path: `${out}/${name}-11-trunk.png` });
+    await page.evaluate(() => { OS.Scene.close(); OS.UI.goLoc('L5-s'); OS.Scene.openPanel('FCU-5-S5'); });
+    await page.waitForTimeout(500);
+    await door();
+    await page.evaluate(() => OS.Scene.pickTool('hand'));
+    q = await page.evaluate(() => OS.Scene.screenOfHit('term'));
+    if (q) await tap(q.x, q.y);
+    check('fit a new terminator in FCU-5-S5', await page.evaluate(() => !OS.B.zone('FCU-5-S5').faults.noTerm));
+    await page.evaluate(() => { OS.Scene.close(); OS.UI.goLoc('L5-c'); OS.Scene.openPanel('FC-5', { tool: 'meter', probe: ['FC-5:S+', 'FC-5:S-'], mode: 'ohm' }); });
+    await page.waitForTimeout(700);
+    om = parseFloat(await page.evaluate(() => document.getElementById('mtr-val').textContent));
+    check('now about 60 Ω: both ends terminated', om > 50 && om < 62, om);
+    await page.evaluate(() => OS.Scene.close());
     await ctx.close();
   }
   console.log(errs.length ? errs.join('\n') : 'No page errors');

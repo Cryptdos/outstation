@@ -31,7 +31,7 @@ In a panel you pick up a tool from the tray:
 | Hand | Breakers, plugs, terminators, switches |
 | Screwdriver | Undo a terminal and the core comes out. Carry it and land it somewhere else. The controller sees exactly that. |
 | Jumper lead | Link two terminals: short an input, link out a relay. Put 24 V AC on an input and it is damaged for good. Short G to G0 and the panel fuse blows. |
-| Meter | Turn the dial to V AC, V DC, Ω or mA and place the red and black probes on any two points. It reads what a real meter would: a 10k thermistor's resistance, 0–10 V, 4–20 mA in series with a lifted core, 24 V AC across an open contact. Ohms on a powered circuit reads LIVE; mA across a supply blows the meter's fuse. |
+| Meter | Turn the dial to V AC, V DC, Ω or mA and place the red and black probes on any two points. It reads what a real meter would: a 10k thermistor's resistance, 0–10 V, 4–20 mA in series with a lifted core, 24 V AC across an open contact, about 60 Ω across a properly terminated MS/TP trunk. Ohms on a powered circuit reads LIVE; mA across a supply blows the meter's fuse. |
 | Laptop | Plugs into the service port (below) |
 
 **The laptop** is in the dock everywhere, and it stays open beside whatever you are looking at, so you can watch cause and effect as it happens:

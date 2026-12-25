@@ -223,11 +223,12 @@
         const px = x + 16 + i * 70;
         s += `<rect x="${px}" y="${y + 68}" width="56" height="26" rx="2" fill="#3b4247"/>` + [0, 1, 2].map((j) => screw(px + 10 + j * 18, y + 81)).join('') + T(px + 28, y + 106, lab, 'pm-l');
         s += `<path d="M${px + 10} ${y + 86}V${m.duct + 6}M${px + 28} ${y + 86}V${m.duct + 6}" stroke="${['#7b3fb0', '#e07b1a', '#e07b1a'][i]}" stroke-width="3"/><path d="M${px + 46} ${y + 86}V${m.duct + 6}" stroke="#9aa" stroke-width="2"/>`;
+        if (k !== 'riser') { L.pins[id + ':' + k + '+'] = { x: px + 10, y: y + 81, sup: k + '+', bus: true }; L.pins[id + ':' + k + '-'] = { x: px + 28, y: y + 81, sup: k + '-', bus: true }; }
       });
       const fc = B.net.node(id);
       if (fc.id === 'FC-8') {
         // The top floor ends the riser: its end-of-line terminator.
-        const hand = fc.eq.hand.net, out = hand === 'noterm';
+        const hand = fc.eq.hand.net, out = hand === 'noterm' || !!fc.eq.faults.noTerm;
         s += `<g class="hot term ${out ? 'out' : ''}"><rect x="${x + 20}" y="${y + 122}" width="40" height="16" rx="3" fill="#3b4247"/>${out ? '' : `<rect x="${x + 28}" y="${y + 125}" width="24" height="10" rx="3" fill="#c9a26b"/><path d="M${x + 33} ${y + 125}v10M${x + 38} ${y + 125}v10M${x + 44} ${y + 125}v10" stroke="#6b3d1d" stroke-width="1.5"/>`}${T(x + 70, y + 134, out ? 'EOL 120 Ω — removed' : 'EOL 120 Ω', 'pm-l', 'text-anchor="start"')}</g>`;
         L.hits.push({ kind: 'term', x: x + 18, y: y + 118, w: 44, h: 24, eq: fc.eq.id, opt: 'noterm' });
       }
@@ -294,16 +295,20 @@
       if (t.io === 'DO') s += `<rect x="${ch.pins[0].x - 4}" y="${m.sy + 7}" width="8" height="5" rx="1" fill="#b48f3c"/>`;
     }
     // MS/TP: the trunk in and out, a pluggable block.
-    const hn = z.hand.net, unplug = hn === 'unplug', swap = hn === 'swap';
+    const hn = z.hand.net, unplug = hn === 'unplug', swap = hn === 'swap' || !!z.faults.polarity;
     const cx = L.comX;
     s += T(cx + 24, m.sy - 15, 'MS/TP  +  −  ⏚', 'pm-p');
     s += `<g class="hot plug ${unplug ? 'out' : ''}" ${unplug ? `transform="translate(14 46)"` : ''}><rect x="${cx}" y="${m.sy - 11}" width="58" height="22" rx="3" fill="#2f8f4e" stroke="#1e5f33"/>${[0, 1, 2].map((j) => screw(cx + 11 + j * 18, m.sy)).join('')}
       <path d="M${cx + 11} ${m.sy + 5}V${m.duct + 8}" stroke="${swap ? '#f2f2f2' : '#e07b1a'}" stroke-width="3"/><path d="M${cx + 29} ${m.sy + 5}V${m.duct + 8}" stroke="${swap ? '#e07b1a' : '#f2f2f2'}" stroke-width="3"/><path d="M${cx + 47} ${m.sy + 5}V${m.duct + 8}" stroke="#a7b0b0" stroke-width="2"/></g>`;
     L.hits.push({ kind: 'plug', x: cx - 4, y: m.sy - 14, w: 66, h: 28 });
+    // Its + and − screws take the meter's probes (the plug moves when it is pulled out).
+    const po = unplug ? [14, 46] : [0, 0];
+    L.pins[id + ':MS+'] = { x: cx + 11 + po[0], y: m.sy + po[1], sup: 'MS+', bus: true };
+    L.pins[id + ':MS-'] = { x: cx + 29 + po[0], y: m.sy + po[1], sup: 'MS-', bus: true };
     L.hits.push({ kind: 'swap', x: cx + 4, y: m.sy + 14, w: 50, h: 40 });
     L.parts.plug = { x: cx + 29, y: m.sy };
     if (nd.idx === 4) {
-      const out = hn === 'noterm';
+      const out = hn === 'noterm' || !!z.faults.noTerm;
       s += `<g class="hot term ${out ? 'out' : ''}"><rect x="${cx + 4}" y="${m.y + 80}" width="50" height="18" rx="3" fill="#3b4247"/>${out ? '' : `<rect x="${cx + 13}" y="${m.y + 84}" width="32" height="10" rx="3" fill="#c9a26b"/><path d="M${cx + 20} ${m.y + 84}v10M${cx + 27} ${m.y + 84}v10M${cx + 34} ${m.y + 84}v10" stroke="#6b3d1d" stroke-width="1.5"/>`}${T(cx + 29, m.y + 112, out ? 'EOL — removed' : 'EOL 120 Ω', 'pm-l')}</g>`;
       L.hits.push({ kind: 'term', x: cx + 2, y: m.y + 76, w: 54, h: 26, eq: z.id, opt: 'noterm' });
     }
@@ -718,6 +723,11 @@
       const q = toScreen(P.x, P.y);
       if (Math.hypot(cx - r.left - (q.x + 16), cy - r.top - (q.y + 30)) < 24) return { kind: 'probe', probe: k };
     }
+    if (S.tool === 'meter') {
+      let bp = null, bpd = rad;
+      for (const name in L.pins) { const P = L.pins[name]; if (!P.bus) continue; const d = Math.hypot(P.x - p.x, P.y - p.y); if (d < bpd) { bpd = d; bp = name; } }
+      if (bp) return { kind: 'pin', pin: bp };
+    }
     for (const h of L.hits) if (p.x >= h.x && p.x <= h.x + h.w && p.y >= h.y && p.y <= h.y + h.h) return h;
     let best = null, bd = rad;
     for (const name in L.pins) {
@@ -946,11 +956,12 @@
     } else if (h.kind === 'swap') {
       const z = nd.eq, sw = z.hand.net === 'swap';
       if (z.hand.net === 'unplug') { hint('Plug the connector in first.'); return; }
-      act(sw ? 'Swapped the MS/TP cores back' : 'Swapped the MS/TP + and − cores', () => { if (sw) delete z.hand.net; else z.hand.net = 'swap'; }, z.id);
-      if (OS.Laptop) {} // the laptop picks it up on its own
+      if (z.faults.polarity) act('Swapped the MS/TP + and − cores back the right way round', () => { z.faults.polarity = false; }, z.id);
+      else act(sw ? 'Swapped the MS/TP cores back' : 'Swapped the MS/TP + and − cores', () => { if (sw) delete z.hand.net; else z.hand.net = 'swap'; }, z.id);
     } else if (h.kind === 'term') {
       const eq = B.eq[h.eq], out = eq.hand.net === h.opt;
-      act(out ? 'Put the end-of-line terminator back' : 'Took the end-of-line terminator off', () => { if (out) delete eq.hand.net; else eq.hand.net = h.opt; }, eq.id);
+      if (eq.faults.noTerm) act('Fitted a new 120 Ω end-of-line terminator', () => { eq.faults.noTerm = false; }, eq.id);
+      else act(out ? 'Put the end-of-line terminator back' : 'Took the end-of-line terminator off', () => { if (out) delete eq.hand.net; else eq.hand.net = h.opt; }, eq.id);
     }
     render(true);
   }
