@@ -36,7 +36,7 @@ In a panel you pick up a tool from the tray:
 
 **The laptop** is in the dock everywhere, and it stays open beside whatever you are looking at, so you can watch cause and effect as it happens:
 
-- **I/O:** the controller's terminals live, with overrides and the ohms on each temperature input. Set an input's type (10k NTC, 20k NTC or PT1000) or a 4–20 mA input's scaling to match what is fitted, and move a point onto a spare input after you have moved its core.
+- **I/O:** the controller's terminals live, each with a trend line of its last two minutes, overrides, and what is on the terminals (ohms, mA). Set an input's type (10k NTC, 20k NTC or PT1000) or a 4–20 mA input's scaling to match what is fitted, and move a point onto a spare input after you have moved its core.
 - **Points:** a piece of plant's BMS points with overrides, its status and its commands.
 - **Checks:** the point-to-point sheet for an FCU. Each point ticks only when it really works: turn the knob, open the window, wave at the presence detector, hand each valve and fan speed and watch the right thing happen.
 - **Program:** an FCU's strategy as a function-block diagram with live values on the links. Change a setting or a link and watch the room respond, or download the standard strategy.

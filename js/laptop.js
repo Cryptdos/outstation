@@ -183,7 +183,8 @@
     const exp = LT.open1 === t.key;
     let more = '';
     if (exp) more = detailHtml(B, tg, t, p);
-    return `<div class="lio io-${t.io} ${t.spare ? 'spare' : ''} ${exp ? 'exp' : ''}" data-k="${t.key}"><button class="lio-ch" data-row="${t.key}">${t.name}</button><span class="lio-nm" data-row="${t.key}">${name}</span><span class="lio-g">${g}</span><span class="lio-v">--</span>${o}${t.io === 'AO' && p && p.ovr ? `<input class="lio-sl" type="range" min="0" max="100" step="1" data-ovr="${t.key}" aria-label="Hand output">` : ''}${more}</div>`;
+    const sp = t.spare ? '' : '<svg class="lio-sp" viewBox="0 0 64 16" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg>';
+    return `<div class="lio io-${t.io} ${t.spare ? 'spare' : ''} ${exp ? 'exp' : ''}" data-k="${t.key}"><button class="lio-ch" data-row="${t.key}">${t.name}</button><span class="lio-nm" data-row="${t.key}">${name}</span><span class="lio-g">${g}${sp}</span><span class="lio-v">--</span>${o}${t.io === 'AO' && p && p.ovr ? `<input class="lio-sl" type="range" min="0" max="100" step="1" data-ovr="${t.key}" aria-label="Hand output">` : ''}${more}</div>`;
   }
   // A channel opened up: what it is, and what you can do from the laptop.
   function detailHtml(B, tg, t, p) {
@@ -245,6 +246,41 @@
     return x === undefined || x === null ? undefined : x;
   };
 
+  // The last two minutes of every channel on the controller you are looking at, a sample each game second, so a
+  // step change after you touch something shows as a step on its row.
+  function sample(B, tg) {
+    if (!tg) return;
+    if (LT.histFor !== tg.id || LT.histB !== B) { LT.hist = {}; LT.histFor = tg.id; LT.histB = B; LT.histT = -1; LT.histN = 0; }
+    const t0 = Math.floor(B.sim.t);
+    if (t0 === LT.histT) { LT.drawn = LT.histN; return; }
+    LT.histT = t0;
+    LT.drawn = -1;
+    LT.histN++;
+    for (const t of B.io.ctl[tg.id].terms) {
+      if (t.spare) continue;
+      let v = B.io.value(t);
+      if (typeof v === 'boolean') v = v ? 1 : 0;
+      else if (typeof v === 'string') v = Math.max(0, ['Off', 'Low', 'Med', 'High'].indexOf(v));
+      if (typeof v !== 'number' || !isFinite(v)) continue;
+      const h = (LT.hist[t.key] = LT.hist[t.key] || []);
+      h.push(v);
+      if (h.length > 120) h.shift();
+    }
+  }
+  function spark(t, h) {
+    if (!h || h.length < 2) return '';
+    const digital = ['contact', 'pulse', 'relay', 'mv'].includes(t.sig);
+    let lo = Math.min(...h), hi = Math.max(...h);
+    if (digital) { lo = 0; hi = t.sig === 'mv' ? 3 : 1; }
+    // Do not blow small wobbles up into big swings.
+    const min = t.sig === 'ntc' ? 1 : t.sig === 'ma' ? (t.rng[1] - t.rng[0]) * 0.04 : t.sig === 'ao' ? 4 : 0.2;
+    if (hi - lo < min) { const m = (hi + lo) / 2; lo = m - min / 2; hi = m + min / 2; }
+    const n = 120, x0 = 64 - ((h.length - 1) / (n - 1)) * 64, y = (v) => (15 - ((v - lo) / (hi - lo)) * 14).toFixed(1);
+    let pts = '';
+    h.forEach((v, i) => { const x = (x0 + (i / (n - 1)) * 64).toFixed(1); pts += digital && i ? `${x},${y(h[i - 1])} ${x},${y(v)} ` : `${x},${y(v)} `; });
+    return pts.trim();
+  }
+
   /* ---------- Live updates ---------- */
   function update(force) {
     const B = Bd();
@@ -254,6 +290,7 @@
     if (!LT.meter || LT.meter.B !== B) LT.meter = new OS.Meter(B);
     if (LT.app === 'io') {
       const io = B.io;
+      sample(B, tg);
       for (const row of $$('.lio', $('#lt-body'))) {
         const t = io.byKey[row.dataset.k];
         if (!t) continue;
@@ -268,6 +305,8 @@
         if (bar) bar.style.width = OS.clamp(d.pct || 0, 0, 100) + '%';
         const raw = row.querySelector('.lio-raw');
         if (raw) raw.textContent = io.rawText(t, io.value(t));
+        const pl = row.querySelector('.lio-sp polyline');
+        if (pl && (force || LT.drawn !== LT.histN)) pl.setAttribute('points', spark(t, LT.hist[t.key]));
         const led = row.querySelector('.lio-led');
         if (led && !t.spare) led.classList.toggle('on', !!d.on);
         if (d.sp !== undefined) row.querySelectorAll('.lio-leds i').forEach((el, i) => el.classList.toggle('on', d.sp === i + 1));
