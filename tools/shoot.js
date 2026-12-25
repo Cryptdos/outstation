@@ -27,7 +27,7 @@ const srv = http.createServer((req, res) => {
       await page.goto('http://localhost:8123/', { waitUntil: 'load' });
     await page.waitForTimeout(1200);
     await page.screenshot({ path: `${out}/${name}-0-welcome.png` });
-    await page.click('#modal [data-m=close]');
+    await page.evaluate(() => OS.Hands.phoneClose());
     await page.waitForTimeout(600);
     await page.screenshot({ path: `${out}/${name}-1-overview.png` });
     if (!mobile) await page.screenshot({ path: `${out}/${name}-1b-overview-full.png`, fullPage: true });
@@ -37,8 +37,14 @@ const srv = http.createServer((req, res) => {
       await page.waitForTimeout(700);
       await page.screenshot({ path: `${out}/${name}-room-${id}.png` });
     }
-    // The head end's list of controllers, and one controller's I/O on a laptop.
-    await page.evaluate(() => OS.UI.goLoc('g-head'));
+    // Places inside places: a riser cupboard, a ceiling void, the lift; close up to kit.
+    for (const id of ['riser:4', 'void:FCU-4-N2', 'lift']) {
+      await page.evaluate((i) => OS.Scene.openPlace(i), id);
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: `${out}/${name}-place-${id.replace(/:/g, '_')}.png` });
+    }
+    // Sit down at the head end: its list of controllers, and one controller's I/O on a laptop.
+    await page.evaluate(() => { OS.UI.goLoc('g-head'); OS.UI.openScreen('g-head'); });
     await page.waitForTimeout(400);
     await page.click('[data-act="htab:io"]');
     await page.waitForTimeout(500);
@@ -46,9 +52,9 @@ const srv = http.createServer((req, res) => {
     await page.evaluate(() => OS.UI.ioAct('ctlL:FC-4'));
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${out}/${name}-ctl-FC-4.png` });
-    await page.evaluate(() => { OS.UI.closeModal(); OS.UI.headTab = 'alarms'; });
-    // The training room's wiring bench.
-    await page.evaluate(() => OS.UI.goLoc('g-train'));
+    await page.evaluate(() => { OS.UI.closeModal(); OS.UI.headTab = 'alarms'; OS.UI.closeRoom(); });
+    // Stand at the training room's wiring bench.
+    await page.evaluate(() => { OS.UI.goLoc('g-train'); OS.UI.openScreen('g-train'); });
     await page.waitForTimeout(500);
     await page.click('[data-act="btab:wire"]');
     await page.waitForTimeout(500);
@@ -63,13 +69,14 @@ const srv = http.createServer((req, res) => {
     await page.evaluate(() => OS.UI.openEq('FCU-4-N2'));
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${out}/${name}-kit-FCU.png` });
-    await page.evaluate(() => { OS.Scene.close(); OS.UI.goLoc('b3-energy'); OS.UI.sideTab = 'points'; OS.UI.renderSide(); });
+    // The BMS points and trends for a room, on the laptop's head end.
+    await page.evaluate(() => { OS.UI.goLoc('b3-energy'); OS.Laptop.head('points', 'b3-energy'); });
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${out}/${name}-points.png` });
-    await page.evaluate(() => { OS.UI.sideTab = 'trend'; OS.UI.renderSide(); });
+    await page.evaluate(() => OS.Laptop.head('trends', 'b3-energy'));
     await page.waitForTimeout(600);
     await page.screenshot({ path: `${out}/${name}-trends.png` });
-    await page.evaluate(() => { OS.UI.sideTab = 'status'; OS.UI.closeRoom(); OS.UI.toggleNet(); });
+    await page.evaluate(() => { OS.Laptop.close(); OS.Scene.close(true); OS.UI.toOverview(); OS.UI.toggleNet(); });
     await page.waitForTimeout(1500);
     await page.screenshot({ path: `${out}/${name}-net.png` });
     await page.evaluate(() => OS.UI.breakModal());

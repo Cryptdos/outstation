@@ -509,6 +509,8 @@
     const def = OS.Rooms.places[id];
     B.visited.add(def.key || id);
     if (B.st) B.st['place:' + id] = true;
+    // Up in the ceiling over a fan coil: you are standing at that unit.
+    if (/^void:/.test(id) && B.st) { const z = id.slice(5); B.st['kit:' + z] = true; B.st['open:fcu'] = true; if (OS.Laptop && !OS.Laptop.conn) OS.Laptop.pick = z; }
     if (!opts.quiet && OS.Site && OS.Site.notes) {
       const cell = OS.LAYOUT.flatMap((r) => r.cells).find((c) => c.id === id);
       const n = cell ? OS.Site.notes(B, cell) : [];
@@ -520,7 +522,9 @@
   S.openKit = (id, opts = {}) => {
     const B = OS.UI.B, spot = /^rs:/.test(id), eq = B && (B.eq[id] || (spot ? { id, name: 'The room sensor', type: 'spot', hands: {}, loc: S.place } : null));
     if (!eq) return;
-    const here = S.place && OS.Rooms && OS.Rooms.has(S.place) ? S.place : eq.loc && OS.Rooms && OS.Rooms.has(eq.loc) ? eq.loc : null;
+    // Where you stand to see it: here, if it is in this room; else its own room (a fan coil: the ceiling over it).
+    const home = eq.type === 'fcu' ? 'void:' + id : eq.loc, inHere = S.place && S.L && S.L.boxes && S.L.boxes[id];
+    const here = inHere && OS.Rooms.has(S.place) ? S.place : home && OS.Rooms && OS.Rooms.has(home) ? home : S.place && OS.Rooms && OS.Rooms.has(S.place) ? S.place : null;
     if (!opts.keep) S.stack = [];
     if (here && here !== S.place) { S.place = here; S.stack = []; }
     S.B = B;
@@ -537,6 +541,7 @@
       render(true);
       fit(false);
       if (OS.Laptop && !spot) { OS.Laptop.connect(null); if (S.id) OS.Laptop.pick = S.id; OS.Laptop.showEq(id, true); }
+      if (spot && B.st) B.st['kit:' + id.slice(3)] = true;
       if (spot) { const z = B.eq[id.slice(3)]; if (!opts.quiet && z) say([`${z.id}'s room sensor. Its knob nudges the setpoint either way.`, `The label on it says ${OS.Kit.sensorLabel ? OS.Kit.sensorLabel(z) : '10k NTC'}.`], { quick: true }); }
       else if (!opts.quiet) say(/^(netnode|fcp)$/.test(eq.type) ? `${eq.name}. The door handle takes your panel key.` : eq.name + (eq.hoa !== undefined || Object.keys(eq.hands || {}).length ? '. Its switches work by hand.' : '.'), { quick: true });
     };
@@ -774,13 +779,16 @@
     const L = S.L;
     if (!L) return null;
     if (L.poly) {
+      // What you touched: a target your finger is on beats one it is only near; then the nearer thing; then the closest.
       const p = toScene(cx, cy), pad = Math.max(4, 12 / S.Z.s);
-      let best = null;
+      let best = null, bk = null;
       for (const h of L.hits) {
         const xs = h.poly.map((q) => q[0]), ys = h.poly.map((q) => q[1]);
-        const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
-        if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
-        if (!best || (h.low ? 1 : 0) < (best.low ? 1 : 0) || ((h.low ? 1 : 0) === (best.low ? 1 : 0) && h.d < best.d)) best = h;
+        const ax = Math.min(...xs), bx = Math.max(...xs), ay = Math.min(...ys), by = Math.max(...ys);
+        if (p.x < ax - pad || p.x > bx + pad || p.y < ay - pad || p.y > by + pad) continue;
+        const inside = p.x >= ax && p.x <= bx && p.y >= ay && p.y <= by;
+        const k = [h.low ? 1 : 0, inside ? 0 : 1, h.d, Math.hypot(p.x - (ax + bx) / 2, p.y - (ay + by) / 2)];
+        if (!bk || k[0] < bk[0] || (k[0] === bk[0] && (k[1] < bk[1] || (k[1] === bk[1] && (k[2] < bk[2] - 1e-6 || (Math.abs(k[2] - bk[2]) <= 1e-6 && k[3] < bk[3])))))) { best = h; bk = k; }
       }
       return best;
     }
@@ -1015,7 +1023,7 @@
     const a = h.act || '';
     if (h.terms) return termTap(h);
     const eid = h.eq || (/^(kit|look|plate|sticker):/.test(a) ? a.split(':').slice(1).join(':') : null);
-    if (tool === 'thermo') return thermo(eid && B.eq[eid]);
+    if (tool === 'thermo') return thermo(eid && (B.eq[eid] || (/^rs:/.test(eid) ? B.eq[eid.slice(3)] : null)));
     if ((tool === 'water' || tool === 'spray') && eid && B.eq[eid]) {
       const eq = B.eq[eid], re = (TOOLACT[tool] || {})[eq.type];
       if (S.kind === 'place') return S.openKit(eid, { from: h.poly });
@@ -1055,6 +1063,8 @@
     if (h.needMan && (eq.hand[h.needMan] == null)) return say('The knob will not turn: press the declutch button first.', { quick: true });
     const before = JSON.stringify([eq.hand, eq.hoa]);
     let text = '';
+    // Working an FCU's knob, window or detector: the laptop (if not plugged in somewhere) follows that unit.
+    if (eq.type === 'fcu' && OS.Laptop && !OS.Laptop.conn) OS.Laptop.pick = eq.id;
     if (B.trail) B.trail.act('…', { eq: eq.id, loc: eq.loc });
     try { text = OS.Kit.act(B, eq, h.act); } catch (e) { text = ''; }
     if (B.trail && B.trail.cur) B.trail.cur.text = text || 'Worked ' + eq.id + ' by hand';

@@ -118,6 +118,15 @@
         R.hit([[q0.x, q0.y], [q1.x, q0.y], [q1.x, q1.y], [q0.x, q1.y]], R.dist(pb.z1) - 0.01, { act: `opt:${k}:${on ? '' : '1'}`, eq: eq.id, say: on ? 'You take the sheet off the filter face.' : 'You tape a plastic sheet over the filter face.' });
       }
     }
+    // A transmitter or sensor in the section: its own head, close enough to read and to get a screwdriver on.
+    if (eq.type === 'dpt') PR.dpt(R, eq, { x: x - 0.25, y: Math.max(0.5, pb.y0 - 0.3), z, taps: [] });
+    if (eq.type === 'sensor') PR.sensor(R, eq, { x: x - 0.15, y: Math.max(0.6, pb.y0 - 0.2), z: z + 0.04, stem: 0.02 });
+    if (eq.type === 'froststat') {
+      // The capillary across the coil face: freeze spray here trips it.
+      const a = R.p(pb.x0 + 0.02, (pb.y0 + pb.y1) / 2, pb.z1 + 0.02), b = R.p(pb.x1 - 0.02, (pb.y0 + pb.y1) / 2, pb.z1 + 0.02);
+      R.add(R.dist(pb.z1) - 0.01, `<path d="M${r1(a.x)} ${r1(a.y)}L${r1(b.x)} ${r1(b.y)}" stroke="#c87f3a" stroke-width="${r1(Math.max(2, 0.01 * a.s))}"/>`);
+      R.hit([[a.x, a.y - 30], [b.x, b.y - 30], [b.x, b.y + 30], [a.x, a.y + 30]], R.dist(pb.z1) - 0.02, { act: 'look:' + eq.id, eq: eq.id });
+    }
     PR.station(R, eq, x + 0.3, Math.max(0.6, pb.y0 - 0.35), z);
   };
   // A fan on its own: an in-line duct fan on brackets, its motor and its isolator beside it.
@@ -333,7 +342,7 @@
       }
       return g;
     } });
-    R.reg(id, { x0: x - 0.25, x1: x + 0.25, y0: 1.28, y1: 1.68, z0: zz, z1: zz + 0.03 });
+    R.reg(id, { x0: x - 0.13, x1: x + 0.13, y0: 1.36, y1: 1.6, z0: zz, z1: zz + 0.03 });
   };
   /* ---------- A fire damper in its duct, with its test switch ---------- */
   PR.firedamper = (R, eq, it) => {

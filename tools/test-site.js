@@ -247,13 +247,24 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     // 7. "Reads cold, feels hot": a 20k NTC room sensor on an input set up for a 10k.
     await scenario('curve');
     await speed(10);
-    await page.evaluate(() => { OS.UI.goLoc('L2-s'); OS.UI.openEq('FCU-2-S3'); });
-    await page.waitForTimeout(500);
-    check('stand in front of FCU S3', await page.evaluate(() => !!OS.B.st['kit:FCU-2-S3']));
-    const kitTxt = await page.evaluate(() => document.getElementById('sc-stage').textContent);
-    check('the room sensor’s label says 20k NTC and your thermometer reads the room', /20k NTC/.test(kitTxt) && /THERMOMETER/.test(kitTxt));
+    await page.evaluate(() => { OS.UI.goLoc('L2-s'); });
+    await page.waitForTimeout(700);
+    q = await page.evaluate(() => OS.Scene.screenOfAct('spot:rs:FCU-2-S3'));
+    if (q) await tap(q.x, q.y);
+    await page.waitForTimeout(700);
+    check('walk up to the room sensor: its label says 20k NTC', /20k NTC/.test(await page.evaluate(() => document.getElementById('say').textContent)));
+    await page.evaluate(() => OS.Hands.take('thermo'));
+    q = await page.evaluate(() => { const k = OS.Scene.kitActs().find((x) => x.eq === 'FCU-2-S3'); return k ? OS.Scene.screenOfAct(k.act, 'FCU-2-S3') : null; });
+    if (q) await tap(q.x, q.y);
+    check('your thermometer by the sensor reads the room', /°C/.test(await page.evaluate(() => document.getElementById('say').textContent)));
     await page.screenshot({ path: `${out}/${name}-7-curve-kit.png` });
-    await page.evaluate(() => OS.Scene.kitAct('panel'));
+    await page.evaluate(() => OS.Hands.take('hand'));
+    await stepBack();
+    q = await page.evaluate(() => OS.Scene.screenOfAct('place:void:FCU-2-S3'));
+    if (q) await tap(q.x, q.y);
+    await page.waitForTimeout(600);
+    check('up the ladder at FCU S3', await page.evaluate(() => !!OS.B.st['kit:FCU-2-S3'] && OS.Scene.place === 'void:FCU-2-S3'));
+    await page.evaluate(() => OS.Scene.openPanel('FCU-2-S3', { keep: true }));
     await door();
     await page.evaluate(() => OS.Scene.focus('FCU-2-S3:UI1'));
     await page.waitForTimeout(600);
@@ -300,7 +311,7 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     await stepBack();
     check('Back from the panel returns to the AHU', await page.evaluate(() => OS.Scene.kind === 'kit' && OS.Scene.eqId === 'AHU-01'));
     await stepBack();
-    check('Back again: out to the roof plant room', await page.evaluate(() => !OS.Scene.open && OS.UI.cell && OS.UI.cell.id === 'rf-ahu'));
+    check('Back again: out to the roof plant room', await page.evaluate(() => OS.Scene.kind === 'place' && OS.Scene.place === 'rf-ahu'));
     await page.evaluate(() => { OS.B.fire.trigger('L4'); OS.UI.goLoc('g-fire'); OS.UI.openEq('FIRE'); });
     await page.waitForTimeout(500);
     q = await page.evaluate(() => OS.Scene.screenOfAct('act:' + OS.B.fire.actions().findIndex((a) => /^Silence/.test(a.label))));
@@ -312,18 +323,22 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     check('…then RESET', await page.evaluate(() => !OS.B.fire.active));
     await page.evaluate(() => OS.Scene.close());
 
-    // 9. "Commissioning day": prove points at the FCU by hand, and read the sheet on the laptop.
+    // 9. "Commissioning day": prove points at the FCU by hand, in the office, and read the sheet on the laptop.
     await scenario('commission');
     await speed(10);
-    await page.evaluate(() => { OS.UI.goLoc('L7-s'); OS.UI.openEq('FCU-7-S4'); });
-    await page.waitForTimeout(500);
-    const pressAct = async (re) => { const a = await page.evaluate((src) => { const r = new RegExp(src); const k = OS.Scene.kitActs().find((x) => r.test(x.label || '')); return k ? OS.Scene.screenOfAct(k.act) : null; }, re); if (!a) return check('a button for ' + re, false); await tap(a.x, a.y); await page.waitForTimeout(300); };
+    await page.evaluate(() => { OS.UI.goLoc('L7-s'); });
+    await page.waitForTimeout(700);
+    const pressAct = async (re, id = 'FCU-7-S4') => { const a = await page.evaluate(([src, z]) => { const r = new RegExp(src); const k = OS.Scene.kitActs().find((x) => x.eq === z && r.test(x.label || '')); return k ? OS.Scene.screenOfAct(k.act, z) : null; }, [re, id]); if (!a) return check('a button for ' + re, false); await tap(a.x, a.y); await page.waitForTimeout(300); };
+    q = await page.evaluate(() => OS.Scene.screenOfAct('spot:rs:FCU-7-S4'));
+    if (q) await tap(q.x, q.y);
+    await page.waitForTimeout(600);
     await pressAct('^Knob \\+1');
     await page.waitForTimeout(800);
     await pressAct('^Knob −1');
     await pressAct('^Knob −1');
     await page.waitForTimeout(800);
     check('turning the knob both ways proves it', await page.evaluate(() => !!OS.B.checks.done['FCU-7-S4'].ADJ));
+    await stepBack();
     await pressAct('^Wave');
     await page.waitForTimeout(7000);
     check('a wave, then an empty room, proves the presence detector', await page.evaluate(() => !!OS.B.checks.done['FCU-7-S4'].PIR));

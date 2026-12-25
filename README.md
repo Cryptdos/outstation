@@ -17,32 +17,13 @@ It's made for people who install, commission or look after building controls and
 
 ## On site
 
-You drill down level by level, and everything is drawn:
+You play it first person, as the engineer on site. Tap a room on the building to walk in: every room is drawn in perspective, with its kit standing where it would, joined up by lagged pipework (with service bands and flow arrows), ducts, cable tray and conduit. Tap a piece of kit to walk up to it, in the same room. Close up, its controls work by hand: the starter's Hand/Off/Auto switch and reset, the rotary isolator, lever valves, an actuator's declutch button and knob, a sensor's terminal head, plugs and push buttons. Tap the kit itself to look it over, its rating plate to read what it is, or its service sticker to ring the specialist on your phone.
 
-1. **The building.** A cutaway of every floor. Tap a room to go in.
-2. **The room.** A live schematic of its plant. Tap a piece of kit to stand in front of it.
-3. **The kit.** A pump, a boiler, a damper, a sensor or an FCU, drawn with its moving parts, lamps and displays. Its controls work: rotary isolators, Hand/Off/Auto switches, lever valves, an actuator's manual override, a sensor's terminals. Tests and local resets are push buttons. A thermometer on a sensor shows the real temperature to compare with the BMS.
-4. **The panel.** *Its panel* takes you to the controller. Open the door and you see what an engineer would: the breaker, the 230/24 V transformer, the fuse, the controller and its I/O modules on DIN rail, and every core landed on its terminal with a ferrule marked where it belongs.
+There are no menus. Along the bottom is your tool bag: hand, screwdriver, meter, jumper lead, thermometer, a bottle of water (for leak detection) and freeze spray (for a frost thermostat), with your phone and laptop. Your watch, top right, shows the time; tap it to change how fast time goes. Your phone has the jobs, helpdesk messages, BMS alert texts, the site plan, the field guide and the trainer's app (to break things). What you notice goes through your head along the bottom of the screen.
 
-In a panel you pick up a tool from the tray:
+Doors take you next door or out to the stairs. In each core: the lifts (their buttons go to any floor), the stairs and the riser cupboard. In the offices, lift a ceiling tile to get up into the void over a fan coil: the unit, its valves and actuators, its controller box, the fused spur and the cables. The room sensor is on the column: walk up to it and turn its knob; open a window; wave at the presence detector.
 
-| Tool | What it does |
-|---|---|
-| Hand | Breakers, plugs, terminators, switches |
-| Screwdriver | Undo a terminal and the core comes out. Carry it and land it somewhere else. The controller sees exactly that. |
-| Jumper lead | Link two terminals: short an input, link out a relay. Put 24 V AC on an input and it is damaged for good. Short G to G0 and the panel fuse blows. |
-| Meter | Turn the dial to V AC, V DC, Ω or mA and place the red and black probes on any two points. It reads what a real meter would: a 10k thermistor's resistance, 0–10 V, 4–20 mA in series with a lifted core, 24 V AC across an open contact, about 60 Ω across a properly terminated MS/TP trunk. Ohms on a powered circuit reads LIVE; mA across a supply blows the meter's fuse. |
-| Laptop | Plugs into the service port (below) |
-
-**The laptop** is in the dock everywhere, and it stays open beside whatever you are looking at, so you can watch cause and effect as it happens:
-
-- **I/O:** the controller's terminals live, each with a trend line of its last two minutes, overrides, and what is on the terminals (ohms, mA). Set an input's type (10k NTC, 20k NTC or PT1000) or a 4–20 mA input's scaling to match what is fitted, and move a point onto a spare input after you have moved its core.
-- **Points:** a piece of plant's BMS points with overrides, its status and its commands.
-- **Checks:** the point-to-point sheet for an FCU. Each point ticks only when it really works: turn the knob, open the window, wave at the presence detector, hand each valve and fan speed and watch the right thing happen.
-- **Program:** an FCU's strategy as a function-block diagram with live values on the links. Change a setting or a link and watch the room respond, or download the standard strategy.
-- **Network:** a controller's comms, its MS/TP trunks, who answers and what the trunk should measure.
-- **Events:** after anything you do by hand, it follows the knock-on effects wherever they happen in the building. With the laptop shut, each effect pops up as a one-line ripple at the bottom of the screen, and the laptop button counts the ones you haven't looked at.
-- **Head end:** alarms and the live graphics pages.
+In the security office, sit down at the head end. In the training room, stand at the bench. Panels open to their insides, where the screwdriver, jumper lead and meter work on the terminals, and the laptop plugs into the service port.
 
 ## Hands-on: cause and effect
 
@@ -151,8 +132,12 @@ Plain HTML, CSS and JavaScript in classic scripts, so it also runs straight from
 | `js/bench.js` | The training room's signal bench: actuator, sensor, transmitter, fan starter, PID and the multimeter |
 | `js/wiring.js` | The wiring bench: terminals, wires and nets, how each input reads what is wired to it, and the point-to-point checks |
 | `js/views.js` | The live SVG schematic for each room |
-| `js/kit.js` | Each kind of plant drawn close up, with its controls |
-| `js/scene.js` | On site: the inside of every controller panel, drawn from its terminals, and the tools |
+| `js/kit.js` | Each kind of plant's front panel drawn in detail (used on the faces of kit in rooms) |
+| `js/persp.js` | The perspective camera and the shapes rooms are made of: walls, boxes, cylinders, pipes, ducts, trays |
+| `js/props.js`, `js/props2.js` | Each kind of kit in 3D, with its controls close up |
+| `js/rooms.js` | Every place: plant rooms, offices, cores, riser cupboards, ceiling voids, the lift, the roof |
+| `js/hands.js` | What you carry: the tool bag, your watch, your phone, your thoughts |
+| `js/scene.js` | On site: standing in a room, walking up to kit, the inside of every controller panel, and the tools |
 | `js/laptop.js` | The laptop: I/O, points, network, events and the head end |
 | `js/program.js` | The FCU program as a live function-block diagram |
 | `js/ui.js`, `js/art.js`, `js/chart.js`, `js/main.js` | Interface, cell art, trend charts and the main loop |

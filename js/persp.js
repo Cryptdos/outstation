@@ -156,7 +156,7 @@
     if (cam.x > b.x1) s += poly([p(b.x1, b.y0, b.z0), p(b.x1, b.y1, b.z0), F[1], F[2]], `fill="${o.side || shade(col, -0.28)}" ${edge}`);
     const fw = F[1].x - F[0].x, fh = F[3].y - F[0].y;
     if (o.art) {
-      const k = F[0].s / 100, A = P.artCtx(R, F[0].x, F[0].y, k, o);
+      const k = F[0].s / 100, A = P.artCtx(R, F[0].x, F[0].y, k, o.depth == null ? Object.assign({}, o, { depth: R.dist(b.z1) + (o.dz || 0) }) : o);
       s += `<g transform="translate(${r1(F[0].x)} ${r1(F[0].y)}) scale(${k.toFixed(4)})">${o.art(A, (b.x1 - b.x0) * 100, (b.y1 - b.y0) * 100)}</g>`;
     } else s += `<rect x="${r1(F[0].x)}" y="${r1(F[0].y)}" width="${r1(fw)}" height="${r1(fh)}" fill="${col}" ${edge}/><rect x="${r1(F[0].x)}" y="${r1(F[0].y)}" width="${r1(fw)}" height="${r1(fh)}" fill="url(#pFace)"/>`;
     const d = R.dist(b.z1) + (o.dz || 0);
@@ -205,7 +205,7 @@
     if (c.y0 > cam.y && o.cap !== false) s += `<ellipse cx="${r1(bo.cx)}" cy="${r1(bo.cy)}" rx="${r1(bo.rx)}" ry="${r1(bo.ry)}" fill="${shade(col, -0.3)}"/>`;
     if (o.art) {
       const m = p(c.x, c.y1, c.z + c.r), k = m.s / 100;
-      s += `<g transform="translate(${r1(m.x)} ${r1(m.y)}) scale(${k.toFixed(4)})">${o.art(P.artCtx(R, m.x, m.y, k, o))}</g>`;
+      s += `<g transform="translate(${r1(m.x)} ${r1(m.y)}) scale(${k.toFixed(4)})">${o.art(P.artCtx(R, m.x, m.y, k, o.depth == null ? Object.assign({}, o, { depth: R.dist(c.z + c.r) }) : o))}</g>`;
     }
     const d = R.dist(c.z + c.r) + (o.dz || 0);
     R.add(d, s);

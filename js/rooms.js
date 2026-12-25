@@ -500,7 +500,7 @@
         // The fused spur on a drop rod: the unit's isolator.
         PR.controls(R, z, 3.05, 0.4, 1.3, { isoLabel: 'FUSED SPUR' });
         // The flexible duct down to the grille.
-        P.cable(R, [[1.6, 0.3, 1.25], [1.6, 0.14, 1.4], [1.6, 0.01, 1.5]], { col: '#c9ced1', w: 0.14 });
+        P.cable(R, [[1.7, 0.27, 1.22], [1.7, 0.05, 1.28], [1.7, 0.0, 1.3]], { col: '#c9ced1', w: 0.12 });
         const lit = R.p(1.8, 0.6, 1.0);
         R.add(1e8, `<ellipse cx="${r1(lit.x)}" cy="${r1(lit.y)}" rx="${r1(2.6 * lit.s)}" ry="${r1(1.2 * lit.s)}" fill="url(#pPool)" opacity=".9"/>`);
       },

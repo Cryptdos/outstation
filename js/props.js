@@ -329,7 +329,7 @@
     const io = R.B.io, t = io && io.termsOf(eq.id).find((x) => x.sig === 'ma'), u = (t && t.units) || '', span = t ? io.rangeText(io.spanOf(t), u) : '';
     const b = PR.wallbox(R, eq, Object.assign({ w: 0.14, h: 0.2, d: 0.08 }, it), (A, W, H) => {
       let s = rect(0, 0, W, H, '#dfe2dc', 'rx="1.5" stroke="#777" stroke-width=".6"') + lcd(A, 1.5, 2, W - 3, 5, () => { const v = OS.Kit && OS.Kit.trueOf ? OS.Kit.trueOf(eq) : null; return v != null ? (Math.abs(v) >= 100 ? f0(v) : f1(v)) + ' ' + u : '--'; }, 3.4);
-      s += T(W / 2, 10.5, 'RANGE', 1.6, 'w-pl') + T(W / 2, 12.8, span, 1.6, 'w-pl');
+      s += T(W / 2, 11, 'RANGE ' + span, 1.5, 'w-pl');
       if (A.lod === 'close' && k) s += termHead(A, eq, k, 2.5, 13.5, W - 5);
       if (A.lod === 'close') A.hit({ x: 0, y: 0, w: W, h: H }, { act: 'look:' + eq.id, eq: eq.id, low: true });
       return s;
