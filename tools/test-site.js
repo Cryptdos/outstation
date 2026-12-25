@@ -175,6 +175,66 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     check('the heating valve opens', await page.evaluate(() => OS.B.zone('FCU-3-N2').hvCmd > 20), await page.evaluate(() => OS.f0(OS.B.zone('FCU-3-N2').hvCmd) + ' %'));
     check('…and you are still at the controller box', await page.evaluate(() => OS.Scene.open && OS.Scene.id === 'FCU-3-N2'));
     await page.screenshot({ path: `${out}/${name}-4-program.png` });
+    await page.evaluate(() => { OS.Laptop.close(); OS.Scene.close(); });
+
+    // 5. "Blown input": prove the input is dead with the meter, move the core to the spare, re-map the point.
+    await scenario('fried');
+    await speed(10);
+    await page.evaluate(() => { OS.UI.goLoc('L5-n'); OS.UI.openEq('FCU-5-N3'); });
+    await page.waitForTimeout(400);
+    await tapSel('#sc-head-tools [data-kit="panel"]');
+    await door();
+    await page.evaluate(() => OS.Scene.focus('FCU-5-N3:UI1'));
+    await page.waitForTimeout(600);
+    await tapSel('[data-tool="driver"]');
+    await tapPin('FCU-5-N3:UI1.s');
+    check('pull the room sensor core out of UI1', await page.evaluate(() => OS.B.io.pos['FCU-5-N3|RT'] === null));
+    await tapSel('[data-tool="meter"]');
+    await tapPin('FCU-5-N3:UI1.s');
+    await tapPin('FCU-5-N3:UI1.m');
+    await page.waitForTimeout(500);
+    const dv = await page.evaluate(() => document.getElementById('mtr-val').textContent);
+    check('meter across the empty, damaged input: 0 V, not 5 V', Math.abs(parseFloat(dv)) < 0.05, dv);
+    check('…which the scenario counts as proof', await page.evaluate(() => !!OS.B.st['meter:FCU-5-N3|RT:vdc:lift']));
+    await tapSel('[data-tool="driver"]');
+    await tapPin('core:FCU-5-N3|RT');
+    check('pick up the loose core', await page.evaluate(() => OS.Scene.carry === 'FCU-5-N3|RT'));
+    await page.evaluate(() => OS.Scene.focus('FCU-5-N3:UI6'));
+    await page.waitForTimeout(600);
+    await tapPin('FCU-5-N3:UI6.s');
+    check('land the core in the spare, UI6', await page.evaluate(() => OS.B.io.where('FCU-5-N3|RT') === 'FCU-5-N3:UI6'));
+    await tapSel('[data-tool="laptop"]');
+    await page.waitForTimeout(400);
+    await tapSel('.lt-tabs [data-app="io"]');
+    await tapSel('#lt-body [data-row="FCU-5-N3:UI1"]');
+    await tapSel('#lt-body [data-remap="FCU-5-N3:UI1|FCU-5-N3:UI6"]');
+    check('re-map the point to UI6 on the laptop', await page.evaluate(() => !!OS.B.io.remapped['FCU-5-N3|RT'] && OS.B.io.okPt('FCU-5-N3|RT')));
+    await page.waitForTimeout(800);
+    check('the controller reads the room again', await page.evaluate(() => { const z = OS.B.zone('FCU-5-N3'); return Math.abs(z.Tmeas - z.T) < 0.5; }));
+    await page.screenshot({ path: `${out}/${name}-5-fried.png` });
+    await page.evaluate(() => { OS.Laptop.close(); OS.Scene.close(); });
+
+    // 6. "Level 3 is dead": a test lead across the 24 V has blown the panel fuse.
+    await scenario('deadfloor');
+    await speed(10);
+    await page.evaluate(() => OS.UI.goLoc('L3-c'));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => OS.UI.openEq('FCP-3'));
+    await page.waitForTimeout(300);
+    check('the floor panel opens as a panel', await page.evaluate(() => OS.Scene.open && OS.Scene.id === 'FC-3'));
+    await door();
+    await page.evaluate(() => { OS.Scene.pickTool('hand'); document.getElementById('sc-zfit').click(); });
+    await page.waitForTimeout(500);
+    let p = await page.evaluate(() => OS.Scene.screenOfHit('fuse'));
+    await tap(p.x, p.y);
+    check('a new fuse with the short still there blows again', await page.evaluate(() => !!OS.B.io.fuse['FC-3']));
+    p = await page.evaluate(() => OS.Scene.screenOfHit('jump'));
+    await tap(p.x, p.y);
+    check('take the test lead off', await page.evaluate(() => OS.B.io.jumps.length === 0));
+    p = await page.evaluate(() => OS.Scene.screenOfHit('fuse'));
+    await tap(p.x, p.y);
+    check('a new fuse holds: FC-3 has power again', await page.evaluate(() => !OS.B.io.fuse['FC-3'] && OS.B.io.powered('FC-3')));
+    await page.screenshot({ path: `${out}/${name}-6-deadfloor.png` });
     await ctx.close();
   }
   console.log(errs.length ? errs.join('\n') : 'No page errors');

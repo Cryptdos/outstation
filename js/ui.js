@@ -1338,20 +1338,29 @@
   }
 
   UI.guideModal = () => {
+    const T = (OS.Scene && OS.Scene.TOOLS) || [];
+    const ico = (k) => { const t = T.find((x) => x[0] === k); return t ? `<svg viewBox="0 0 24 24">${t[2]}</svg>` : ''; };
+    const row = (icon, title, text) => `<div class="gd"><span class="gd-i">${icon}</span><div><b>${title}</b> ${text}</div></div>`;
+    const svg = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
     UI.modal(`<div class="kick">How to play</div><h2>Field guide</h2>
-      <p><b>The building.</b> The cutaway shows every floor of Halcyon House from the roof plant to basement 3. Office wings are tinted by temperature: blue is cold, orange is hot. Lit windows mean the lights are on. A red, pulsing room has an alarm. A yellow number is a helpdesk ticket.</p>
-      <p><b>Rooms.</b> Tap a room to fly in. Drag to pan, pinch or scroll to zoom. Tap any piece of kit to open it: what it is, its live status, its panel switch, and its BMS points — with what a meter would read on the terminals (volts, milliamps, ohms or a contact).</p>
-      <p><b>Fixing things.</b> Inspect is free: it tells you what an engineer would find. Repair costs a callout, and a callout that finds nothing wrong counts against you. Some things just need a reset, a switch put back to AUTO, or an override released.</p>
-      <p><b>Hands-on.</b> Every piece of kit you can work on by hand has a Hands-on section: switch off its isolator, close a valve or damper with the manual override, unplug a sensor or an MS/TP cable, shut the gas valve. Then watch what the BMS and the building do: alarms, fail-overs, rooms going cold. The head end's Overrides tab lists everything you changed by hand, with a button to put it back.</p>
-      <p><b>Multimeter.</b> Every hardware point (AI, AO, DI, DO) has a ⎓ button: put the meter on its terminals in V DC, V AC, mA or ohms, and lift a wire when you need to. It tells you what you would really read, and when you have picked a mode that would do damage. Lifting a wire is real: the controller sees an open circuit until you land it again.</p>
-      <p><b>Controllers and wiring.</b> Every hardwired point sits on a terminal of its controller: universal inputs (UI), 0–10 V outputs (AO) and relays (DO). Open any piece of plant to see its wires and tap one to lift it, then watch the BMS and the plant react. The head end's <i>Controllers</i> tab lists every controller and lets you read its I/O over the network; to lift, short or swap wires, or meter a terminal, plug your laptop into the controller itself (the 💻 buttons). A floor controller's view also shows its MS/TP trunks: which FCUs answer, and what the trunk should measure.</p>
-      <p><b>Overrides.</b> OVR on a point forces a value from the BMS, just like on a real head end. Overrides left on are a classic cause of faults, so release them when you're done.</p>
-      <p><b>Floors.</b> Each floor has a north wing, a core and a south wing. Every FCU has its own controller on an MS/TP trunk from the floor panel in the core. Use the buttons at the top of a floor to move between the three, and up and down a level.</p>
-      <p><b>Who is in charge.</b> The controllers run the building, not the head end. Each floor controller holds its own time schedule and supervises its ten FCUs. If the head end loses a device, you lose sight of it — its values go stale and its alarms stop arriving — but it carries on. An FCU only drops to its own defaults when it cannot talk to its floor controller. Try unplugging the head end's own network cable.</p>
-      <p><b>Energy.</b> The head end's Energy tab shows what the building is costing and an energy watch of things worth questioning. The Strategies tab has the energy-saving controls: optimum start and stop, setback, standby when empty, heat recovery, CO₂-controlled fresh air, supply air reset and night cooling. Switch one off and see what it costs.</p>
-      <p><b>Time.</b> The clock runs while you play. Use the speed control to watch a whole day in minutes, or slow down to watch a PID loop settle.</p>
+      <div class="guide">
+        ${row(svg('<path d="M4 21V8l8-5 8 5v13M9 21v-6h6v6M8 11h2M14 11h2"/>'), 'The building.', 'Tap a room to go in. Blue is cold, orange is hot. A red pulse is an alarm, a yellow number a helpdesk ticket.')}
+        ${row(svg('<circle cx="12" cy="12" r="7"/><path d="M12 5v7l4 3"/>'), 'The plant.', 'Tap any kit to stand in front of it. Its switches, valves and dials work: turn the isolator, set Hand/Off/Auto, wind an actuator by hand, pull a sensor wire.')}
+        ${row(svg('<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 7h8M8 11h8M8 15h3"/>'), 'The panel.', '<i>Its panel</i> takes you to the controller. Open the door and pick a tool.')}
+        <div class="gd-tools">
+          <div>${ico('hand')}<b>Hand</b><span>breakers, plugs, switches</span></div>
+          <div>${ico('driver')}<b>Screwdriver</b><span>undo a terminal, carry the core, land it</span></div>
+          <div>${ico('lead')}<b>Jumper lead</b><span>link two terminals</span></div>
+          <div>${ico('meter')}<b>Meter</b><span>pick a range, place red and black</span></div>
+        </div>
+        ${row(ico('laptop'), 'The laptop.', 'Always in the dock. In a panel it plugs into the service port: live I/O, overrides, the FCU program. On the network it is the head end: alarms and graphics. <i>Events</i> follows what happens after anything you do by hand.')}
+        ${row(svg('<path d="M4.5 19.5l8.2-8.2"/><path d="M12.7 11.3a4.6 4.6 0 0 1 5.9-6.6l-2.9 2.9.4 2.3 2.3.4 2.9-2.9a4.6 4.6 0 0 1-6.6 5.9"/><path d="M3.5 18.5l2 2"/>'), 'Fixing.', '<i>Look it over</i> is free. A specialist costs a callout, and one who finds nothing counts against you. Put things back to AUTO and release overrides when you are done.')}
+        ${row(svg('<path d="M12 3v4M12 17v4M3 12h4M17 12h4"/><circle cx="12" cy="12" r="4"/>'), 'Who is in charge.', 'The controllers run the building, not the head end. Lose a device on the network and you lose sight of it, but it carries on.')}
+        ${row(svg('<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>'), 'Energy.', 'The head end shows what the building costs. Switch off a strategy (optimum start, setback, heat recovery…) and see what it costs.')}
+        ${row(svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'), 'Time.', 'Speed up to watch a day in minutes, or slow down to watch a loop settle.')}
+      </div>
       <h3 class="sec">Words you'll meet</h3>
-      <dl class="kv"><dt>MS/TP</dt><dd>BACnet over an RS-485 twisted pair</dd><dt>Setback / setup</dt><dd>night heating / cooling limits</dd><dt>DCV</dt><dd>CO₂-controlled fresh air</dd><dt>AI / AO</dt><dd>analogue in / out</dd><dt>DI / DO</dt><dd>digital in / out</dd><dt>AV / BV / MV</dt><dd>software values</dd><dt>LTHW / CHW</dt><dd>heating / chilled water</dd><dt>DPS / DPT</dt><dd>pressure switch / transmitter</dd><dt>HOA</dt><dd>hand-off-auto switch</dd><dt>FCU / AHU</dt><dd>fan coil / air handler</dd><dt>VSD</dt><dd>variable speed drive</dd></dl>
+      <dl class="kv"><dt>MS/TP</dt><dd>BACnet over an RS-485 twisted pair</dd><dt>UI / AO / DO</dt><dd>universal input / 0–10 V out / relay</dd><dt>Setback / setup</dt><dd>night heating / cooling limits</dd><dt>DCV</dt><dd>CO₂-controlled fresh air</dd><dt>AI / AO</dt><dd>analogue in / out</dd><dt>DI / DO</dt><dd>digital in / out</dd><dt>AV / BV / MV</dt><dd>software values</dd><dt>LTHW / CHW</dt><dd>heating / chilled water</dd><dt>DPS / DPT</dt><dd>pressure switch / transmitter</dd><dt>HOA</dt><dd>hand-off-auto switch</dd><dt>FCU / AHU</dt><dd>fan coil / air handler</dd><dt>VSD</dt><dd>variable speed drive</dd><dt>G / G0</dt><dd>24 V AC and its 0 V</dd></dl>
       <p class="note">Outstation is a training toy. The physics is simplified, but the control logic follows real BMS practice.</p>`);
   };
 })(typeof window !== 'undefined' ? window : globalThis);

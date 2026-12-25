@@ -452,6 +452,42 @@
       ],
     },
     {
+      id: 'fried', blurb: 'An FCU says its room is 150 °C and blows cold air. A new sensor changed nothing.', title: 'Blown input', kicker: 'Wiring', level: 3,
+      season: 'winter', day: 3, hour: 8.5, pre: 8 * H,
+      brief: 'An electrician fitting a light switch in the Level 5 ceiling yesterday touched a live 24 V AC lead onto an FCU controller\u2019s terminals. Since then FCU N3 says its room is 150 °C, the head end has a sensor alarm, and the tenant is cold. A new room sensor went in this morning and changed nothing. You have a screwdriver, a meter, a laptop, and a controller with one spare input.',
+      setup: (B) => { B.io.dead['FCU-5-N3:UI1'] = true; B.io.zap['FCU-5-N3:UI1'] = 0; B.io.sync(); },
+      start: (B) => { const z = B.zone('FCU-5-N3'); z.T = 17.6; z.Ts = 17.2; },
+      goals: [
+        { text: 'Open FCU-5-N3\u2019s controller box', check: (B, st) => st['panel:FCU-5-N3'] || st['ctlL:FCU-5-N3'] },
+        { text: 'Prove the input is dead: meter UI1 with its core out', check: (B, st) => st['meter:FCU-5-N3|RT:vdc:lift'] },
+        { text: 'Land the sensor on the spare input and re-map the point to it', check: (B) => !!B.io.remapped['FCU-5-N3|RT'] && B.io.okPt('FCU-5-N3|RT') },
+        { text: 'The office warm again', check: (B) => { const z = B.zone('FCU-5-N3'); return !!B.io.remapped['FCU-5-N3|RT'] && z.T > z.sp - 0.8; } },
+        { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Open Level 5 north, tap FCU N3, then open its controller box. On the laptop UI1 reads SHORT — 150 °C — in a cold room.',
+        'Meter on V⎓ across UI1: 0 V, where a 10k sensor at room temperature gives about 2.2 V. Pull the core out with the screwdriver: an empty, healthy input shows its own 5 V. This one still shows 0 V, so the input is dead. On Ω the loose core to ⊥ reads the sensor itself — about 14 kΩ in a cold room — so the sensor is fine.',
+        'Land the loose core in UI6, the spare. Then on the laptop open UI1 and move the point to UI6. The controller reads the room again and heats.',
+      ],
+    },
+    {
+      id: 'deadfloor', blurb: 'Level 3 has vanished from the head end: its floor controller and all ten FCUs.', title: 'Level 3 is dead', kicker: 'Panel', level: 2,
+      season: 'spring', day: 1, hour: 9.5, pre: 3 * H,
+      brief: 'Level 3 dropped off the head end yesterday afternoon: FC-3 and its ten FCUs, all at once. The FCUs are running on their own defaults, so nobody is cold yet, but nobody can see or change anything on the floor. A contractor was in the floor panel testing the water valve just before it happened. Get the floor back.',
+      setup: (B) => { B.io.addJump('FC-3:G', 'FC-3:G0'); },
+      goals: [
+        { text: 'Open the Level 3 floor control panel', check: (B, st) => st['panel:FC-3'] },
+        { text: 'Find what blew the fuse and take it off', check: (B) => !B.io.jumps.length },
+        { text: 'A new fuse in F2, and FC-3 back on the head end', check: (B) => !B.io.fuse['FC-3'] && B.net.node('FC-3').status === 'ok' },
+        { text: 'No wasted callouts', final: true, check: (B, st) => st.done && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Go to Level 3 core and tap the floor control panel. No lights on the controller: it has no power at all.',
+        'F2’s blown-fuse light is on. A new fuse will only blow again while the short is still there. Look along the 24 V terminals for something that should not be there.',
+        'A test lead is clipped across G and G0 — a dead short on the 24 V. Take it off (tap one of its clips), then tap F2 to put a new fuse in.',
+      ],
+    },
+    {
       id: 'wincontact', blurb: 'The corner FCU on Level 6 has not come on all week. The windows are shut.', title: 'Always off', kicker: 'Wiring', level: 1,
       season: 'winter', day: 2, hour: 9.5, pre: 8 * H,
       brief: 'The tenant in the south-east corner of Level 6 is wearing a coat at her desk. Her FCU has been off since the ceiling contractors were in on Monday, and the head end says “Off — window open”. She says the windows have not been opened all week. Get her heat back.',
@@ -581,6 +617,9 @@
     const B = new OS.Building({ season, day: sc.day, hour: opts.hour != null ? opts.hour : sc.hour, seed: opts.seed || 11, oatOffset: sc.oatOffset || 0 });
     B.visited = new Set();
     if (sc.setup) sc.setup(B);
+    // Wiring a scenario has broken is not on the head end's list of things done by hand: in real life the head end
+    // cannot see inside a panel. You find it the way you would on site.
+    if (B.io) B.io.hidden = new Set(B.io.changes().map((c) => c.key));
     B.prewarm(sc.pre || 6 * H);
     if (sc.start) sc.start(B);
     B.scenario = sc;

@@ -449,6 +449,7 @@
     ['meter', 'Meter', '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><rect x="8.5" y="5" width="7" height="4" rx="1"/><circle cx="12" cy="14" r="3"/><path d="M12 14l1.6-1.6"/>'],
     ['laptop', 'Laptop', '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>'],
   ];
+  S.TOOLS = TOOLS;
   function drawTray() {
     $('#sc-tray').innerHTML = TOOLS.filter(([k]) => S.kind !== 'kit' || k === 'hand' || k === 'laptop').map(([k, l, ico]) => `<button class="tool ${k === 'laptop' ? (OS.Laptop && OS.Laptop.isOpen ? 'on' : '') : S.tool === k ? 'on' : ''}" data-tool="${k}" aria-label="${l}"><svg viewBox="0 0 24 24">${ico}</svg><span>${l}</span></button>`).join('');
     for (const b of $('#sc-tray').children) b.onclick = () => pickTool(b.dataset.tool);
@@ -699,9 +700,9 @@
     const L = S.L;
     if (!L) return null;
     const p = toScene(cx, cy), rad = Math.max(7, 20 / S.Z.s);
-    // Probes first (they sit on top, in screen space).
+    // Probes first (they sit on top, in screen space) — but only when you are holding the meter.
     const r = $('#sc-wrap').getBoundingClientRect();
-    for (const k of ['red', 'black']) {
+    for (const k of S.tool === 'meter' ? ['red', 'black'] : []) {
       const pin = S.meter && S.meter[k], P = pin && L.pins[pin];
       if (!P) continue;
       const q = toScreen(P.x, P.y);

@@ -2,7 +2,7 @@
 
 A 2D building-services training game. Halcyon House is an office building shown as a side-on cutaway, like a strategy game's base view. Every room is live: tap one to fly in and you'll find working plant running on real BMS control strategies. Then something breaks, and the tenants start ringing the helpdesk.
 
-It's made for people who install, commission or look after building controls and want to understand what's going on behind the head end. You can see a signal and watch what it does, slowed down if you like.
+It's made for people who install, commission or look after building controls and want to understand what's going on behind the head end. You play it on site: go into a room, stand in front of the plant, open its panel and work on it with your hands and your tools, while your laptop shows what the BMS sees, live.
 
 ## What's in the building
 
@@ -15,11 +15,37 @@ It's made for people who install, commission or look after building controls and
 | Basement 2 | LV switchboard with a standby generator, essential and non-essential boards, and a staggered restart · cold water tanks, booster set and a pulse water meter with out-of-hours leak checking · bin store extract with a door switch, run-on timer and air flow switch |
 | Basement 3 | Energy centre: two condensing boilers with lead/lag, primary and VSD secondary pumps on duty/standby, index DP control, weather compensation, a pressurisation unit and a heat meter · hot water plant: a 1500 L calorifier heated from the boilers, a secondary loop on duty/standby pumps, and weekly pasteurisation with a destratification pump · sump pit with level control and hysteresis |
 
-Every piece of kit has its BMS points, and each point shows what you'd measure on the terminals: 0–10 V, 4–20 mA, a 10k thermistor's resistance or a contact state. Tap ⎓ on any hardware point to put a multimeter on it, in V DC, V AC, mA or ohms, with a wire lifted or not. Points can be overridden from the BMS, as on a real head end (remember to release them). Pumps, boilers and the AHU have Hand/Off/Auto panel switches.
+## On site
+
+You drill down level by level, and everything is drawn:
+
+1. **The building.** A cutaway of every floor. Tap a room to go in.
+2. **The room.** A live schematic of its plant. Tap a piece of kit to stand in front of it.
+3. **The kit.** A pump, a boiler, a damper, a sensor or an FCU, drawn with its moving parts, lamps and displays. Its controls work: rotary isolators, Hand/Off/Auto switches, lever valves, an actuator's manual override, a sensor's terminals. Tests and local resets are push buttons. A thermometer on a sensor shows the real temperature to compare with the BMS.
+4. **The panel.** *Its panel* takes you to the controller. Open the door and you see what an engineer would: the breaker, the 230/24 V transformer, the fuse, the controller and its I/O modules on DIN rail, and every core landed on its terminal with a ferrule marked where it belongs.
+
+In a panel you pick up a tool from the tray:
+
+| Tool | What it does |
+|---|---|
+| Hand | Breakers, plugs, terminators, switches |
+| Screwdriver | Undo a terminal and the core comes out. Carry it and land it somewhere else. The controller sees exactly that. |
+| Jumper lead | Link two terminals: short an input, link out a relay. Put 24 V AC on an input and it is damaged for good. Short G to G0 and the panel fuse blows. |
+| Meter | Turn the dial to V AC, V DC, Ω or mA and place the red and black probes on any two points. It reads what a real meter would: a 10k thermistor's resistance, 0–10 V, 4–20 mA in series with a lifted core, 24 V AC across an open contact. Ohms on a powered circuit reads LIVE; mA across a supply blows the meter's fuse. |
+| Laptop | Plugs into the service port (below) |
+
+**The laptop** is in the dock everywhere, and it stays open beside whatever you are looking at, so you can watch cause and effect as it happens:
+
+- **I/O:** the controller's terminals live, with overrides. Move a point onto a spare input after you have moved its core.
+- **Points:** a piece of plant's BMS points with overrides, its status and its commands.
+- **Program:** an FCU's strategy as a function-block diagram with live values on the links. Change a setting or a link and watch the room respond, or download the standard strategy.
+- **Network:** a controller's comms, its MS/TP trunks, who answers and what the trunk should measure.
+- **Events:** after anything you do by hand, it follows the knock-on effects wherever they happen in the building.
+- **Head end:** alarms and the live graphics pages.
 
 ## Hands-on: cause and effect
 
-Almost everything you can tap has a **Hands-on** section. Do something to the kit itself and watch what happens:
+Do something to the kit itself and watch what happens:
 
 - Shut the gas valve, the water main, a floor's water valve or an FCU's valves by hand.
 - Switch off isolators: pumps, boilers, chillers, fans, the heat wheel, a floor panel's 24 V, an FCU's fused spur, the lighting breaker, an outstation.
@@ -36,13 +62,13 @@ The head end polls every device: outstations on the IP network, floor controller
 
 ## Controllers and wiring
 
-Every hardwired point sits on a terminal of its controller: universal inputs (UI) for sensors, transmitters, 0–10 V signals, contacts and pulses, 0–10 V outputs (AO) and relay outputs (DO), with a few spares. That is 4 outstations, 8 floor controllers and 80 FCU controllers.
+Every hardwired point sits on a terminal of its controller: universal inputs (UI) for sensors, transmitters, 0–10 V signals, contacts and pulses, 0–10 V outputs (AO) and relay outputs (DO), with spares on every module. That is 4 outstations, 8 floor controllers and 80 FCU controllers.
 
-- **Every piece of plant shows its wiring.** Its sheet draws each wire from the controller's terminal to the device, like the training room bench. Each row shows what is on the terminal (kΩ, mA, volts, a contact open with 24 V across it, a relay closed), what the BMS reads or sends, and, for an output, what the device actually gets.
-- **The wiring is real.** Lift a wire and an input reads open circuit, or an output's device gets nothing. Short a pair, or land two wires on each other's terminals. The plant's control sees exactly that. A lifted pump status wire makes the BMS fail the pump and start the standby. A broken window contact switches an FCU off as if the window were open. Crossed valve wires open the cooling valve on a call for heat. A frost stat with its BMS wire off still stops the fans, but no frost alarm arrives.
-- **The head end's Controllers tab** lists every controller with its comms status, and reads any controller's I/O over the network. You can only look from there.
-- **Plug a laptop into a controller** (💻, from its panel, its sheet or its room) for the full I/O list. From there you can lift, land, short or swap wires and meter any terminal, even when the head end cannot reach it. A floor controller shows its two MS/TP trunks: which addresses answer, framing errors, address clashes, and the 60 Ω / 120 Ω terminator check. An FCU controller shows its own baud rate and MAC address, and the bias voltage on its trunk terminals (−0.3 V if A and B are swapped).
-- **The multimeter's "lift one wire" is real**: the controller sees the open circuit while the meter reads the device on its own. Put the wire back afterwards; the head end lists any wiring that is not as drawn.
+- **The wiring is real.** Take a core out and an input reads open circuit, or an output's device gets nothing. Jumper a pair, or land two cores on each other's terminals. The plant's control sees exactly that. A loose pump status core makes the BMS fail the pump and start the standby. A broken window contact switches an FCU off as if the window were open. Crossed valve cores open the cooling valve on a call for heat. A frost stat with its BMS core off still stops the fans, but no frost alarm arrives.
+- **Damage is for good.** 24 V AC on an input or an analogue output kills it. Move the core to a spare and re-map the point on the laptop, as you would on site.
+- **The head end's Controllers tab** lists every controller with its comms status and reads its I/O over the network. You can only look from there; to change anything, go to the panel.
+- **A floor controller's laptop view** shows its two MS/TP trunks: which addresses answer, framing errors, address clashes, and the 60 Ω / 120 Ω terminator check. An FCU controller shows its baud rate and MAC address, and the bias voltage on its trunk terminals (−0.3 V if A and B are swapped).
+- **Put it back afterwards.** The head end lists any wiring that is not as drawn.
 
 ## Energy
 
@@ -83,11 +109,11 @@ Switch to *Tap to measure* to put a multimeter across any two terminals with eve
 
 ## Scenarios
 
-Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Hot comms room · Freezing comms room · Point to point · Fails every Monday · Always off · Back to front · Frozen pipes · No gas in the café · Heatwave · Out of hours · Fighting FCUs · Free play.
+Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Hot comms room · Freezing comms room · Point to point · Fails every Monday · Wrong way round · Blown input · Level 3 is dead · Always off · Back to front · Frozen pipes · No gas in the café · Heatwave · Out of hours · Fighting FCUs · Free play.
 
 Free play has a **Break it** menu with over 80 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, swapped trunk polarity, a water valve left in manual, a generator with flat batteries, a slipping heat wheel belt, a scaled calorifier coil, a tripped trace heating circuit, a comms room unit with a dead condenser fan, schedules left on 24/7, and plenty more.
 
-**Inspect** is free. **Repair** costs a callout, and a callout that finds nothing wrong counts against you.
+**Look it over** is free. **Call a specialist** costs a callout, and a callout that finds nothing wrong counts against you.
 
 ## Play it
 
@@ -113,13 +139,20 @@ Plain HTML, CSS and JavaScript in classic scripts, so it also runs straight from
 | `js/util.js` | PI controller, lags, the 10k NTC curve and wire-level formatting |
 | `js/sim.js` | Clock, weather, alarms, helpdesk tickets and trend logs |
 | `js/plant.js` | Plant models: pumps, duty/standby, boilers, LTHW, chillers, AHU, FCU zones, floors, LV, water, sump, fire and the network |
-| `js/io.js` | Every hardwired point on a controller terminal, and what a lifted, shorted or crossed wire does to the signal |
+| `js/io.js` | Every hardwired point on a controller terminal: where each core is, jumpers, damaged inputs, the panel fuse, re-mapping to spares, and what the controller reads |
+| `js/meter.js` | The multimeter: what it reads between any two probe points, in each range |
+| `js/logic.js` | The function-block engine that runs each FCU's strategy |
+| `js/trail.js` | The event log that follows the knock-on effects of anything done by hand |
 | `js/building.js` | The building layout, step order, schedules, metering, ticket rules and trends |
 | `js/faults.js` | Fault catalogue, inspection findings, and the "What is this?" text for each kind of kit |
 | `js/scenarios.js` | Scenarios, goals and hints |
 | `js/bench.js` | The training room's signal bench: actuator, sensor, transmitter, fan starter, PID and the multimeter |
 | `js/wiring.js` | The wiring bench: terminals, wires and nets, how each input reads what is wired to it, and the point-to-point checks |
 | `js/views.js` | The live SVG schematic for each room |
+| `js/kit.js` | Each kind of plant drawn close up, with its controls |
+| `js/scene.js` | On site: the inside of every controller panel, drawn from its terminals, and the tools |
+| `js/laptop.js` | The laptop: I/O, points, network, events and the head end |
+| `js/program.js` | The FCU program as a live function-block diagram |
 | `js/ui.js`, `js/art.js`, `js/chart.js`, `js/main.js` | Interface, cell art, trend charts and the main loop |
 
 The simulation files never touch the DOM, so they run headless in Node:
@@ -131,8 +164,11 @@ node tools/test-bench.js                # checks the signal bench's readings, fa
 node tools/test-hands.js                # cause and effect: hands-on changes and how the building reacts
 node tools/test-wiring.js               # the wiring bench: right wiring passes every check, mistakes misbehave
 node tools/test-io.js                   # controller terminals: every input lifted and shorted, and wiring cause and effect
+node tools/test-meter.js                # the multimeter: readings, cores, jumpers, damage, fuses and re-mapping
+node tools/test-program.js              # FCU program faults and their fixes
 node tools/shoot.js /tmp/shots          # browser screenshots (needs Playwright and Chrome)
 node tools/play.js /tmp/play            # clicks through a scenario in a real browser
+node tools/test-site.js /tmp/site       # on site by real clicks and taps: tools, laptop and wiring scenarios, desktop and phone
 ```
 
 The physics is deliberately simple (square-law hydraulics and ducts, first-order lags, a two-node room model), but the control logic follows real BMS practice.

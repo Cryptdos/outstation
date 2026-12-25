@@ -164,7 +164,7 @@
       }
       for (const c of this.lifts.cars) if (c.off) out.push({ id: 'LIFTS', name: c.id, key: 'car:' + c.id, note: c.id + ' switched off at its controller.' });
       for (const f of this.floors) if (f.leakTest) out.push({ id: 'LEAK-' + f.n, name: `Level ${f.n} leak cable`, key: 'test', note: 'Water poured on the leak cable for a test.' });
-      if (this.io) for (const c of this.io.changes()) out.push({ id: c.t.eq || c.t.ctl, name: `${c.t.ctl} terminal ${c.t.name}`, key: 'wire:' + c.key, note: c.text });
+      if (this.io) for (const c of this.io.changes()) if (!(this.io.hidden && this.io.hidden.has(c.key))) out.push({ id: c.t.eq || c.t.ctl, name: `${c.t.ctl} terminal ${c.t.name}`, key: 'wire:' + c.key, note: c.text });
       return out;
     }
     // What a good energy engineer would question right now. Text plus where to look.
