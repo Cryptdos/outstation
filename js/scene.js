@@ -549,8 +549,9 @@
     render(true);
     fit(false);
     hideCard();
-    if (OS.Laptop) { OS.Laptop.connect(null); OS.Laptop.showEq(id, true); }
-    hint('Tap a switch, lever or handwheel to work it by hand. Tap the kit itself to look it over.');
+    // The laptop looks at this kit's controller (over the network until you plug in at its panel).
+    if (OS.Laptop) { OS.Laptop.connect(null); if (S.id) OS.Laptop.pick = S.id; OS.Laptop.showEq(id, true); }
+    hint(OS.Kit.drills && OS.Kit.drills(eq) ? 'Tap a section to stand in front of it. Its switches work by hand.' : 'Tap a switch, lever or handwheel to work it by hand. Tap the kit itself to look it over.');
   };
   function drawKitHead(eq) {
     const B = S.B, hasPanel = !!(B.io && B.io.termsOf(eq.id).length);

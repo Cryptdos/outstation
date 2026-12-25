@@ -303,6 +303,35 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     if (q) await tap(q.x, q.y);
     check('…then RESET', await page.evaluate(() => !OS.B.fire.active));
     await page.evaluate(() => OS.Scene.close());
+
+    // 9. "Commissioning day": prove points at the FCU by hand, and read the sheet on the laptop.
+    await scenario('commission');
+    await speed(10);
+    await page.evaluate(() => { OS.UI.goLoc('L7-s'); OS.UI.openEq('FCU-7-S4'); });
+    await page.waitForTimeout(500);
+    const pressAct = async (re) => { const a = await page.evaluate((src) => { const r = new RegExp(src); const k = OS.Scene.kitActs().find((x) => r.test(x.label || '')); return k ? OS.Scene.screenOfAct(k.act) : null; }, re); if (!a) return check('a button for ' + re, false); await tap(a.x, a.y); await page.waitForTimeout(300); };
+    await pressAct('^Knob \\+1');
+    await page.waitForTimeout(800);
+    await pressAct('^Knob −1');
+    await pressAct('^Knob −1');
+    await page.waitForTimeout(800);
+    check('turning the knob both ways proves it', await page.evaluate(() => !!OS.B.checks.done['FCU-7-S4'].ADJ));
+    await pressAct('^Wave');
+    await page.waitForTimeout(7000);
+    check('a wave, then an empty room, proves the presence detector', await page.evaluate(() => !!OS.B.checks.done['FCU-7-S4'].PIR));
+    await pressAct('^Open window');
+    await page.waitForTimeout(800);
+    await pressAct('^Close window');
+    await page.waitForTimeout(800);
+    check('…but the window contact cannot be proved: its core is on the wrong terminal', await page.evaluate(() => !OS.B.checks.done['FCU-7-S4'].WIN));
+    await tapSel('[data-tool="laptop"]');
+    await page.waitForTimeout(400);
+    await tapSel('.lt-tabs [data-app="checks"]');
+    await page.waitForTimeout(400);
+    const ticks = await page.evaluate(() => document.querySelectorAll('#lt-body .ck.ok').length);
+    check('the Checks tab ticks what has been proved', ticks >= 4, ticks + ' ticked');
+    await page.screenshot({ path: `${out}/${name}-9-checks.png` });
+    await page.evaluate(() => { OS.Laptop.close(); OS.Scene.close(); });
     await ctx.close();
   }
   console.log(errs.length ? errs.join('\n') : 'No page errors');

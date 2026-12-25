@@ -1,6 +1,6 @@
 // Multimeter and hands-on wiring: what a meter reads on real terminals, and what cores, jumpers and fuses do.
 // Run: node tools/test-meter.js
-for (const f of ['util', 'sim', 'plant', 'io', 'meter', 'logic', 'trail', 'building', 'faults', 'scenarios']) require('../js/' + f + '.js');
+for (const f of ['util', 'sim', 'plant', 'io', 'meter', 'logic', 'trail', 'checks', 'building', 'faults', 'scenarios']) require('../js/' + f + '.js');
 const OS = globalThis.OS;
 let fails = 0;
 const check = (name, ok, extra) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (extra !== undefined ? '  (' + extra + ')' : '')); if (!ok) fails++; };

@@ -1,6 +1,6 @@
 // FCU programs: faults made in a controller's function blocks, and the fixes made from the laptop.
 // Run: node tools/test-program.js
-for (const f of ['util', 'sim', 'plant', 'io', 'meter', 'logic', 'trail', 'building', 'faults', 'scenarios']) require('../js/' + f + '.js');
+for (const f of ['util', 'sim', 'plant', 'io', 'meter', 'logic', 'trail', 'checks', 'building', 'faults', 'scenarios']) require('../js/' + f + '.js');
 const OS = globalThis.OS;
 let fails = 0;
 const check = (name, ok, extra) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (extra !== undefined ? '  (' + extra + ')' : '')); if (!ok) fails++; };

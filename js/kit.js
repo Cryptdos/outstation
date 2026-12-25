@@ -18,6 +18,8 @@
   };
   const K = (OS.Kit = {});
   K.physical = (eq) => !!eq && !LOGICAL.has(eq.type);
+  // Kit drawn with parts you can step into (the AHU's sections, the sump's pumps).
+  K.drills = (eq) => !!eq && (eq.type === 'ahu' || eq.type === 'sump');
 
   /* ---------- Live values, read the same way whatever the kit ---------- */
   const pts = (eq) => { try { return eq.points(); } catch (e) { return []; } };

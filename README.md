@@ -38,6 +38,7 @@ In a panel you pick up a tool from the tray:
 
 - **I/O:** the controller's terminals live, with overrides and the ohms on each temperature input. Set an input's type (10k NTC, 20k NTC or PT1000) to match the sensor fitted, and move a point onto a spare input after you have moved its core.
 - **Points:** a piece of plant's BMS points with overrides, its status and its commands.
+- **Checks:** the point-to-point sheet for an FCU. Each point ticks only when it really works: turn the knob, open the window, wave at the presence detector, hand each valve and fan speed and watch the right thing happen.
 - **Program:** an FCU's strategy as a function-block diagram with live values on the links. Change a setting or a link and watch the room respond, or download the standard strategy.
 - **Network:** a controller's comms, its MS/TP trunks, who answers and what the trunk should measure.
 - **Events:** after anything you do by hand, it follows the knock-on effects wherever they happen in the building. With the laptop shut, each effect pops up as a one-line ripple at the bottom of the screen, and the laptop button counts the ones you haven't looked at.
@@ -109,7 +110,7 @@ Switch to *Tap to measure* to put a multimeter across any two terminals with eve
 
 ## Scenarios
 
-Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Hot comms room · Freezing comms room · Point to point · Fails every Monday · Wrong way round · Blown input · Reads cold, feels hot · Level 3 is dead · Always off · Back to front · Frozen pipes · No gas in the café · Heatwave · Out of hours · Fighting FCUs · Free play.
+Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Hot comms room · Freezing comms room · Point to point · Fails every Monday · Wrong way round · Blown input · Reads cold, feels hot · Commissioning day · Level 3 is dead · Always off · Back to front · Frozen pipes · No gas in the café · Heatwave · Out of hours · Fighting FCUs · Free play.
 
 Free play has a **Break it** menu with over 100 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, swapped trunk polarity, a water valve left in manual, a generator with flat batteries, a slipping heat wheel belt, a scaled calorifier coil, a tripped trace heating circuit, a comms room unit with a dead condenser fan, schedules left on 24/7, a replacement room sensor of the wrong type, a jumper left across a panel's 24 V, and plenty more.
 
@@ -143,6 +144,7 @@ Plain HTML, CSS and JavaScript in classic scripts, so it also runs straight from
 | `js/meter.js` | The multimeter: what it reads between any two probe points, in each range |
 | `js/logic.js` | The function-block engine that runs each FCU's strategy |
 | `js/trail.js` | The event log that follows the knock-on effects of anything done by hand |
+| `js/checks.js` | Point-to-point checks: the commissioning sheet for an FCU controller |
 | `js/building.js` | The building layout, step order, schedules, metering, ticket rules and trends |
 | `js/faults.js` | Fault catalogue, inspection findings, and the "What is this?" text for each kind of kit |
 | `js/scenarios.js` | Scenarios, goals and hints |

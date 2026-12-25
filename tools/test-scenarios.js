@@ -1,6 +1,6 @@
 // Plays each scenario headless: first leaving the fault, then applying the intended fix.
 const path = require('path');
-for (const f of ['util', 'sim', 'plant', 'io', 'meter', 'logic', 'trail', 'building', 'faults', 'scenarios', 'bench', 'wiring']) require(path.join(__dirname, '..', 'js', f + '.js'));
+for (const f of ['util', 'sim', 'plant', 'io', 'meter', 'logic', 'trail', 'checks', 'building', 'faults', 'scenarios', 'bench', 'wiring']) require(path.join(__dirname, '..', 'js', f + '.js'));
 const OS = globalThis.OS;
 const run = (B, sec) => { for (let i = 0; i < sec; i++) { B.step(1); if (i % 5 === 0) OS.checkGoals(B); } };
 const goals = (B) => B.scenario.goals.map((g, i) => (B.st.goals[i] ? '✔' : '·') + ' ' + g.text).join('\n   ');
@@ -35,6 +35,21 @@ const fixes = {
   kitchen: (B) => { B.st['open:kitchen'] = true; B.eq.KEF.repair(); delete B.kit.hand.tap; },
   kitchen2: (B) => { B.kit.pressReset(); },
   fried: (B) => { B.st['panel:FCU-5-N3'] = true; B.st['meter:FCU-5-N3|RT:vdc:lift'] = true; B.io.pull('FCU-5-N3|RT'); B.io.push('FCU-5-N3|RT', 'FCU-5-N3:UI6'); B.io.remap('FCU-5-N3:UI1', 'FCU-5-N3:UI6'); },
+  commission: (B) => {
+    // What a commissioner does: fix the wiring found wrong, then prove each point in turn.
+    const z = B.zone('FCU-7-S4'), io = B.io, run = (n) => { for (let i = 0; i < n; i++) B.step(1); };
+    B.st['panel:FCU-7-S4'] = true; B.st['kit:FCU-7-S4'] = true;
+    io.asDrawn(io.at('FCU-7-S4|HTG').key); io.asDrawn(io.at('FCU-7-S4|CLG').key); io.asDrawn(io.at('FCU-7-S4|WIN').key);
+    run(5);
+    z.adj = 1; run(5); z.adj = -1; run(5); z.adj = 0;
+    z.waveT = 45; run(70);
+    z.window = true; run(5); z.window = false; run(5);
+    z.ovr.HTG = 100; z.ovr.CLG = 0; run(100); z.ovr.HTG = 0; run(100);
+    z.ovr.CLG = 100; run(100); z.ovr.CLG = 0; run(100);
+    for (const sp of [1, 2, 3]) { z.ovr.FAN = sp; run(5); }
+    z.ovr.VENT = true; run(60); z.ovr.VENT = false; run(60);
+    z.ovr = {};
+  },
   curve: (B) => { B.st['kit:FCU-2-S3'] = true; B.io.pull('FCU-2-S3|RT'); B.st['meter:FCU-2-S3|RT:ohm:lift'] = true; B.io.setType(B.io.at('FCU-2-S3|RT').key, '20k'); B.io.land(B.io.at('FCU-2-S3|RT').key); },
   deadfloor: (B) => { B.st['panel:FC-3'] = true; B.io.jumps.slice().forEach((j) => B.io.dropJump(j.id)); B.io.fixFuse('FC-3'); },
   wrongway: (B) => { B.st['prog:FCU-3-N2'] = true; B.zone('FCU-3-N2').strat.standard(); },
@@ -82,6 +97,7 @@ const plans = {
   fried: { before: 900, mid: 0, after: 2 * 3600 },
   deadfloor: { before: 600, mid: 0, after: 900 },
   curve: { before: 1800, mid: 0, after: 3 * 3600 },
+  commission: { before: 600, mid: 0, after: 300 },
 };
 const only = process.argv[2];
 for (const sc of OS.SCENARIOS) {

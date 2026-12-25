@@ -124,9 +124,9 @@
     if (!LT.isOpen || !B) return;
     const tg = target();
     const prog = tg && B.net.node(tg.id).kind === 'fcu' && OS.Program;
-    let apps = prog ? [APPS[0], ['prog', 'Program'], ...APPS.slice(1)] : APPS;
+    let apps = prog ? [APPS[0], ['prog', 'Program'], ['checks', 'Checks'], ...APPS.slice(1)] : APPS;
     if (LT.eqId && B.eq[LT.eqId]) apps = [['eq', 'Points'], ...apps];
-    if (LT.app === 'prog' && !prog) LT.app = 'io';
+    if ((LT.app === 'prog' || LT.app === 'checks') && !prog) LT.app = 'io';
     if (LT.app === 'eq' && !(LT.eqId && B.eq[LT.eqId])) LT.app = 'io';
     $('#lt-tabs').innerHTML = apps.map(([k, l]) => `<button role="tab" data-app="${k}" class="${LT.app === k ? 'on' : ''}">${l}</button>`).join('');
     $('#lt-conn').innerHTML = tg ? `${tg.via === 'trunk' ? '<svg viewBox="0 0 24 24"><path d="M4 12h6M14 12h6M10 9v6h4V9z"/></svg> via ' + esc(tg.from) : tg.via === 'service' ? '<svg viewBox="0 0 24 24"><path d="M4 12h6M14 12h6M10 9v6h4V9z"/></svg> service port' : '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M12 12L5 17M12 12l7 5"/></svg> network'} · ${esc(tg.id)}` : '';
@@ -136,6 +136,7 @@
     if (LT.app === 'io') body.innerHTML = ioHtml(B, tg);
     else if (LT.app === 'prog') body.innerHTML = OS.Program.html(B, tg.id);
     else if (LT.app === 'events') body.innerHTML = eventsHtml(B);
+    else if (LT.app === 'checks') body.innerHTML = checksHtml(B, tg);
     else if (LT.app === 'net') body.innerHTML = netHtml(B, tg);
     else if (LT.app === 'eq') body.innerHTML = eqHtml(B, B.eq[LT.eqId]);
     else body.innerHTML = headHtml(B);
@@ -470,6 +471,18 @@
   }
 
   /* ---------- Events ---------- */
+  // Point to point: the commissioning sheet for an FCU controller, ticking as each point is proved.
+  function checksHtml(B, tg) {
+    const C = B.checks, rows = C && tg ? C.rows(tg.id) : [];
+    if (!rows.length) return '<div class="lt-empty"><p>Point-to-point checks are kept for FCU controllers.</p></div>';
+    const n = rows.filter((r) => r.ok).length;
+    let h = `<div class="lt-hd"><div class="lt-who"><b>${esc(tg.id)} · point to point</b><small>${n} of ${rows.length} proved${n === rows.length ? ' — ready to sign off' : ''}</small></div></div><div class="ck-bar"><i style="width:${((100 * n) / rows.length).toFixed(0)}%"></i></div>`;
+    for (const [lab, out] of [['Inputs', false], ['Outputs · hand them on the I/O tab', true]]) {
+      h += `<div class="lt-sec">${lab}</div>`;
+      for (const r of rows.filter((x) => x.out === out)) h += `<div class="ck ${r.ok ? 'ok' : ''}"><span class="ck-box"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-11"/></svg></span><span class="ck-ch">${esc(r.io)}</span><span class="ck-x"><b>${esc(r.desc)}</b><i>${esc(r.how)}</i></span></div>`;
+    }
+    return h + '<p class="lt-note">A point is ticked only when it really works: what you do in the room shows on its input, or the right device follows its output. Release everything to AUTO when you are done.</p>';
+  }
   function eventsHtml(B) {
     const tr = B.trail;
     if (!tr || !tr.chains.length) return '<div class="lt-empty"><svg viewBox="0 0 24 24"><path d="M4 12h4l3-8 4 16 3-8h2"/></svg><p>Change something — pull a core, flip a breaker, override an output — and everything the building does about it shows up here, wherever it happens.</p></div>';

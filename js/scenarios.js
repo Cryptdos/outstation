@@ -471,6 +471,25 @@
       ],
     },
     {
+      id: 'commission', blurb: 'A new FCU on Level 7 has to be proved, point by point, before the tenant moves in.', title: 'Commissioning day', kicker: 'Commissioning', level: 3,
+      season: 'spring', day: 5, hour: 9.5, pre: 3 * H,
+      brief: 'The fit-out contractor finished FCU S4 on Level 7 yesterday and says it is all wired and working. The tenant moves in on Monday. Before you sign it off, prove every point: the room sensor, knob, presence detector, window contact and CO₂ sensor read right, and the valves, fan and night vent do what the BMS tells them. The Checks tab on your laptop keeps the sheet. Fix anything that fails, and leave nothing in hand.',
+      setup: (B) => { B.io.crossPts('FCU-7-S4|HTG', 'FCU-7-S4|CLG'); B.io.pull('FCU-7-S4|WIN'); B.io.push('FCU-7-S4|WIN', 'FCU-7-S4:UI6'); },
+      start: (B) => { B.checks.start('FCU-7-S4'); },
+      goals: [
+        { text: 'Open FCU S4\u2019s controller box and plug in', check: (B, st) => st['panel:FCU-7-S4'] || st['ctlL:FCU-7-S4'] },
+        { text: 'Prove the five inputs', check: (B) => B.checks.allDone('FCU-7-S4', 'in') },
+        { text: 'Prove the outputs: both valves, the fan and the vent', check: (B) => B.checks.allDone('FCU-7-S4', 'out') },
+        { text: 'Everything back in AUTO, the window shut', check: (B) => { const z = B.zone('FCU-7-S4'); return B.checks.allDone('FCU-7-S4') && !z.window && !Object.keys(z.ovr).some((k) => z.ovr[k] !== undefined && z.ovr[k] !== null); } },
+        { text: 'Wiring as drawn, with no callouts', final: true, check: (B, st) => st.done && ['WIN', 'HTG', 'CLG'].every((t) => B.io.okPt('FCU-7-S4|' + t)) && B.sim.stats.repairs === 0 && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Go to Level 7 south, tap FCU S4 and open its controller box. Pull out the laptop: the Checks tab lists every point and how to prove it. The room sensor, the knob, the window and the presence detector are proved at the FCU itself; hand the outputs from the I/O tab.',
+        'The window contact never changes? Open and shut the window and watch UI4 on the I/O tab. Then look at where its core is landed in the controller box.',
+        'Hand the heating valve to 100 % with the cooling valve at 0 % and look at the FCU: if the COOL valve opens, the two valve cores are swapped between AO1 and AO2. Swap them back with the screwdriver.',
+      ],
+    },
+    {
       id: 'curve', blurb: 'A tenant says it is like a sauna. The head end says their corner is 6 °C and heats it flat out.', title: 'Reads cold, feels hot', kicker: 'Set-up', level: 2,
       season: 'spring', day: 2, hour: 10, pre: 6 * H,
       brief: 'A tenant on Level 2 south says the office around FCU S3 is like a sauna, with hot air pouring out of the ceiling. The head end says that corner is barely above 6 °C and calling for full heat, so the helpdesk lent them a fan heater. The room sensor was replaced last week after a cleaner knocked the old one off the wall. Find out who is right, and fix it.',

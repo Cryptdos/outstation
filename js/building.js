@@ -111,6 +111,7 @@
       if (this.io) this.io.build();
       // "What happened": follows the building after someone changes something.
       this.trail = OS.Trail ? new OS.Trail(this) : null;
+      this.checks = OS.Checks ? new OS.Checks(this) : null;
       this.setupTickets();
       this.setupTrends();
       this.seedState();
@@ -339,6 +340,7 @@
         s.tickets.update(dt);
         if (this.io) this.io.tick();
         if (this.trail) this.trail.tick();
+        if (this.checks) this.checks.tick();
       }
       s.trends.update(dt);
       s.step(dt);

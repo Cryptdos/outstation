@@ -166,7 +166,7 @@
           case 12: L.push(`v[${j}]=HYS(S[${j}],P[${j}],${a[0]},${a[1]},${a[2]},${a[3]});`); break;
           case 13: L.push(`v[${j}]=STG(S[${j}],P[${j}],${a[0]},${a[1]},${a[2]},${a[3]});`); break;
           case 14: L.push(`v[${j}]=+c.o(T[${j}],${a[0]});`); break;
-          case 15: L.push(`v[${j}]=${a[0]}!==0?1:0;`); break;
+          case 15: L.push(this.T[j] ? `v[${j}]=c.o(T[${j}],${a[0]}!==0)?1:0;` : `v[${j}]=${a[0]}!==0?1:0;`); break;
         }
       }
       const body = 'let r,s,t,u;\n' + L.join('\n');
@@ -208,7 +208,7 @@
           case 12: o = HYS(bl[j].s, bl[j].p, a0, a1, a2, a3); break;
           case 13: o = STG(bl[j].s, bl[j].p, a0, a1, a2, a3); break;
           case 14: o = +c.o(bl[j].def.tag, a0); break;
-          case 15: o = a0 !== 0 ? 1 : 0; break;
+          case 15: o = bl[j].def.tag ? (c.o(bl[j].def.tag, a0 !== 0) ? 1 : 0) : a0 !== 0 ? 1 : 0; break;
         }
         v[j] = o;
       }
@@ -260,7 +260,7 @@
       // Wired inputs.
       { id: 'RT', type: 'ui', x: X[0], y: 30, t: 'UI1 Room temperature', u: '°C', read: (z) => z.Tmeas, help: 'The room sensor, a 10k thermistor, wired to UI1.' },
       { id: 'ADJ', type: 'ui', x: X[0], y: 78, t: 'UI2 Setpoint knob', u: 'K', read: (z) => z.adjSeen, help: 'The tenant\u2019s ±3 K knob on the room sensor: a 10 kΩ potentiometer on UI2.' },
-      { id: 'PIR', type: 'ui', x: X[0], y: 126, t: 'UI3 Presence detector', read: (z) => (z.presence = z.io('PIR', z.people > 0.5 || !!z.f.ltg.faults.pirStuck)), help: 'A PIR contact: closed while someone is moving about in the zone.' },
+      { id: 'PIR', type: 'ui', x: X[0], y: 126, t: 'UI3 Presence detector', read: (z) => (z.presence = z.io('PIR', z.people > 0.5 || z.waveT > 0 || !!z.f.ltg.faults.pirStuck)), help: 'A PIR contact: closed while someone is moving about in the zone.' },
       { id: 'WIN', type: 'ui', x: X[0], y: 174, t: 'UI4 Window contact', read: (z) => z.winSeen, help: 'A window contact, closed while the window is shut. A broken wire reads as an open window.' },
       { id: 'CO2', type: 'ui', x: X[0], y: 222, t: 'UI5 CO₂', u: 'ppm', read: (z) => z.co2Meas, help: 'A 0–10 V CO₂ sensor. This controller does not use it: the floor controller reads it over the network to set the floor\u2019s fresh air damper.' },
       { id: 'PWR', type: 'sys', x: X[0], y: 286, t: 'Controller running', read: (z) => z.B.lv.ok('floors') && !z.faults.ctrlDead && !z.iso, help: 'The controller has power and is running its program.' },
@@ -318,7 +318,7 @@
       { id: 'AO1', type: 'ao', x: X[5], y: 290, t: 'AO1 Heating valve', u: '%', tag: 'HTG', in: { a: 'HVM' }, help: '0–10 V to the heating valve actuator. The head end can override it.' },
       { id: 'AO2', type: 'ao', x: X[5], y: 356, t: 'AO2 Cooling valve', u: '%', tag: 'CLG', in: { a: 'CVM' }, help: '0–10 V to the cooling valve actuator.' },
       { id: 'FAN', type: 'mvo', x: X[5], y: 658, t: 'DO1–3 Fan speed', tag: 'FAN', in: { a: 'STG' }, help: 'Three relays: low, medium and high speed.' },
-      { id: 'DO4', type: 'dout', x: X[5], y: 422, t: 'DO4 Night vents', in: { a: 'VNT' }, help: 'A relay to the motorised high-level vent.' },
+      { id: 'DO4', type: 'dout', x: X[5], y: 422, t: 'DO4 Night vents', tag: 'VENT', in: { a: 'VNT' }, help: 'A relay to the motorised high-level vent.' },
     ],
   };
   OS.STRATS = { fcu };

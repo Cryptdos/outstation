@@ -1173,7 +1173,7 @@
       const orient = wing === 'N' ? 'N' : idx === 0 ? 'SW' : idx === 4 ? 'SE' : 'S';
       Object.assign(this, { f: floor, z, wing, idx, corner: idx === 0 || idx === 4, orient, peak: people, mac: idx + 1 });
       Object.assign(this, { T: 19, Ts: 18.6, co2: 460, people: 0, sp: 21, adj: 0, occ: false, fan: 0, fanAct: 0, fanCmd: 0, hvCmd: 0, cvCmd: 0, hv: 0, cv: 0, window: false });
-      Object.assign(this, { unoccHeat: false, unoccCool: false, Qh: 0, Qc: 0, q: 0, light: 0, pir: false, presence: false, absentT: 9999 });
+      Object.assign(this, { unoccHeat: false, unoccCool: false, Qh: 0, Qc: 0, q: 0, light: 0, pir: false, presence: false, absentT: 9999, waveT: 0 });
       Object.assign(this, { mode: 'Unoccupied', state: 'Economy', comms: true, lastSp: 21, lastOcc: false, lastStop: false, spH: 14, spC: 28, vent: 0, ventCmd: false });
       // Its program: the standard FCU strategy, as function blocks.
       this.strat = new OS.Strategy(OS.STRATS.fcu, this);
@@ -1238,6 +1238,7 @@
     }
     physics(dt, q) {
       const B = this.B, sim = B.sim, oat = B.oat;
+      if (this.waveT > 0) this.waveT = Math.max(0, this.waveT - dt);
       const pow = B.lv.ok('floors') && !this.iso;
       let hvT = this.io('HTG', this.hvCmd), cvT = this.io('CLG', this.cvCmd);
       if (this.faults.hvStuck) hvT = 0;
@@ -1293,7 +1294,7 @@
         P('CLG', 'Cooling valve', 'AO', () => this.cvCmd, '%', () => OS.wire.v010(this.cvCmd), { ovr: 'pct' }),
         P('FAN', 'Fan speed', 'MV', () => ['Off', 'Low', 'Med', 'High'][this.fanCmd | 0], '', () => 'relay ' + (this.fanCmd | 0) + ' of 3', { ovr: 'fan' }),
         P('WIN', 'Window contact', 'DI', () => this.winSeen, '', () => OS.wire.contact(!this.winSeen)),
-        P('VENT', 'Night vent actuator', 'DO', () => this.ventCmd, '', () => OS.wire.relay(this.ventCmd)),
+        P('VENT', 'Night vent actuator', 'DO', () => this.ventCmd, '', () => OS.wire.relay(this.ventCmd), { ovr: 'bool' }),
         P('CO2', 'CO₂', 'AI', () => this.co2Meas, 'ppm', () => OS.wire.v010((this.co2Meas / 2000) * 100)),
       ];
     }
@@ -1315,6 +1316,7 @@
         { label: this.window ? 'Close window' : 'Open window', fn: () => { this.window = !this.window; return this.window ? 'Window opened.' : 'Window closed.'; } },
         { label: 'Knob −1 K', fn: () => { this.adj = Math.max(-3, this.adj - 1); return 'Setpoint knob ' + this.adj + ' K'; } },
         { label: 'Knob +1 K', fn: () => { this.adj = Math.min(3, this.adj + 1); return 'Setpoint knob +' + this.adj + ' K'; } },
+        { label: 'Wave at the presence detector', fn: () => { this.waveT = 45; return 'You wave at the PIR on the ceiling.'; } },
         { label: 'Ping', fn: () => net.ping(this.id) },
         { label: 'Trace route', fn: () => net.trace(this.id) },
       ];
