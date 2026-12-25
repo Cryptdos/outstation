@@ -700,7 +700,8 @@
       const stale = eq.node && !B.net.commsOK(eq.node);
       $('.pv', tr).textContent = stale ? '??' : fmtPt(p);
       let w = '';
-      try { w = p.wire(); } catch (e) { w = ''; }
+      const term = B.io && B.io.at(id + '|' + tag);
+      try { w = term && term.io === 'UI' && term.sig === 'ntc' ? B.io.ohmsText(term) : p.wire(); } catch (e) { w = ''; }
       $('.pw', tr).textContent = stale ? 'no comms — value is stale' : w;
       tr.classList.toggle('stale', !!stale);
       tr.classList.toggle('ovr', isOvr(eq, p));
@@ -1334,7 +1335,7 @@
     if (B.lv.gen === 'FAULT') B.lv.gen = 'STANDBY';
     // Every FCU back on the standard strategy, and the wiring as drawn.
     B.zones.forEach((z) => { if (z.strat && z.strat.changed) z.strat.standard(); });
-    if (B.io) { for (const c of B.io.changes()) if (c.state !== 'dead') B.io.asDrawn(c.key); }
+    if (B.io) { for (const c of B.io.changes()) if (c.state !== 'dead') B.io.asDrawn(c.key); B.io.resetTypes(); }
   }
 
   UI.guideModal = () => {

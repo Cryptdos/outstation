@@ -191,5 +191,49 @@ check('the head end lists the lifted and crossed wires', list.length === 3, list
 list.forEach((h) => B.putBack(h.id, h.key));
 check('…and putting them back leaves the wiring as drawn', !B.io.any);
 
+/* ---------- Input types: the sensor fitted against what the input is set up for ---------- */
+B = fresh();
+{
+  const z = B.zone('FCU-4-N2'), t = B.io.at('FCU-4-N2|RT');
+  z.T = 21; z.Ts = 21;
+  check('a 10k NTC on a 10k input reads the room', Math.abs(z.Tmeas - 21) < 0.05, OS.f1(z.Tmeas));
+  B.io.fitSensor('FCU-4-N2|RT', '20k');
+  check('a 20k NTC on a 10k input reads far too cold', Math.abs(z.Tmeas - 6.4) < 0.3, OS.f1(z.Tmeas));
+  check('…while the terminals show the 20k sensor’s own ohms', B.io.ohmsText(t) === '24.29 kΩ', B.io.ohmsText(t));
+  check('…and the mismatch is listed', B.io.mismatches('FCU-4-N2').length === 1 && B.io.mismatches().length === 1);
+  check('looking it over finds the label', z.inspect().some((l) => /20k NTC/.test(l)), z.inspect().join(' | '));
+  const M = new OS.Meter(B);
+  B.io.pull('FCU-4-N2|RT');
+  M.setMode('ohm'); M.place('red', 'core:FCU-4-N2|RT'); M.place('black', t.key + '.m');
+  check('the meter on the loose core reads the 20k sensor', M.read().text === '24.29' && M.read().unit === 'kΩ', M.read().text + ' ' + M.read().unit);
+  B.io.land(t.key);
+  B.io.setType(t.key, '20k');
+  check('set the input up for a 20k NTC and it reads the room again', Math.abs(z.Tmeas - 21) < 0.05, OS.f1(z.Tmeas));
+  check('…with nothing left mismatched', B.io.mismatches().length === 0);
+  // Moving the point to a spare takes its set-up with it.
+  const spare = B.io.ctl['FCU-4-N2'].terms.find((x) => x.spare && x.io === 'UI');
+  B.io.pull('FCU-4-N2|RT'); B.io.push('FCU-4-N2|RT', spare.key); B.io.remap(t.key, spare.key);
+  check('re-mapped to a spare, the point keeps its input type', B.io.cfgOf(B.io.at('FCU-4-N2|RT')) === '20k' && B.io.at('FCU-4-N2|RT').key === spare.key && !B.io.byKey[t.key].cfg);
+  check('…and still reads the room', Math.abs(z.Tmeas - 21) < 0.05, OS.f1(z.Tmeas));
+  // A PT1000 input: open circuit reads over range, a short reads under range.
+  const t2 = B.io.at('FCU-4-N3|RT'), z2 = B.zone('FCU-4-N3');
+  z2.T = 21;
+  B.io.setType(t2.key, 'pt1000');
+  check('a 10k NTC on an input set up for PT1000 reads over range', z2.Tmeas === 150, z2.Tmeas);
+  B.io.fitSensor('FCU-4-N3|RT', 'pt1000');
+  check('a PT1000 on a PT1000 input reads the room', Math.abs(z2.Tmeas - 21) < 0.05, OS.f1(z2.Tmeas));
+  B.io.lift(t2.key);
+  check('…its core lifted, a PT1000 input reads over range', z2.Tmeas === 150, z2.Tmeas);
+  B.io.land(t2.key); B.io.short(t2.key);
+  check('…shorted, under range', z2.Tmeas === -40, z2.Tmeas);
+  B.io.land(t2.key);
+  // A specialist sets a mismatched input up to match, for the price of a callout.
+  B.io.fitSensor('FCU-4-N3|RT', '20k');
+  const r0 = B.sim.stats.repairs, rep = z2.repair();
+  check('a callout to a mismatched input sets it up to match', rep.ok && B.io.cfgOf(t2) === '20k' && B.sim.stats.repairs === r0 + 1, rep.text);
+  B.io.resetTypes();
+  check('resetting the types puts the drawings’ sensors and set-up back', B.io.mismatches().length === 0 && !Object.keys(B.io.sensor).length && Math.abs(z2.Tmeas - z2.T) < 0.05);
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nALL OK');
 process.exit(fails ? 1 : 0);

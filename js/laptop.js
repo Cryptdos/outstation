@@ -187,12 +187,18 @@
   // A channel opened up: what it is, and what you can do from the laptop.
   function detailHtml(B, tg, t, p) {
     const io = B.io;
-    const sig = t.spare ? 'Not set up' : OS.SIG[t.sig].name;
+    const sig = t.spare ? 'Not set up' : t.sig === 'ntc' ? OS.CURVES[io.cfgOf(t)].name + ' sensor' : OS.SIG[t.sig].name;
     let h = `<div class="lio-more"><div class="kv2"><span>Terminal</span><b>${esc(tg.id)} ${t.name}</b><span>Set up as</span><b>${esc(sig)}</b>`;
     if (!t.spare) h += `<span>Device</span><b>${esc(t.dev)}</b>`;
+    if (t.sig === 'ntc' && !t.spare) h += `<span>On the terminals</span><b class="lio-raw">--</b>`;
     const rem = !t.spare && io.remapped[io.cidOf(t)];
     if (rem) h += `<span>Moved</span><b>from ${esc(rem.from.split(':')[1])} (drawings marked up)</b>`;
     h += '</div>';
+    // A temperature input's type: which curve the controller turns ohms into degrees with.
+    if (t.sig === 'ntc' && !t.spare) {
+      const cur = io.cfgOf(t);
+      h += `<div class="lio-acts"><small>Input type${tg.via === 'service' ? '' : ' (plug in at the panel to change it)'}:</small><span class="seg lio-type">${Object.keys(OS.CURVES).map((k) => `<button ${tg.via === 'service' ? `data-utype="${t.key}|${k}"` : 'disabled'} class="${k === cur ? 'on' : ''}">${OS.CURVES[k].name}</button>`).join('')}</span><small class="lio-hint">At 21 °C: ${Object.keys(OS.CURVES).map((k) => `${OS.CURVES[k].name} ${OS.CURVES[k].at21}`).join(' · ')}</small></div>`;
+    }
     if (tg.via === 'service' && !t.spare && t.sig !== 'mv') {
       const spares = io.ctl[tg.id].terms.filter((x) => x.spare && x.io === t.io);
       if (spares.length) h += `<div class="lio-acts"><small>Move this point onto a spare terminal (land its core there too):</small>${spares.map((s) => `<button class="btn small" data-remap="${t.key}|${s.key}">→ ${s.name}</button>`).join('')}</div>`;
@@ -210,7 +216,7 @@
     const v = io.value(t);
     if (v === undefined) return { text: '--' };
     switch (t.sig) {
-      case 'ntc': return v <= -39.9 ? { text: 'OPEN CCT', pct: 0, bad: true } : v >= 149.9 ? { text: 'SHORT', pct: 100, bad: true } : { text: f1(v) + ' °C', pct: ((v + 10) / 110) * 100 };
+      case 'ntc': { const rtd = OS.CURVES[io.cfgOf(t)].rtd; return v <= -39.9 ? { text: rtd ? 'SHORT' : 'OPEN CCT', pct: 0, bad: true } : v >= 149.9 ? { text: rtd ? 'OPEN CCT' : 'SHORT', pct: 100, bad: true } : { text: f1(v) + ' °C', pct: ((v + 10) / 110) * 100 }; }
       case 'pot': return { text: (v >= 0 ? '+' : '') + f1(v) + ' K', pct: ((v + 3) / 6) * 100 };
       case 'ma': {
         const lo = t.rng[0], hi = t.rng[1], sp = hi - lo;
@@ -254,6 +260,8 @@
         row.classList.toggle('bad', !!d.bad);
         const bar = row.querySelector('.lio-bar i');
         if (bar) bar.style.width = OS.clamp(d.pct || 0, 0, 100) + '%';
+        const raw = row.querySelector('.lio-raw');
+        if (raw) raw.textContent = io.rawText(t, io.value(t));
         const led = row.querySelector('.lio-led');
         if (led && !t.spare) led.classList.toggle('on', !!d.on);
         if (d.sp !== undefined) row.querySelectorAll('.lio-leds i').forEach((el, i) => el.classList.toggle('on', d.sp === i + 1));
@@ -270,7 +278,49 @@
       }
     }
   }
+  // The building reacting while you look elsewhere: a count on the laptop's buttons, and a ripple line for each new
+  // effect, until you look at the Events app.
+  function ripples(B) {
+    const tr = B.trail;
+    if (!tr) return;
+    if (LT.rB !== B) { LT.rB = B; LT.seen = tr.count; LT.shown = tr.count; hideRipple(); }
+    if (LT.isOpen && LT.app === 'events') LT.seen = tr.count;
+    const n = Math.max(0, tr.count - LT.seen);
+    for (const el of [$('#d-laptop'), $('#sc-tray [data-tool="laptop"]')]) {
+      if (!el) continue;
+      let b = el.querySelector('.badge');
+      if (!n) { if (b) b.remove(); continue; }
+      if (!b) { b = document.createElement('i'); b.className = 'badge'; el.appendChild(b); }
+      const s = n > 99 ? '99+' : String(n);
+      if (b.textContent !== s) b.textContent = s;
+    }
+    if (tr.count > LT.shown) {
+      LT.shown = tr.count;
+      if (!(LT.isOpen && LT.app === 'events') && tr.last) showRipple(B, tr.last);
+    }
+  }
+  function showRipple(B, { e, ch }) {
+    let r = $('#ripple');
+    if (!r) {
+      r = document.createElement('button');
+      r.id = 'ripple';
+      r.className = 'ripple';
+      r.setAttribute('aria-live', 'polite');
+      r.onclick = () => { hideRipple(); LT.open('events'); };
+      $('#app').appendChild(r);
+    }
+    const dt = e.t - ch.t0, ago = dt < 60 ? `+${f0(dt)} s` : `+${Math.floor(dt / 60)} min`;
+    const where = e.loc && OS.LAYOUT ? (OS.LAYOUT.flatMap((x) => x.cells).find((c) => c.id === e.loc) || {}).name : '';
+    r.className = 'ripple k-' + (e.kind || 'pt');
+    r.innerHTML = `<i class="rp-dot"></i><span class="rp-t">${ago}</span><span class="rp-x">${esc(e.text)}</span>${where ? `<span class="rp-w">${esc(where)}</span>` : ''}`;
+    r.hidden = false;
+    clearTimeout(LT.rpT);
+    LT.rpT = setTimeout(hideRipple, 6000);
+  }
+  function hideRipple() { const r = $('#ripple'); if (r) r.hidden = true; }
   LT.frame = (dt) => {
+    const B0 = Bd();
+    if (B0) ripples(B0);
     if (!LT.isOpen) return;
     LT.acc += dt || 0.1;
     const B = Bd();
@@ -471,7 +521,7 @@
   /* ---------- Clicks ---------- */
   function onClick(e) {
     const B = Bd();
-    const t = e.target.closest('[data-app],[data-ov],[data-row],[data-remap],[data-go],[data-htab],[data-goroom],[data-sub],[data-fix],[data-netpick],[data-pov],[data-cmd]');
+    const t = e.target.closest('[data-app],[data-ov],[data-row],[data-remap],[data-utype],[data-go],[data-htab],[data-goroom],[data-sub],[data-fix],[data-netpick],[data-pov],[data-cmd]');
     if (!t || !B) return;
     const d = t.dataset;
     if (d.app) { LT.app = d.app; LT.key = ''; render(); return; }
@@ -509,6 +559,18 @@
       else o.ovr[tag] = term.sig === 'mv' ? +v : v === '1';
       if (B.st) B.st['ovr:' + term.eq + '|' + p.tag] = true;
       update(true);
+      return;
+    }
+    if (d.utype) {
+      const [key, k] = d.utype.split('|'), io = B.io, term = io.byKey[key];
+      if (!term || io.cfgOf(term) === k) return;
+      if (io.setType(key, k)) {
+        if (B.trail) B.trail.act(`${short(term)} ${term.tag} (${term.name}) set up for a ${OS.CURVES[k].name} sensor`, { eq: term.eq });
+        if (B.st) B.st['utype:' + io.cidOf(term)] = k;
+        OS.UI.toast(`${term.name} now reads with the ${OS.CURVES[k].name} curve.`, 'green');
+      }
+      LT.key = '';
+      render();
       return;
     }
     if (d.remap) {

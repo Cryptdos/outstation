@@ -471,6 +471,25 @@
       ],
     },
     {
+      id: 'curve', blurb: 'A tenant says it is like a sauna. The head end says their corner is 6 °C and heats it flat out.', title: 'Reads cold, feels hot', kicker: 'Set-up', level: 2,
+      season: 'spring', day: 2, hour: 10, pre: 6 * H,
+      brief: 'A tenant on Level 2 south says the office around FCU S3 is like a sauna, with hot air pouring out of the ceiling. The head end says that corner is barely above 6 °C and calling for full heat, so the helpdesk lent them a fan heater. The room sensor was replaced last week after a cleaner knocked the old one off the wall. Find out who is right, and fix it.',
+      setup: (B) => { B.io.fitSensor('FCU-2-S3|RT', '20k'); },
+      start: (B) => { const z = B.zone('FCU-2-S3'); z.T = 25.4; z.Ts = 25; },
+      goals: [
+        { text: 'Go to FCU S3 and compare your thermometer with the BMS', check: (B, st) => st['kit:FCU-2-S3'] },
+        { text: 'Measure the room sensor with its core out', check: (B, st) => st['meter:FCU-2-S3|RT:ohm:lift'] },
+        { text: 'Set the input up for the sensor that is fitted', check: (B) => B.io.mismatches('FCU-2-S3').length === 0 },
+        { text: 'The office comfortable again', check: (B) => { const z = B.zone('FCU-2-S3'); return B.io.mismatches('FCU-2-S3').length === 0 && Math.abs(z.T - z.sp) < 1.2; } },
+        { text: 'Fixed without calling anyone out', final: true, check: (B, st) => st.done && B.sim.stats.repairs === 0 && B.sim.stats.nff === 0 },
+      ],
+      hints: [
+        'Tap FCU S3 in Level 2 south: the thermometer in the room shows the real temperature. Pull out the laptop to see what the controller reads on UI1.',
+        'Open its controller box. Take the room sensor core out of UI1 and put the meter on Ω between the core and M, the 0 V terminal. A 10k NTC at 21 °C reads about 12 kΩ. This one reads about twice what a 10k would at the temperature on your thermometer.',
+        'Look the FCU over: the new sensor\u2019s label says 20k NTC. On the laptop, open UI1 and set its input type to 20k NTC. Then land the core again.',
+      ],
+    },
+    {
       id: 'deadfloor', blurb: 'Level 3 has vanished from the head end: its floor controller and all ten FCUs.', title: 'Level 3 is dead', kicker: 'Panel', level: 2,
       season: 'spring', day: 1, hour: 9.5, pre: 3 * H,
       brief: 'Level 3 dropped off the head end yesterday afternoon: FC-3 and its ten FCUs, all at once. The FCUs are running on their own defaults, so nobody is cold yet, but nobody can see or change anything on the floor. A contractor was in the floor panel testing the water valve just before it happened. Get the floor back.',

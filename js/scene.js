@@ -539,7 +539,7 @@
     $('#sc-meter').hidden = true;
     document.body.classList.add('in-scene');
     if (OS.UI.closeSheet) OS.UI.closeSheet();
-    if (B.st) B.st['open:' + eq.type] = true;
+    if (B.st) { B.st['open:' + eq.type] = true; B.st['kit:' + id] = true; }
     S.tool = 'hand';
     $('#sc-wrap').dataset.tool = 'hand';
     drawKitHead(eq);

@@ -36,11 +36,11 @@ In a panel you pick up a tool from the tray:
 
 **The laptop** is in the dock everywhere, and it stays open beside whatever you are looking at, so you can watch cause and effect as it happens:
 
-- **I/O:** the controller's terminals live, with overrides. Move a point onto a spare input after you have moved its core.
+- **I/O:** the controller's terminals live, with overrides and the ohms on each temperature input. Set an input's type (10k NTC, 20k NTC or PT1000) to match the sensor fitted, and move a point onto a spare input after you have moved its core.
 - **Points:** a piece of plant's BMS points with overrides, its status and its commands.
 - **Program:** an FCU's strategy as a function-block diagram with live values on the links. Change a setting or a link and watch the room respond, or download the standard strategy.
 - **Network:** a controller's comms, its MS/TP trunks, who answers and what the trunk should measure.
-- **Events:** after anything you do by hand, it follows the knock-on effects wherever they happen in the building.
+- **Events:** after anything you do by hand, it follows the knock-on effects wherever they happen in the building. With the laptop shut, each effect pops up as a one-line ripple at the bottom of the screen, and the laptop button counts the ones you haven't looked at.
 - **Head end:** alarms and the live graphics pages.
 
 ## Hands-on: cause and effect
@@ -109,9 +109,9 @@ Switch to *Tap to measure* to put a multimeter across any two terminals with eve
 
 ## Scenarios
 
-Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Hot comms room · Freezing comms room · Point to point · Fails every Monday · Wrong way round · Blown input · Level 3 is dead · Always off · Back to front · Frozen pipes · No gas in the café · Heatwave · Out of hours · Fighting FCUs · Free play.
+Monday morning (start here) · Cold snap · Roasting on four · Lights out · Leak on three · Top floors offline · Flaky floors · Fire drill · Power cut · Rising water · The slow leak · Left in hand · Snagging day · Night flow · No air · New controller · Gas guzzler · Not condensing · Legionella risk · Hot comms room · Freezing comms room · Point to point · Fails every Monday · Wrong way round · Blown input · Reads cold, feels hot · Level 3 is dead · Always off · Back to front · Frozen pipes · No gas in the café · Heatwave · Out of hours · Fighting FCUs · Free play.
 
-Free play has a **Break it** menu with over 80 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, swapped trunk polarity, a water valve left in manual, a generator with flat batteries, a slipping heat wheel belt, a scaled calorifier coil, a tripped trace heating circuit, a comms room unit with a dead condenser fan, schedules left on 24/7, and plenty more.
+Free play has a **Break it** menu with over 100 faults: seized pumps, snapped fan belts, a valve actuator set to 2–10 V on a 0–10 V output, an open-circuit room sensor reading −40 °C, a missing MS/TP terminator, duplicate addresses, swapped trunk polarity, a water valve left in manual, a generator with flat batteries, a slipping heat wheel belt, a scaled calorifier coil, a tripped trace heating circuit, a comms room unit with a dead condenser fan, schedules left on 24/7, a replacement room sensor of the wrong type, a jumper left across a panel's 24 V, and plenty more.
 
 **Look it over** is free. **Call a specialist** costs a callout, and a callout that finds nothing wrong counts against you.
 

@@ -7,6 +7,8 @@
 
   function start(sc, opts) {
     scId = sc.id;
+    const tb = $('#toasts');
+    if (tb) tb.textContent = ''; // the last scenario's news is not this one's
     B = OS.newScenario(sc, opts);
     B.sim.on('ticket', (tk) => UI.toast(`<b>New ticket</b> ${esc(tk.title)}`, 'amber', () => UI.goLoc(tk.loc)));
     B.sim.on('alarm', (a) => { if (a.pri === 1) UI.toast(`<b>Alarm</b> ${esc(a.text)}`, 'red', () => a.loc && UI.goLoc(a.loc)); });

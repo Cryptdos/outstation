@@ -12,6 +12,8 @@
       this.cur = null;
       this.until = 0;
       this.seq = 0;
+      this.count = 0; // every effect noted so far, for the laptop's badge and the ripple line
+      this.last = null; // the newest effect, with its chain
       this.pts = null;
       B.sim.on('alarm', (a) => this.note({ kind: a.pri === 1 ? 'alarm1' : 'alarm', text: 'Alarm: ' + a.text, loc: a.loc }));
       B.sim.on('alarmClear', (a) => this.note({ kind: 'clear', text: 'Alarm cleared: ' + a.text, loc: a.loc }));
@@ -60,7 +62,10 @@
       const ch = this.cur, t = this.B.sim.t;
       if (!ch || t > this.until) return;
       if (ch.events.length >= 60) { ch.quiet++; return; }
-      ch.events.push(Object.assign({ t }, ev));
+      const e = Object.assign({ t }, ev);
+      ch.events.push(e);
+      this.count++;
+      this.last = { e, ch };
     }
     // Once a game second, while a chain is open: what changed since last time?
     tick() {

@@ -45,6 +45,13 @@
     return typeof v === 'number' ? { v, u: p.units || '' } : null;
   };
   const fmt = (r) => (!r ? '' : (Math.abs(r.v) >= 100 ? f0(r.v) : f1(r.v)) + (r.u ? ' ' + r.u : ''));
+  // What the label on a temperature sensor says: the kind actually fitted, not what the drawings show.
+  const sensorType = (eq, tag) => {
+    const io = eq.B.io;
+    if (!io) return '';
+    const t = tag ? io.at(eq.id + '|' + tag) : io.termsOf(eq.id).find((x) => x.io === 'UI' && x.sig === 'ntc');
+    return t && t.sig === 'ntc' ? OS.CURVES[io.devOf(t)].name : '';
+  };
 
   /* ---------- Drawing helpers ---------- */
   const T = (x, y, s, cls = '', extra = '') => `<text x="${x}" y="${y}" class="${cls}" ${extra}>${esc(s)}</text>`;
@@ -146,7 +153,7 @@
       const duct = /SAT|OAT|ROOM|PIPE|COMMS/.test(eq.id) && !/LTHW|DHW/.test(eq.id);
       let s = duct ? `<rect x="0" y="260" width="560" height="160" fill="url(#kDuct)" stroke="#6b7479" stroke-width="3"/>` : pipe(0, 360, 560, 360, 'url(#kPipeH)', 30);
       s += `<rect x="268" y="${duct ? 200 : 220}" width="24" height="${duct ? 160 : 120}" fill="#c9d0d4" stroke="#666"/><rect x="200" y="70" width="160" height="140" rx="10" fill="#e3e6e0" stroke="#777" stroke-width="2"/>`;
-      s += `<rect x="215" y="85" width="130" height="80" rx="4" fill="#cfd3cc"/>${T(280, 192, eq.type === 'levelsensor' ? '4–20 mA' : '10k NTC', 'k-s c dark')}`;
+      s += `<rect x="215" y="85" width="130" height="80" rx="4" fill="#cfd3cc"/>${eq.type === 'levelsensor' ? T(280, 192, '4–20 mA', 'k-s c dark') : T(280, 192, '', 'k-s c dark', `data-t="${c.g('stype', () => sensorType(eq) || '10k NTC')}"`)}`;
       s += `<circle cx="250" cy="125" r="8" fill="#c9d0d4" stroke="#666"/><circle cx="310" cy="125" r="8" fill="#c9d0d4" stroke="#666"/>`;
       // Its two wires, from the terminals down the cable gland — loose or bridged when someone has been at it.
       const h = eq.hand && eq.hand.sens;
@@ -186,7 +193,11 @@
       }
       s += `<rect x="440" y="40" width="100" height="120" rx="6" fill="#c7cbc4" stroke="#8e948e"/>${T(490, 64, 'CONTROLLER', 'k-s c dark')}${lamp(470, 92, c.g('pwr', () => (eq.B.io && eq.B.io.powered(eq.id) ? 'on' : '')), 'g', 'PWR')}${lamp(510, 92, c.g('com', () => (eq.B.net.localOK(eq.id) ? 'on blink' : '')), 'a', 'COM')}`;
       c.hit({ kind: 'kit', act: 'panel', x: 440, y: 40, w: 100, h: 120 });
-      s += `<path d="M490 160C490 250 450 300 420 300" stroke="#e07b1a" stroke-width="4" fill="none"/><path d="M450 160C450 220 520 400 540 420" stroke="#f2f2f2" stroke-width="3" fill="none"/>`;
+      s += `<path d="M490 160C490 250 450 300 420 300" stroke="#e07b1a" stroke-width="4" fill="none"/><path d="M452 160C452 190 470 200 470 214" stroke="#f2f2f2" stroke-width="3" fill="none"/>`;
+      // In the room below: the wall sensor (its label says what kind it is) and your own thermometer beside it.
+      s += `<rect x="432" y="196" width="124" height="216" rx="8" fill="#ece9df" stroke="#a49f90"/>${T(494, 214, 'IN THE ROOM', 'k-s c dark')}`;
+      s += `<rect x="458" y="224" width="72" height="72" rx="9" fill="#fbfbf7" stroke="#9a9a92" stroke-width="2"/>${Array.from({ length: 4 }, (_, i) => `<path d="M474 ${240 + i * 8}h40" stroke="#c9c9c0" stroke-width="3" stroke-linecap="round"/>`).join('')}${T(494, 290, '', 'k-s c dark', `data-t="${c.g('rtype', () => sensorType(eq, 'RT') || '10k NTC')}"`)}`;
+      s += `<rect x="440" y="306" width="108" height="98" rx="8" fill="#f0b323" stroke="#7a5a10"/>${T(494, 324, 'THERMOMETER', 'k-s c dark')}${lcd(450, 332, 88, c.g('rtrue', () => f1(eq.T) + ' °C'))}${T(494, 392, 'vs the BMS', 'k-s c dark')}`;
       s += `<rect x="40" y="40" width="380" height="30" rx="4" fill="#3b4246"/>${T(230, 61, 'SUPPLY AIR →  TO THE ROOM', 'k-s c lt')}`;
       return s;
     },

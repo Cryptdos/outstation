@@ -235,6 +235,47 @@ const check = (n, ok, x) => { console.log((ok ? 'ok   ' : 'FAIL ') + n + (x !== 
     await tap(p.x, p.y);
     check('a new fuse holds: FC-3 has power again', await page.evaluate(() => !OS.B.io.fuse['FC-3'] && OS.B.io.powered('FC-3')));
     await page.screenshot({ path: `${out}/${name}-6-deadfloor.png` });
+
+    // 7. "Reads cold, feels hot": a 20k NTC room sensor on an input set up for a 10k.
+    await scenario('curve');
+    await speed(10);
+    await page.evaluate(() => { OS.UI.goLoc('L2-s'); OS.UI.openEq('FCU-2-S3'); });
+    await page.waitForTimeout(500);
+    check('stand in front of FCU S3', await page.evaluate(() => !!OS.B.st['kit:FCU-2-S3']));
+    const kitTxt = await page.evaluate(() => document.getElementById('sc-stage').textContent);
+    check('the room sensor’s label says 20k NTC and your thermometer reads the room', /20k NTC/.test(kitTxt) && /THERMOMETER/.test(kitTxt));
+    await page.screenshot({ path: `${out}/${name}-7-curve-kit.png` });
+    await tapSel('#sc-head-tools [data-kit="panel"]');
+    await door();
+    await page.evaluate(() => OS.Scene.focus('FCU-2-S3:UI1'));
+    await page.waitForTimeout(600);
+    await tapSel('[data-tool="driver"]');
+    await tapPin('FCU-2-S3:UI1.s');
+    check('pull the room sensor core', await page.evaluate(() => OS.B.io.pos['FCU-2-S3|RT'] === null));
+    await tapSel('[data-tool="meter"]');
+    await tapSel('#sc-meter .dpos[data-mode="ohm"]');
+    check('turn the meter to ohms', await page.evaluate(() => OS.Scene.meter.mode === 'ohm'));
+    await tapPin('core:FCU-2-S3|RT');
+    await tapPin('FCU-2-S3:UI1.m');
+    await page.waitForTimeout(500);
+    const ohm = await page.evaluate(() => document.getElementById('mtr-val').textContent);
+    const want = await page.evaluate(() => OS.CURVES['20k'].ohms(OS.B.zone('FCU-2-S3').T) / 1000);
+    check('the meter reads the 20k sensor on its own', Math.abs(parseFloat(ohm) - want) < 0.3, ohm + ' kΩ, want ' + want.toFixed(2));
+    check('…which counts as measuring it', await page.evaluate(() => !!OS.B.st['meter:FCU-2-S3|RT:ohm:lift']));
+    await tapSel('[data-tool="driver"]');
+    await tapPin('core:FCU-2-S3|RT');
+    await tapPin('FCU-2-S3:UI1.s');
+    check('land the core again', await page.evaluate(() => OS.B.io.okPt('FCU-2-S3|RT')));
+    await tapSel('[data-tool="laptop"]');
+    await page.waitForTimeout(400);
+    await tapSel('.lt-tabs [data-app="io"]');
+    await tapSel('#lt-body [data-row="FCU-2-S3:UI1"]');
+    await tapSel('#lt-body [data-utype="FCU-2-S3:UI1|20k"]');
+    check('set UI1 up for a 20k NTC on the laptop', await page.evaluate(() => OS.B.io.mismatches('FCU-2-S3').length === 0));
+    await page.waitForTimeout(600);
+    check('the controller reads the room right', await page.evaluate(() => { const z = OS.B.zone('FCU-2-S3'); return Math.abs(z.Tmeas - z.T) < 0.3; }));
+    await page.screenshot({ path: `${out}/${name}-7-curve.png` });
+    await page.evaluate(() => { OS.Laptop.close(); OS.Scene.close(); });
     await ctx.close();
   }
   console.log(errs.length ? errs.join('\n') : 'No page errors');

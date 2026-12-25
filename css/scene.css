@@ -368,3 +368,30 @@ body.in-scene #toasts { top: auto; bottom: 86px; }
 .gd-tools b { font: 600 12px var(--cond); letter-spacing: 0.04em; text-transform: uppercase; color: #fff; }
 .gd-tools span { font-size: 11.5px; line-height: 1.3; color: var(--muted); }
 @media (max-width: 520px) { .gd-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-left: 0; } }
+/* A temperature input's type, chosen on the laptop. */
+.lio-type { margin: 0; }
+.lio-type button { min-height: 34px; min-width: 0; padding: 0 10px; font-size: 13px; }
+.lio-type button[disabled] { opacity: 0.55; }
+.lio-type button.on[disabled] { opacity: 1; }
+.lio-acts small.lio-hint { font-size: 11.5px; color: var(--faint); }
+
+/* Ripples: one line for each thing the building does after you touch it, wherever it happens. */
+.ripple { position: fixed; z-index: 41; left: 12px; bottom: 74px; display: flex; align-items: center; gap: 8px; max-width: min(560px, calc(100vw - 24px)); padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line2); background: rgba(10, 16, 19, 0.95); color: var(--ink); font: 500 13px var(--body); text-align: left; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); animation: rpIn 0.25s ease-out; cursor: pointer; }
+.ripple .rp-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 0 0 rgba(72, 227, 201, 0.6); animation: rpPulse 1.4s ease-out 2; }
+.ripple.k-alarm1 .rp-dot, .ripple.k-alarm .rp-dot { background: var(--red); }
+.ripple.k-clear .rp-dot { background: var(--green); }
+.ripple .rp-t { flex: none; font: 700 12px var(--cond); color: var(--amber); letter-spacing: 0.04em; }
+.ripple .rp-x { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ripple .rp-w { flex: none; font: 600 11px var(--cond); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+@keyframes rpIn { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes rpPulse { to { box-shadow: 0 0 0 10px rgba(72, 227, 201, 0); } }
+body.in-scene .ripple { bottom: 84px; }
+body.lt-open .ripple { left: 12px; max-width: min(560px, calc(100vw - 480px)); }
+.tool { position: relative; }
+.tool .badge { position: absolute; top: 0; right: 6px; min-width: 18px; height: 18px; padding: 0 5px; font: 700 12px/18px var(--cond); }
+@media (max-width: 720px) {
+  .ripple { left: 8px; right: 8px; bottom: 66px; max-width: none; }
+  .ripple .rp-w { display: none; }
+  body.in-scene .ripple { bottom: 76px; right: 62px; }
+  body.lt-open .ripple { display: none; }
+}

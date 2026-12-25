@@ -20,6 +20,17 @@
   };
   OS.SIG = SIG;
 
+  // The curves a temperature input can be set up for, and that a sensor can follow. The drawings show 10k NTC
+  // thermistors everywhere; a replacement from another range may be a 20k NTC or a PT1000. An input set up for one
+  // curve with another kind of sensor on it reads the wrong temperature, often by a long way.
+  const nk = (R25, Bc) => ({ ohms: (T) => R25 * Math.exp(Bc * (1 / (T + 273.15) - 1 / 298.15)), temp: (R) => 1 / (Math.log(R / R25) / Bc + 1 / 298.15) - 273.15 });
+  const CURVES = {
+    '10k': Object.assign({ name: '10k NTC', at21: '12.0 kΩ' }, nk(10000, 3977)),
+    '20k': Object.assign({ name: '20k NTC', at21: '24.3 kΩ' }, nk(20000, 4262)),
+    pt1000: { name: 'PT1000', at21: '1.08 kΩ', rtd: true, ohms: (T) => 1000 * (1 + 0.00385 * T), temp: (R) => (R / 1000 - 1) / 0.00385 },
+  };
+  OS.CURVES = CURVES;
+
   // Which signal a point carries, judged from what its terminals show. Null for software, network and bus points.
   const sigOf = (p, w) => {
     if (p.sig) return p.sig;
@@ -56,6 +67,7 @@
       this.via = null; // the multimeter on mA in series: { cid, key }
       this.mlink = null; // the multimeter on mA straight across two pins: { a, b }
       this.remapped = {}; // core id -> { from, to }: points moved to a spare terminal in the controller's set-up
+      this.sensor = {}; // core id -> the kind of sensor fitted, when it is not the 10k NTC the drawings show
       this.field = {}; // core id -> the value at its device end (inputs) or the command (outputs)
       this.fieldT = {}; // core id -> when that value was last seen
       this.busy = false;
@@ -162,9 +174,16 @@
 
     /* ---------- What the wiring does ---------- */
     // The signal on the wire, in the signal's own units: ohms, mA, volts, a closed contact (true), a relay closed.
-    raw(t, v) {
+    // For a temperature, the sensor's own curve gives the ohms (side 'cfg': the curve the input is set up for, to
+    // turn what the controller reads back into what is on its terminals).
+    raw(t, v, side) {
       switch (t.sig) {
-        case 'ntc': return v <= -39.9 ? Infinity : v >= 149.9 ? 0 : OS.ntcOhms(v);
+        case 'ntc': {
+          const C = CURVES[side === 'cfg' ? this.cfgOf(t) : this.devOf(t)], rtd = side === 'cfg' && C.rtd;
+          if (v <= -39.9) return rtd ? 0 : Infinity;
+          if (v >= 149.9) return rtd ? Infinity : 0;
+          return Math.max(0, C.ohms(v));
+        }
         case 'pot': return v >= 3.5 ? Infinity : v <= -3.5 ? 0 : 5000 + (clamp(v, -3, 3) / 3) * 5000;
         case 'ma': return 4 + (16 * (v - t.rng[0])) / (t.rng[1] - t.rng[0]);
         case 'vin': return v / t.vs;
@@ -179,7 +198,11 @@
     // The value a terminal makes of a signal.
     fromRaw(t, r) {
       switch (t.sig) {
-        case 'ntc': return !isFinite(r) ? -40 : r < 50 ? 150 : OS.ntcTemp(r);
+        case 'ntc': {
+          const C = CURVES[this.cfgOf(t)];
+          if (C.rtd) return !isFinite(r) ? 150 : clamp(C.temp(r), -40, 150);
+          return !isFinite(r) ? -40 : r < 50 ? 150 : clamp(C.temp(r), -40, 150);
+        }
         case 'pot': return !isFinite(r) ? 3 : clamp(((r - 5000) / 5000) * 3, -3, 3);
         case 'ma': return t.rng[0] + ((Math.max(0, r) - 4) / 16) * (t.rng[1] - t.rng[0]);
         case 'vin': return Math.max(0, r) * t.vs;
@@ -194,7 +217,7 @@
     // A wire off its terminal: an input reads an open circuit, an output's device gets nothing.
     open(t) {
       switch (t.sig) {
-        case 'ntc': return -40;
+        case 'ntc': return CURVES[this.cfgOf(t)].rtd ? 150 : -40; // open: an NTC input reads very cold, a PT1000 one very hot
         case 'pot': return 3; // an open pot reads as the top of the knob's range
         case 'ma': return t.rng[0] - 0.25 * (t.rng[1] - t.rng[0]); // 0 mA: below range
         case 'contact': return this.fromRaw(t, false);
@@ -206,7 +229,7 @@
     // The pair shorted together.
     shorted(t) {
       switch (t.sig) {
-        case 'ntc': return 150;
+        case 'ntc': return CURVES[this.cfgOf(t)].rtd ? -40 : 150;
         case 'pot': return -3;
         case 'ma': return t.rng[0] - 0.25 * (t.rng[1] - t.rng[0]); // shorted at the input, the loop current bypasses the 250 Ω: 0 mA
         case 'contact': return this.fromRaw(t, true);
@@ -270,7 +293,7 @@
       if (this.dead[t.key]) return this.fromVolts(t, 0); // a damaged input reads 0 V whatever is on it
       if (this.jx[t.key] === 'short' || this.linked(t.key + '.s')) return this.shorted(t);
       const c = this.via && this.via.key === t.key ? this.via.cid : this.coreOn(t.key);
-      if (c === cid) return v;
+      if (c === cid) return t.sig === 'ntc' && this.devOf(t) !== this.cfgOf(t) ? this.fromRaw(t, this.raw(t, v)) : v;
       if (!c) return this.open(t);
       return this.carry(t, c);
     }
@@ -331,7 +354,9 @@
       }
       this.jx = {};
       for (const j of this.jumps) this.jumpEffect(j);
-      this.any = Object.keys(this.pos).length > 0 || this.jumps.length > 0 || Object.keys(this.dead).length > 0 || !!this.via || !!this.mlink;
+      let typed = Object.keys(this.sensor).length > 0;
+      if (!typed) for (const k in this.byKey) if (this.byKey[k].cfg) { typed = true; break; }
+      this.any = Object.keys(this.pos).length > 0 || this.jumps.length > 0 || Object.keys(this.dead).length > 0 || !!this.via || !!this.mlink || typed;
       if (!this.any) { this.field = {}; this.fieldT = {}; }
       this.ver++;
     }
@@ -430,7 +455,7 @@
     remap(a, b) {
       const A = this.byKey[a], S = this.byKey[b];
       if (!A || !S || A === S || A.spare || !S.spare || A.io !== S.io || A.ctl !== S.ctl || A.sig === 'mv') return false;
-      const F = ['sig', 'eq', 'tag', 'desc', 'units', 'kind', 'dev', 'also', 'nc', 'rng', 'vs', 'spare'];
+      const F = ['sig', 'eq', 'tag', 'desc', 'units', 'kind', 'dev', 'also', 'nc', 'rng', 'vs', 'spare', 'cfg'];
       const tmp = {};
       for (const f of F) { tmp[f] = A[f]; A[f] = S[f]; S[f] = tmp[f]; }
       for (const f of F) if (A[f] === undefined) delete A[f];
@@ -493,6 +518,55 @@
     shortPt(pt) { const t = this.at(pt); if (t) this.short(t.key); return t; }
     crossPts(a, b) { const ta = this.at(a), tb = this.at(b); if (ta && tb) this.cross(ta.key, tb.key); return ta && tb; }
     okPt(pt) { const t = this.at(pt); return !t || (!this.stateOf(t.key) && !this.dead[t.key]); }
+
+    /* ---------- Input types ---------- */
+    // The curve an input is set up for, and the curve of the sensor on the end of a terminal's own core.
+    cfgOf(t) { return (t && t.cfg) || '10k'; }
+    devOf(t) { const c = this.cidOf(t); return (c && this.sensor[c]) || '10k'; }
+    // Set an input up for a kind of sensor (from the laptop, plugged in at the panel).
+    setType(key, k) {
+      const t = this.byKey[key];
+      if (!t || t.io !== 'UI' || t.sig !== 'ntc' || !CURVES[k]) return false;
+      if (k === '10k') delete t.cfg;
+      else t.cfg = k;
+      this.sync();
+      return true;
+    }
+    // A different kind of sensor fitted on the end of a point's core (scenarios, Break it).
+    fitSensor(pt, k) {
+      const t = this.at(pt), c = t && this.cidOf(t);
+      if (!c || t.sig !== 'ntc' || !CURVES[k]) return false;
+      if (k === '10k') delete this.sensor[c];
+      else this.sensor[c] = k;
+      this.sync();
+      return true;
+    }
+    // Temperature inputs set up for one curve with another kind of sensor on them.
+    mismatches(eqId) {
+      const out = [];
+      for (const t of eqId ? this.termsOf(eqId) : Object.values(this.byKey)) {
+        if (t.io !== 'UI' || t.sig !== 'ntc') continue;
+        const d = this.devOf(t), k = this.cfgOf(t);
+        if (d !== k) out.push({ t, cid: this.cidOf(t), dev: d, cfg: k });
+      }
+      return out;
+    }
+    // What you would notice looking the kit over: a sensor that is not the drawings' 10k NTC.
+    notes(eqId) {
+      const out = [];
+      for (const t of this.termsOf(eqId)) {
+        if (t.io !== 'UI' || t.sig !== 'ntc') continue;
+        const d = this.devOf(t);
+        if (d !== '10k') out.push(`The ${String(t.desc || t.tag).toLowerCase()} sensor is a replacement. Its label says ${CURVES[d].name}.`);
+      }
+      return out;
+    }
+    // Every input back on the curve the drawings show, and the drawings' sensors fitted.
+    resetTypes() {
+      this.sensor = {};
+      for (const k in this.byKey) delete this.byKey[k].cfg;
+      this.sync();
+    }
     // Everything not as drawn, in words, for the head end's list.
     changes() {
       const out = [];
@@ -531,8 +605,9 @@
     // A reading in words, as a meter would show it, for a value on this terminal.
     rawText(t, v) {
       if (t.spare) return 'nothing connected';
+      if (t.io === 'UI' && t.sig === 'ntc') return this.ohmsText(t);
       if (v === undefined) return '—';
-      const r = this.raw(t, typeof v === 'string' ? ['Off', 'Low', 'Med', 'High'].indexOf(v) : v);
+      const r = this.raw(t, typeof v === 'string' ? ['Off', 'Low', 'Med', 'High'].indexOf(v) : v, t.io === 'UI' ? 'cfg' : undefined);
       switch (t.sig) {
         case 'ntc': case 'pot': return !isFinite(r) ? 'OL — open circuit' : r < 50 ? '0 Ω — short circuit' : r >= 1000 ? (r / 1000).toFixed(2) + ' kΩ' : r.toFixed(0) + ' Ω';
         case 'ma': return r < 0.5 ? '0.00 mA — loop open' : r > 21 ? OS.f1(Math.min(r, 99)) + ' mA — over range' : r.toFixed(2) + ' mA';
@@ -543,6 +618,18 @@
         case 'mv': return r ? ['', 'low', 'medium', 'high'][r] + ' speed relay closed' : 'all three open';
       }
       return String(r);
+    }
+    // The ohms on a temperature input's terminals now, from whatever sensor is on them, as a meter would read them.
+    ohmsText(t) {
+      if (this.dead[t.key]) return 'damaged input';
+      if (this.jx[t.key] === 'short' || this.linked(t.key + '.s')) return '0 Ω — short circuit';
+      const c = this.via && this.via.key === t.key ? this.via.cid : this.coreOn(t.key), D = c && this.byKey[this.home[c]];
+      if (!c) return 'OL — open circuit';
+      if (!D || !D.sig || SIG[D.sig].fam !== 'ohm') return 'not a sensor';
+      const v = this.any && c in this.field ? this.field[c] : this.value(D);
+      if (v === undefined) return '—';
+      const r = this.raw(D, v);
+      return !isFinite(r) ? 'OL — open circuit' : r < 50 ? '0 Ω — short circuit' : r >= 1000 ? (r / 1000).toFixed(2) + ' kΩ' : r.toFixed(0) + ' Ω';
     }
     fmt(t, v) {
       if (v === undefined || v === null) return '—';

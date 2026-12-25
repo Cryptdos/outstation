@@ -54,19 +54,25 @@
       const out = [];
       for (const k in this.faults) if (this.faults[k]) out.push((OS.FAULT_INFO[k] || {}).find || 'Fault: ' + k);
       out.push(...this.findings());
+      if (this.B.io) out.push(...this.B.io.notes(this.id));
       out.push(...this.handNotes());
       for (const k in this.ovr) if (this.ovr[k] !== undefined && this.ovr[k] !== null) out.push(`BMS point ${k} is in override (${fmtOvr(this.ovr[k])}).`);
       return out.length ? out : ['Nothing obviously wrong here.'];
     }
     repair() {
       const keys = Object.keys(this.faults).filter((k) => this.faults[k] && (OS.FAULT_INFO[k] || {}).repairable !== false);
-      if (!keys.length) {
+      // An input set up for the wrong kind of sensor: a controls engineer sets it up for the one fitted.
+      const mm = this.B.io ? this.B.io.mismatches(this.id) : [];
+      if (!keys.length && !mm.length) {
         this.sim.stats.nff++;
         return { ok: false, text: 'No fault found. The engineer had a look and left — that callout was wasted.' };
       }
       keys.forEach((k) => { this.faults[k] = false; if (this.onRepair) this.onRepair(k); });
+      for (const m of mm) this.B.io.setType(m.t.key, m.dev);
       this.sim.stats.repairs++;
-      return { ok: true, text: keys.map((k) => (OS.FAULT_INFO[k] || {}).fix || 'Repaired: ' + k).join(' ') };
+      const txt = keys.map((k) => (OS.FAULT_INFO[k] || {}).fix || 'Repaired: ' + k);
+      for (const m of mm) txt.push(`The controls engineer found ${m.t.ctl} ${m.t.name} set up for a ${OS.CURVES[m.cfg].name} with a ${OS.CURVES[m.dev].name} on it, and set it up to match.`);
+      return { ok: true, text: txt.join(' ') };
     }
   }
   const fmtOvr = (v) => (v === true ? 'ON' : v === false ? 'OFF' : typeof v === 'number' ? OS.f1(v) : String(v));
